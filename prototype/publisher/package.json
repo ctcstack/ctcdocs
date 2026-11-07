@@ -1,0 +1,12 @@
+{
+  "name": "ctcdocs-publisher-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7"
+  },
+  "devDependencies": {
+    "wrangler": "4.131.2"
+  }
+}

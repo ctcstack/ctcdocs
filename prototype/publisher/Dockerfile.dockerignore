@@ -1,0 +1,28 @@
+# Applies to the project checkout the image is built from.
+
+# Generated content: it comes from the state bucket at run time, never from
+# the image. The list matches `ctcdocs-sync generated-paths`.
+src/content/docs/_generated
+src/assets/generated
+src/generated
+data/sync-manifest.json
+data/docs-index.json
+data/latest-sync-report.json
+data/title-report.json
+
+# Credentials and local state.
+.tmp
+.env
+.env.*
+.dev.vars
+.git
+.wrangler
+
+# Build output and tooling.
+node_modules
+dist
+.astro
+.ctcdocs
+test-results
+playwright-report
+blob-report
