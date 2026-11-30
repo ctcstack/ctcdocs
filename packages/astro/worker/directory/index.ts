@@ -1,11 +1,12 @@
 /**
- * The scheduled Worker that keeps the directory snapshot (ADR-040).
+ * The scheduled Worker that keeps the directory snapshot (ADR-040) and, where
+ * a project runs it, the Drive probe (ADR-057), each on its own cron.
  *
- * It has no route: the service account key it holds never sits in the Worker
- * that parses readers' requests. Every run reads the groups the access map
- * names and the active users, and writes one snapshot to the KV namespace the
- * gate reads, or leaves the last one in place and says why. It logs counts and
- * durations, never an address, an ID or a membership.
+ * It has no route: the service account keys it holds never sit in the Worker
+ * that parses readers' requests. Every directory run reads the groups the
+ * access map names and the active users, and writes one snapshot to the KV
+ * namespace the gate reads, or leaves the last one in place and says why. It
+ * logs counts and durations, never an address, an ID or a membership.
  */
 import accessMap from 'ctcdocs-access-map';
 
@@ -24,6 +25,9 @@ import {
   readDirectory,
   snapshotOf,
 } from './refresh.js';
+import { PROBE_SCHEDULE, runProbe, type ProbeEnv } from '../probe/index.js';
+
+export { Probe } from '../probe/index.js';
 
 /** Where the Google ID first seen for each named group is kept. */
 const PINS_KEY = 'directory-pins';
@@ -33,7 +37,7 @@ const PINS_KEY = 'directory-pins';
  */
 const ACCEPT_NEXT_KEY = 'directory-accept-next';
 
-interface Env {
+interface Env extends ProbeEnv {
   readonly KB_STATE: {
     get(key: string, type: 'json'): Promise<unknown>;
     get(key: string): Promise<string | null>;
@@ -109,7 +113,14 @@ export async function refresh(env: Env, now: number): Promise<void> {
 }
 
 export default {
-  async scheduled(_controller: unknown, env: Env): Promise<void> {
+  async scheduled(
+    controller: { readonly cron?: string },
+    env: Env,
+  ): Promise<void> {
+    if (controller.cron === PROBE_SCHEDULE) {
+      await runProbe(env);
+      return;
+    }
     await refresh(env, Date.now());
   },
 };

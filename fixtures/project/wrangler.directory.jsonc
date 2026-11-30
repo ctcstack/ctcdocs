@@ -1,7 +1,13 @@
 // The scheduled Worker that keeps the directory snapshot of this private
-// deployment (ADR-040). It has no route: its only secret, DIRECTORY_KEY, the
-// directory reader's service account key, never sits in the Worker that
-// answers readers. `ctcdocs-sync validate` checks it against wrangler.jsonc.
+// deployment (ADR-040) and runs the Drive probe (ADR-057), each on its own
+// cron. It has no route: its secrets never sit in the Worker that answers
+// readers. `ctcdocs-sync validate` checks it against wrangler.jsonc.
+//
+// Secrets, set with `wrangler secret put --config wrangler.directory.jsonc
+// --env production`: DIRECTORY_KEY, the directory reader's service account
+// key; PROBE_DRIVE_KEY, the key of the service account the sync reads Drive
+// with; and PROBE_GITHUB_KEY, the GitHub App's private key converted to
+// PKCS#8. Never write any of them into `vars`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs-directory",
@@ -15,6 +21,8 @@
   "triggers": {
     "crons": ["*/10 * * * *"],
   },
+  // The probe's state: one Durable Object, bound in production only.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }],
   "env": {
     "production": {
       "workers_dev": false,
@@ -22,6 +30,24 @@
       "kv_namespaces": [
         { "binding": "KB_STATE", "id": "00000000000000000000000000000000" },
       ],
+      // The directory's cron, then the probe's.
+      "triggers": {
+        "crons": ["*/10 * * * *", "*/5 * * * *"],
+      },
+      "durable_objects": {
+        "bindings": [{ "name": "PROBE", "class_name": "Probe" }],
+      },
+      "vars": {
+        "GOOGLE_DRIVE_ID": "example-drive",
+        "GOOGLE_ROOT_FOLDER_ID": "example-root",
+        "GOOGLE_IGNORED_FOLDER_IDS": "",
+        "PROBE_GITHUB_APP_ID": "Iv23example",
+        "PROBE_GITHUB_INSTALLATION_ID": "1",
+        "PROBE_REPOSITORY": "example-owner/example-docs",
+        "PROBE_WORKFLOW": "sync.yml",
+        "PROBE_REF": "main",
+        "PROBE_MONTHLY_MINUTES": "600",
+      },
     },
   },
 }

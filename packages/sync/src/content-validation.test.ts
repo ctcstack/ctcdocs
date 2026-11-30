@@ -539,24 +539,40 @@ describe('a deployment anyone may read', () => {
     ).toContain(`${deployment.workerName}-directory`);
   });
 
-  describe('the probe Worker (ADR-057)', () => {
-    function probeConfiguration(
-      overrides: Record<string, unknown> = {},
-      vars: Record<string, unknown> = {},
+  describe('the Drive probe in the directory Worker (ADR-057)', () => {
+    const probeVariables = {
+      GOOGLE_DRIVE_ID: 'drive-id',
+      GOOGLE_ROOT_FOLDER_ID: 'root-id',
+      GOOGLE_IGNORED_FOLDER_IDS: 'ignored-a, ignored-b',
+      PROBE_GITHUB_APP_ID: 'Iv23example',
+      PROBE_GITHUB_INSTALLATION_ID: '123',
+      PROBE_REPOSITORY: 'example-owner/example-docs',
+      PROBE_WORKFLOW: 'sync.yml',
+      PROBE_MONTHLY_MINUTES: 600,
+    };
+
+    /** The directory file of `createProject`, running the probe. */
+    function withProbe(
+      directory: Record<string, unknown>,
+      production: Record<string, unknown> = {},
+      top: Record<string, unknown> = {},
     ): Record<string, unknown> {
+      const env = directory.env as { production: Record<string, unknown> };
       return {
-        name: `${deployment.workerName}-probe`,
-        main: PLATFORM_WORKERS.probe,
-        workers_dev: false,
-        preview_urls: false,
-        triggers: { crons: [PLATFORM_WORKERS.probeSchedule] },
+        ...directory,
         migrations: [
           { tag: 'v1', new_sqlite_classes: [PLATFORM_WORKERS.probeClass] },
         ],
         env: {
+          ...env,
           production: {
-            workers_dev: false,
-            preview_urls: false,
+            ...env.production,
+            triggers: {
+              crons: [
+                PLATFORM_WORKERS.directorySchedule,
+                PLATFORM_WORKERS.probeSchedule,
+              ],
+            },
             durable_objects: {
               bindings: [
                 {
@@ -565,103 +581,123 @@ describe('a deployment anyone may read', () => {
                 },
               ],
             },
-            vars: {
-              GOOGLE_DRIVE_ID: 'drive-id',
-              GOOGLE_ROOT_FOLDER_ID: 'root-id',
-              GOOGLE_IGNORED_FOLDER_IDS: 'ignored-a, ignored-b',
-              PROBE_GITHUB_APP_ID: 'Iv23example',
-              PROBE_GITHUB_INSTALLATION_ID: '123',
-              PROBE_REPOSITORY: 'example-owner/example-docs',
-              PROBE_WORKFLOW: 'sync.yml',
-              PROBE_MONTHLY_MINUTES: 600,
-              ...vars,
-            },
+            vars: probeVariables,
+            ...production,
           },
         },
-        ...overrides,
+        ...top,
       };
     }
 
-    async function probeErrors(
-      configuration: Record<string, unknown>,
+    async function directoryErrors(
+      change: (directory: Record<string, unknown>) => Record<string, unknown>,
     ): Promise<string> {
       const root = await createProject();
-      await writeFile(
-        join(root, PROJECT_LAYOUT.probeWranglerConfigurationFile),
-        JSON.stringify(configuration),
+      const path = join(
+        root,
+        PROJECT_LAYOUT.directoryWranglerConfigurationFile,
       );
+      const directory = JSON.parse(await readFile(path, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      await writeFile(path, JSON.stringify(change(directory)));
       return (await validateRepositoryContent(testSyncContext(root))).errors
         .filter((error) =>
-          error.startsWith(PROJECT_LAYOUT.probeWranglerConfigurationFile),
+          error.startsWith(PROJECT_LAYOUT.directoryWranglerConfigurationFile),
         )
         .join('\n');
     }
 
     it('is optional, and accepted as the platform describes it', async () => {
-      const root = await createProject();
+      expect(await directoryErrors((directory) => directory)).toBe('');
+      expect(await directoryErrors((directory) => withProbe(directory))).toBe(
+        '',
+      );
       expect(
-        (await validateRepositoryContent(testSyncContext(root))).errors,
-      ).toEqual([]);
-      expect(await probeErrors(probeConfiguration())).toBe('');
-      expect(
-        await probeErrors(
-          probeConfiguration({
-            $schema: 'node_modules/wrangler/config-schema.json',
-            compatibility_date: '2026-07-30',
-            observability: { enabled: true },
-          }),
+        await directoryErrors((directory) =>
+          withProbe(
+            directory,
+            {},
+            {
+              $schema: 'node_modules/wrangler/config-schema.json',
+              compatibility_date: '2026-07-30',
+              observability: { enabled: true },
+            },
+          ),
         ),
       ).toBe('');
     });
 
-    it.each([
-      [
-        'a route',
-        probeConfiguration({
-          routes: [{ pattern: deployment.environments.production.hostname }],
-        }),
-      ],
-      ['a public URL', probeConfiguration({ workers_dev: true })],
+    it.each<[string, (directory: Record<string, unknown>) => unknown]>([
       [
         'another schedule',
-        probeConfiguration({ triggers: { crons: ['*/30 * * * *'] } }),
+        (directory) =>
+          withProbe(directory, {
+            triggers: {
+              crons: [PLATFORM_WORKERS.directorySchedule, '*/30 * * * *'],
+            },
+          }),
       ],
-      ['no migration for its class', probeConfiguration({ migrations: [] })],
       [
-        'another environment',
-        probeConfiguration({
-          env: {
-            ...(probeConfiguration().env as object),
-            staging: { workers_dev: false, preview_urls: false },
-          },
-        }),
+        'the probe cron without the directory cron',
+        (directory) =>
+          withProbe(directory, {
+            triggers: { crons: [PLATFORM_WORKERS.probeSchedule] },
+          }),
+      ],
+      [
+        'no migration for its class',
+        (directory) => withProbe(directory, {}, { migrations: [] }),
+      ],
+      [
+        'half a probe',
+        (directory) => withProbe(directory, { vars: undefined }),
       ],
       [
         'a key written into its variables',
-        probeConfiguration(
-          {},
-          { PROBE_GITHUB_KEY: '-----BEGIN PRIVATE KEY-----' },
-        ),
+        (directory) =>
+          withProbe(directory, {
+            vars: {
+              ...probeVariables,
+              PROBE_GITHUB_KEY: '-----BEGIN PRIVATE KEY-----',
+            },
+          }),
       ],
       [
         'a key written into variables at the top level',
-        probeConfiguration({
+        (directory) => ({
+          ...directory,
           vars: { PROBE_DRIVE_KEY: '{"private_key":"redacted"}' },
         }),
       ],
       [
         'a key written as a secret value at the top level',
-        probeConfiguration({ secrets: { PROBE_DRIVE_KEY: 'redacted' } }),
+        (directory) => ({
+          ...directory,
+          secrets: { PROBE_DRIVE_KEY: 'redacted' },
+        }),
       ],
       [
         'a malformed repository',
-        probeConfiguration({}, { PROBE_REPOSITORY: 'example-docs' }),
+        (directory) =>
+          withProbe(directory, {
+            vars: { ...probeVariables, PROBE_REPOSITORY: 'example-docs' },
+          }),
       ],
-      ['no budget', probeConfiguration({}, { PROBE_MONTHLY_MINUTES: 0 })],
-    ])('refuses %s', async (_label, configuration) => {
-      expect(await probeErrors(configuration)).toContain(
-        `${deployment.workerName}-probe`,
-      );
+      [
+        'no budget',
+        (directory) =>
+          withProbe(directory, {
+            vars: { ...probeVariables, PROBE_MONTHLY_MINUTES: 0 },
+          }),
+      ],
+    ])('refuses %s', async (_label, change) => {
+      expect(
+        await directoryErrors(
+          (directory) => change(directory) as Record<string, unknown>,
+        ),
+      ).toContain(`${deployment.workerName}-directory`);
     });
   });
 

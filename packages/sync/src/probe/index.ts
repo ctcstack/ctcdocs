@@ -1,5 +1,5 @@
 /**
- * `@ctcstack/ctcdocs-sync/probe`: the part of the sync the probe Worker runs
+ * `@ctcstack/ctcdocs-sync/probe`: the part of the sync the Drive probe runs
  * (ADR-057). Web-standard only; it must never import from Node.
  */
 export {

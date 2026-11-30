@@ -1,12 +1,13 @@
 /**
- * The probe Worker (ADR-057): every five minutes it reads the Shared Drive the way
- * the sync does, and starts the project's sync workflow when what the sync
- * would select has changed.
+ * The Drive probe (ADR-057): every five minutes it reads the Shared Drive the
+ * way the sync does, and starts the project's sync workflow when what the
+ * sync would select has changed.
  *
- * It has no route. Its two secrets, a Drive reader's service account key and
- * a GitHub App's private key, never sit in the Worker that answers readers.
- * One Durable Object holds its state and runs one tick at a time. It logs
- * decisions, counts, minutes and run numbers, never a name or a token.
+ * It runs in the directory Worker, which has no route, on a cron of its own.
+ * Its two secrets, a Drive reader's service account key and a GitHub App's
+ * private key, never sit in the Worker that answers readers. One Durable
+ * Object holds its state and runs one tick at a time. It logs decisions,
+ * counts, minutes and run numbers, never a name or a token.
  */
 import { readDriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 import { z } from 'zod';
@@ -33,6 +34,8 @@ import {
 } from './github.js';
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.metadata.readonly';
+/** The probe's cron, as `PLATFORM_WORKERS.probeSchedule` declares it. */
+export const PROBE_SCHEDULE = '*/5 * * * *';
 const STATE_KEY = 'state';
 
 interface DurableObjectStorageLike {
@@ -51,8 +54,9 @@ interface DurableObjectNamespaceLike {
   };
 }
 
-interface Env {
-  readonly PROBE: DurableObjectNamespaceLike;
+export interface ProbeEnv {
+  /** Present where the probe runs: production, once it is configured. */
+  readonly PROBE?: DurableObjectNamespaceLike;
   readonly PROBE_DRIVE_KEY?: string;
   readonly PROBE_GITHUB_KEY?: string;
   readonly GOOGLE_DRIVE_ID?: string;
@@ -100,7 +104,7 @@ export interface ProbeConfiguration {
   readonly settings: ProbeSettings;
 }
 
-export function probeConfiguration(env: Env): ProbeConfiguration {
+export function probeConfiguration(env: ProbeEnv): ProbeConfiguration {
   const parsed = probeEnvironmentSchema.safeParse(env);
   if (!parsed.success) {
     // Names the variables, never their values.
@@ -158,7 +162,7 @@ function stageOf(error: unknown): { stage: string; status?: number } {
  * logged and leaves the state as far as it got.
  */
 export async function tick(
-  env: Env,
+  env: ProbeEnv,
   previous: ProbeState | undefined,
   dependencies: TickDependencies,
 ): Promise<ProbeState> {
@@ -309,7 +313,7 @@ export class Probe {
 
   constructor(
     private readonly state: DurableObjectStateLike,
-    private readonly env: Env,
+    private readonly env: ProbeEnv,
   ) {}
 
   async fetch(request: Request): Promise<Response> {
@@ -335,18 +339,18 @@ export class Probe {
   }
 }
 
-export default {
-  fetch(): Response {
-    return new Response(null, { status: 404 });
-  },
-
-  async scheduled(_controller: unknown, env: Env): Promise<void> {
-    const probe = env.PROBE.get(env.PROBE.idFromName('probe'));
-    const response = await probe.fetch('https://probe/tick', {
-      method: 'POST',
-    });
-    if (!response.ok) {
-      throw new Error(`The probe's tick failed (${response.status}).`);
-    }
-  },
-};
+/** The probe's cron fired: hand the tick to its one Durable Object. */
+export async function runProbe(env: ProbeEnv): Promise<void> {
+  if (!env.PROBE) {
+    throw new Error(
+      "The probe's cron fired, but its Durable Object binding is missing.",
+    );
+  }
+  const probe = env.PROBE.get(env.PROBE.idFromName('probe'));
+  const response = await probe.fetch('https://probe/tick', {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(`The probe's tick failed (${response.status}).`);
+  }
+}

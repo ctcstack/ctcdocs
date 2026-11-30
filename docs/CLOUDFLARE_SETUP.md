@@ -21,8 +21,11 @@ A deployment is two Workers per environment and one KV namespace:
 | The directory Worker     | `wrangler.directory.jsonc` | The directory reader's key; a schedule; no route                 |
 | The `KB_STATE` namespace | both files                 | The directory snapshot, the groups' pinned IDs, the machine keys |
 
-A project may add a third Worker, the probe, which starts the sync when Drive
-changes; see [The Drive probe](#the-drive-probe).
+The directory Worker may also run the Drive probe, which starts the sync when
+Drive changes, on a cron of its own; see [The Drive probe](#the-drive-probe).
+A deployment therefore runs two Workers: the site Worker, which answers
+readers and holds no Google service account key, and the directory Worker,
+which has no route and holds them.
 
 With the MCP server on, the site Worker also has its OAuth namespace, a bucket
 of documents and an AI Search instance; see [The MCP server](#the-mcp-server).
@@ -286,7 +289,7 @@ Delete the file afterwards. The key exists in the secret and nowhere else.
 
 ## The Drive probe
 
-`wrangler.probe.jsonc` deploys the scheduled Worker that starts the sync when
+The directory Worker can also run the Drive probe, which starts the sync when
 Drive changes (ADR-057). It is optional: without it, the sync runs on its
 schedule only. With it, an edit reaches the site in about 15 to 20 minutes
 instead of waiting for the next scheduled run.
@@ -299,19 +302,18 @@ workflow through a GitHub App. It runs one run at a time, adds up the Actions
 minutes each run is billed, and waits longer, then stops, as the month's
 budget runs out. The schedule stays as the backstop.
 
+It runs in production only. Add to `wrangler.directory.jsonc` a migration for
+its Durable Object and, in the production environment, its cron after the
+directory's, the object's binding and its variables:
+
 ```jsonc
 {
-  "name": "example-docs-probe",
-  "main": "node_modules/@ctcstack/ctcdocs/worker/probe/index.ts",
-  "compatibility_date": "2026-07-30",
-  "workers_dev": false,
-  "preview_urls": false,
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // ...the directory Worker as above...
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }],
   "env": {
     "production": {
-      "workers_dev": false,
-      "preview_urls": false,
+      // ...workers_dev, preview_urls and kv_namespaces as above...
+      "triggers": { "crons": ["*/10 * * * *", "*/5 * * * *"] },
       "durable_objects": {
         "bindings": [{ "name": "PROBE", "class_name": "Probe" }],
       },
@@ -331,21 +333,23 @@ budget runs out. The schedule stays as the backstop.
 }
 ```
 
-Its name is the site Worker's with `-probe` appended. It runs for production
-only, and the deploy workflow deploys it after the site. The three Drive
-variables are the ones the sync workflow reads from its environment, with the
-same values. `PROBE_MONTHLY_MINUTES` is the share of the organisation's Actions
-budget the probe may spend on syncs it starts; a sync that publishes costs
-about twelve billed minutes. Validation checks the file.
+The three Drive variables are the ones the sync workflow reads from its
+environment, with the same values. `PROBE_MONTHLY_MINUTES` is the share of the
+organisation's Actions budget the probe may spend on syncs it starts; a sync
+that publishes costs about twelve billed minutes. Validation checks that the
+probe comes whole or not at all, and that no key is written into variables.
+The probe needs no Worker of its own, so a public deployment, which has no
+directory Worker, cannot run it yet.
 
-**The Drive key.** The probe needs a service account that can read the Shared
-Drive. It asks Google only for
+**The Drive key.** The probe reads Drive as the service account the sync
+uses, with a key of its own: the sync borrows the account in GitHub without
+one. It asks Google only for
 `https://www.googleapis.com/auth/drive.metadata.readonly`, but the key itself
 can do whatever the account's membership allows, so treat it like the
 directory key:
 
 ```bash
-pnpm exec wrangler secret put PROBE_DRIVE_KEY --config wrangler.probe.jsonc --env production < drive-reader.json
+pnpm exec wrangler secret put PROBE_DRIVE_KEY --config wrangler.directory.jsonc --env production < drive-reader.json
 ```
 
 **The GitHub App.** In the organisation's settings, create a GitHub App with
@@ -356,7 +360,7 @@ private key. GitHub issues PKCS#1; the Worker reads PKCS#8:
 
 ```bash
 openssl pkcs8 -topk8 -nocrypt -in app.private-key.pem -out app.pkcs8.pem
-pnpm exec wrangler secret put PROBE_GITHUB_KEY --config wrangler.probe.jsonc --env production < app.pkcs8.pem
+pnpm exec wrangler secret put PROBE_GITHUB_KEY --config wrangler.directory.jsonc --env production < app.pkcs8.pem
 ```
 
 Delete both key files afterwards. Each token the probe asks for is limited to

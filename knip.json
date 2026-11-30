@@ -9,11 +9,7 @@
   "workspaces": {
     ".": {},
     "packages/astro": {
-      "entry": [
-        "worker/index.ts",
-        "worker/directory/index.ts",
-        "worker/probe/index.ts"
-      ],
+      "entry": ["worker/index.ts", "worker/directory/index.ts"],
       "ignoreDependencies": ["wrangler"]
     },
     "packages/core": {
