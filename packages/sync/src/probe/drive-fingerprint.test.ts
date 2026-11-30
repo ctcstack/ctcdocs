@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { driveItemSchema, type DriveItem } from '../google/drive-types.js';
@@ -155,4 +155,26 @@ describe('the probe fingerprint of a Drive listing', () => {
     expect(url.searchParams.get('driveId')).toBe('drive-root');
     expect(url.searchParams.get('corpora')).toBe('drive');
   });
+
+  it('reads Drive with the global fetch the way a Worker allows it', async () => {
+    const items = await loadFixture();
+    // A Worker's fetch refuses to be called with any other `this`.
+    vi.stubGlobal('fetch', function (this: unknown) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      return Promise.resolve(Response.json({ files: items }));
+    });
+
+    const result = await readDriveFingerprint({
+      ...SCOPE,
+      accessTokenProvider: { getAccessToken: async () => 'token-1' },
+    });
+
+    expect(result).toEqual(await fingerprintInventory(items, SCOPE));
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
