@@ -20,6 +20,11 @@ export const PROJECT_LAYOUT = {
    * deployment (ADR-040), deployed beside the site's own Worker.
    */
   directoryWranglerConfigurationFile: 'wrangler.directory.jsonc',
+  /**
+   * The scheduled Worker that starts the sync when Drive changes (ADR-057).
+   * Optional: a project without it syncs on its schedule only.
+   */
+  probeWranglerConfigurationFile: 'wrangler.probe.jsonc',
   /** Secret-scanning configuration, whose exemptions `validate` checks. */
   gitleaksConfigurationFile: '.gitleaks.toml',
   /** Served verbatim by the Worker. */
@@ -89,6 +94,12 @@ export const PLATFORM_WORKERS = {
   accessMapAlias: 'ctcdocs-access-map',
   stateBinding: 'KB_STATE',
   directorySchedule: '*/10 * * * *',
+  /** The probe Worker (ADR-057), which reads Drive every minute. */
+  probe: 'node_modules/@ctcstack/ctcdocs/worker/probe/index.ts',
+  probeSchedule: '* * * * *',
+  /** The Durable Object that holds the probe's state, and its class. */
+  probeBinding: 'PROBE',
+  probeClass: 'Probe',
   /** The MCP server's OAuth state; the library requires this name (ADR-041). */
   oauthBinding: 'OAUTH_KV',
   /** The R2 bucket the Worker publishes each document's Markdown to. */

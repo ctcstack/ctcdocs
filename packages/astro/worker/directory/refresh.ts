@@ -65,29 +65,33 @@ function sharpDrop(before: number, after: number): boolean {
 
 export function parseServiceAccountKey(
   secret: string | undefined,
+  name = 'directory key',
 ): ServiceAccountKey {
   let value: unknown;
   try {
     value = JSON.parse(secret ?? '');
   } catch {
-    throw new DirectoryError('The directory key is not valid JSON.');
+    throw new DirectoryError(`The ${name} is not valid JSON.`);
   }
   const key = value as Partial<ServiceAccountKey>;
   if (
     typeof key.client_email !== 'string' ||
     typeof key.private_key !== 'string'
   ) {
-    throw new DirectoryError(
-      'The directory key has no client_email or private_key.',
-    );
+    throw new DirectoryError(`The ${name} has no client_email or private_key.`);
   }
   return key as ServiceAccountKey;
 }
 
+/**
+ * A token for `scopes`, signed with the service account's key. The probe
+ * Worker (ADR-057) asks for Drive metadata with its own key.
+ */
 export async function accessToken(
   key: ServiceAccountKey,
   fetchImplementation: typeof fetch,
   now: number,
+  scopes: readonly string[] = SCOPES,
 ): Promise<string> {
   const pem = key.private_key.replace(/-----[^-]+-----|\s/gu, '');
   const der = Uint8Array.from(atob(pem), (character) =>
@@ -115,7 +119,7 @@ export async function accessToken(
     encoder.encode(
       JSON.stringify({
         iss: key.client_email,
-        scope: SCOPES.join(' '),
+        scope: scopes.join(' '),
         aud: tokenUri,
         iat: seconds,
         exp: seconds + 600,
@@ -141,7 +145,7 @@ export async function accessToken(
   };
   if (!response.ok || typeof body.access_token !== 'string') {
     throw new DirectoryError(
-      `Google refused the directory key (${typeof body.error === 'string' ? body.error : response.status}).`,
+      `Google refused the service account key (${typeof body.error === 'string' ? body.error : response.status}).`,
       'token',
       response.status,
     );

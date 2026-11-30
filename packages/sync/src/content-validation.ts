@@ -378,6 +378,81 @@ function directoryWranglerSchema(
   });
 }
 
+const probeDriveIdentifier = z.string().regex(/^[A-Za-z0-9_-]+$/u);
+
+/**
+ * The probe Worker (ADR-057): no route and no public URL, the platform's
+ * entry, a cron every minute, and one Durable Object. It runs for production
+ * only, and its variables name the Drive it reads and the workflow it starts.
+ * Its keys are secrets: the variables are strict, so a key written into them
+ * fails here instead of being committed.
+ */
+function probeWranglerSchema(site: SiteConfiguration) {
+  return z.object({
+    name: z.literal(`${site.deployment.workerName}-probe`),
+    main: z.literal(PLATFORM_WORKERS.probe),
+    route: z.never().optional(),
+    routes: z.never().optional(),
+    workers_dev: z.literal(false),
+    preview_urls: z.literal(false),
+    triggers: z
+      .object({ crons: z.tuple([z.literal(PLATFORM_WORKERS.probeSchedule)]) })
+      .strict(),
+    migrations: z
+      .array(
+        z.looseObject({
+          tag: z.string().min(1),
+          new_sqlite_classes: z.array(z.string()).optional(),
+        }),
+      )
+      .refine((migrations) =>
+        migrations.some((migration) =>
+          migration.new_sqlite_classes?.includes(PLATFORM_WORKERS.probeClass),
+        ),
+      ),
+    env: z
+      .object({
+        production: z
+          .object({
+            workers_dev: z.literal(false),
+            preview_urls: z.literal(false),
+            durable_objects: z
+              .object({
+                bindings: z.tuple([
+                  z
+                    .object({
+                      name: z.literal(PLATFORM_WORKERS.probeBinding),
+                      class_name: z.literal(PLATFORM_WORKERS.probeClass),
+                    })
+                    .strict(),
+                ]),
+              })
+              .strict(),
+            vars: z
+              .object({
+                GOOGLE_DRIVE_ID: probeDriveIdentifier,
+                GOOGLE_ROOT_FOLDER_ID: probeDriveIdentifier,
+                GOOGLE_IGNORED_FOLDER_IDS: z
+                  .string()
+                  .regex(/^[A-Za-z0-9_,\s-]*$/u)
+                  .optional(),
+                PROBE_GITHUB_APP_ID: z.string().regex(/^[A-Za-z0-9.]+$/u),
+                PROBE_GITHUB_INSTALLATION_ID: z.string().regex(/^\d+$/u),
+                PROBE_REPOSITORY: z
+                  .string()
+                  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u),
+                PROBE_WORKFLOW: z.string().regex(/^[A-Za-z0-9_.-]+\.ya?ml$/u),
+                PROBE_REF: z.string().min(1).optional(),
+                PROBE_MONTHLY_MINUTES: z.coerce.number().int().positive(),
+              })
+              .strict(),
+          })
+          .strict(),
+      })
+      .strict(),
+  });
+}
+
 /**
  * The two surfaces that serve document content outside an HTML page: the
  * Markdown projection and the original images. Neither is covered by the meta
@@ -777,6 +852,21 @@ export async function validateRepositoryContent(
           `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} must deploy Worker ${site.deployment.workerName}-directory with main ${PLATFORM_WORKERS.directory}, the ${PLATFORM_WORKERS.accessMapAlias} alias, the cron ${PLATFORM_WORKERS.directorySchedule}, no route or public URL, and in each environment the site Worker's ${PLATFORM_WORKERS.stateBinding} namespace: ${names}`,
         );
       }
+    }
+  }
+
+  const probeContent = await readFile(
+    resolve(repositoryRoot, PROJECT_LAYOUT.probeWranglerConfigurationFile),
+    'utf8',
+  ).catch(() => undefined);
+  if (probeContent !== undefined) {
+    checkedFiles += 1;
+    try {
+      probeWranglerSchema(site).parse(parseJsonWithComments(probeContent));
+    } catch {
+      errors.push(
+        `${PROJECT_LAYOUT.probeWranglerConfigurationFile} must deploy Worker ${site.deployment.workerName}-probe with main ${PLATFORM_WORKERS.probe}, the cron ${PLATFORM_WORKERS.probeSchedule}, no route or public URL, a migration creating ${PLATFORM_WORKERS.probeClass}, and in its production environment only the ${PLATFORM_WORKERS.probeBinding} Durable Object and the probe's variables (ADR-057); its keys are secrets, never variables`,
+      );
     }
   }
 

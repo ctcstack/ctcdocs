@@ -21,6 +21,9 @@ A deployment is two Workers per environment and one KV namespace:
 | The directory Worker     | `wrangler.directory.jsonc` | The directory reader's key; a schedule; no route                 |
 | The `KB_STATE` namespace | both files                 | The directory snapshot, the groups' pinned IDs, the machine keys |
 
+A project may add a third Worker, the probe, which starts the sync when Drive
+changes; see [The Drive probe](#the-drive-probe).
+
 With the MCP server on, the site Worker also has its OAuth namespace, a bucket
 of documents and an AI Search instance; see [The MCP server](#the-mcp-server).
 
@@ -280,6 +283,89 @@ pnpm exec wrangler secret put DIRECTORY_KEY --config wrangler.directory.jsonc --
 ```
 
 Delete the file afterwards. The key exists in the secret and nowhere else.
+
+## The Drive probe
+
+`wrangler.probe.jsonc` deploys the scheduled Worker that starts the sync when
+Drive changes (ADR-057). It is optional: without it, the sync runs on its
+schedule only. With it, an edit reaches the site in about ten minutes instead
+of waiting for the next scheduled run.
+
+Every minute it lists the Shared Drive the way the sync does, with a token
+that can read metadata only, and fingerprints what the sync would select. When
+the fingerprint has changed and Drive has been still for three minutes, or a
+change has waited twenty, it dispatches the project's sync workflow through a
+GitHub App. It runs one run at a time, adds up the Actions minutes each run is
+billed, and waits longer, then stops, as the month's budget runs out. The
+schedule stays as the backstop.
+
+```jsonc
+{
+  "name": "example-docs-probe",
+  "main": "node_modules/@ctcstack/ctcdocs/worker/probe/index.ts",
+  "compatibility_date": "2026-07-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }],
+  "env": {
+    "production": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "durable_objects": {
+        "bindings": [{ "name": "PROBE", "class_name": "Probe" }],
+      },
+      "vars": {
+        "GOOGLE_DRIVE_ID": "<Shared Drive ID>",
+        "GOOGLE_ROOT_FOLDER_ID": "<root folder ID>",
+        "GOOGLE_IGNORED_FOLDER_IDS": "<the sync's ignored folder IDs, comma-separated>",
+        "PROBE_GITHUB_APP_ID": "<the App's client ID>",
+        "PROBE_GITHUB_INSTALLATION_ID": "<installation ID>",
+        "PROBE_REPOSITORY": "<owner>/<project repository>",
+        "PROBE_WORKFLOW": "sync.yml",
+        "PROBE_REF": "main",
+        "PROBE_MONTHLY_MINUTES": "600",
+      },
+    },
+  },
+}
+```
+
+Its name is the site Worker's with `-probe` appended. It runs for production
+only, and the deploy workflow deploys it after the site. The three Drive
+variables are the ones the sync workflow reads from its environment, with the
+same values. `PROBE_MONTHLY_MINUTES` is the share of the organisation's Actions
+budget the probe may spend on syncs it starts; a sync that publishes costs
+about twelve billed minutes. Validation checks the file.
+
+**The Drive key.** The probe needs a service account that can read the Shared
+Drive. It asks Google only for
+`https://www.googleapis.com/auth/drive.metadata.readonly`, but the key itself
+can do whatever the account's membership allows, so treat it like the
+directory key:
+
+```bash
+pnpm exec wrangler secret put PROBE_DRIVE_KEY --config wrangler.probe.jsonc --env production < drive-reader.json
+```
+
+**The GitHub App.** In the organisation's settings, create a GitHub App with
+no webhook and one repository permission, **Actions: Read and write**. Install
+it on the project repository only. Note its client ID and the installation's
+ID (the number at the end of the installation's settings URL), and generate a
+private key. GitHub issues PKCS#1; the Worker reads PKCS#8:
+
+```bash
+openssl pkcs8 -topk8 -nocrypt -in app.private-key.pem -out app.pkcs8.pem
+pnpm exec wrangler secret put PROBE_GITHUB_KEY --config wrangler.probe.jsonc --env production < app.pkcs8.pem
+```
+
+Delete both key files afterwards. Each token the probe asks for is limited to
+the one repository and to Actions, and lasts an hour.
+
+**What it logs:** `probe` with the decision and its reason, the number of
+items it read, the minutes spent this month and the run it started;
+`probe-run-ended` with the run's billed minutes; `probe-failed` with the stage
+and HTTP status. Never a file's name or a token.
 
 ## The KV namespace
 

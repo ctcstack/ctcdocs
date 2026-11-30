@@ -1,0 +1,41 @@
+// The scheduled Worker that starts the sync when Drive changes (ADR-057). It
+// has no route. Every minute it lists the Shared Drive with a metadata-only
+// token and, when what the sync would select has changed, dispatches the sync
+// workflow through a GitHub App. `ctcdocs-sync validate` checks this file.
+//
+// Secrets, set with `wrangler secret put --config wrangler.probe.jsonc
+// --env production`: PROBE_DRIVE_KEY, the JSON key of a service account that
+// can read the Shared Drive, and PROBE_GITHUB_KEY, the GitHub App's private
+// key converted to PKCS#8. Never write either into `vars`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "example-docs-probe",
+  "main": "node_modules/@ctcstack/ctcdocs/worker/probe/index.ts",
+  "compatibility_date": "2026-07-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": ["* * * * *"],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }],
+  "env": {
+    "production": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "durable_objects": {
+        "bindings": [{ "name": "PROBE", "class_name": "Probe" }],
+      },
+      "vars": {
+        "GOOGLE_DRIVE_ID": "example-drive",
+        "GOOGLE_ROOT_FOLDER_ID": "example-root",
+        "GOOGLE_IGNORED_FOLDER_IDS": "",
+        "PROBE_GITHUB_APP_ID": "Iv23example",
+        "PROBE_GITHUB_INSTALLATION_ID": "1",
+        "PROBE_REPOSITORY": "example-owner/example-docs",
+        "PROBE_WORKFLOW": "sync.yml",
+        "PROBE_REF": "main",
+        "PROBE_MONTHLY_MINUTES": "600",
+      },
+    },
+  },
+}

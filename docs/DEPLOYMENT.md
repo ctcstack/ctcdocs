@@ -233,7 +233,8 @@ disagree.
 
 The workflow deploys, from the same build and therefore with the same access
 map, the directory Worker when `wrangler.directory.jsonc` exists, then, with
-insights on, the state database's migrations, then the site Worker. The
+insights on, the state database's migrations, then the site Worker, then, for
+production, the Drive probe when `wrangler.probe.jsonc` exists (ADR-057). The
 directory Worker goes first: it only reads more groups, so the site
 is never ahead of the groups it names, and if it cannot be deployed the site is
 left as it was. Every version of a gated deployment — any environment private

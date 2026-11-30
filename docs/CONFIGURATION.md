@@ -597,8 +597,9 @@ regression, so measure a replacement accent against the two grounds named in
 that owns the wiki, and sit alongside the generated corpus rather than inside
 it.
 
-**The deployment target itself** — `wrangler.jsonc`, and on a private
-deployment `wrangler.directory.jsonc` — is hand-written, because Wrangler reads
+**The deployment target itself** — `wrangler.jsonc`, on a private
+deployment `wrangler.directory.jsonc`, and the optional Drive probe's
+`wrangler.probe.jsonc` — is hand-written, because Wrangler reads
 its own configuration file and cannot be handed values from elsewhere.
 `ctcdocs-sync validate` fails when a Worker name or a custom domain disagrees
 with `site.config.json`, or when a private deployment's files lack any part of

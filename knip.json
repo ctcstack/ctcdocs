@@ -9,13 +9,19 @@
   "workspaces": {
     ".": {},
     "packages/astro": {
-      "entry": ["worker/index.ts", "worker/directory/index.ts"],
+      "entry": [
+        "worker/index.ts",
+        "worker/directory/index.ts",
+        "worker/probe/index.ts"
+      ],
       "ignoreDependencies": ["wrangler"]
     },
     "packages/core": {
       "entry": ["src/index.ts", "src/published-markdown.ts"]
     },
-    "packages/sync": {},
+    "packages/sync": {
+      "entry": ["src/{index,cli,main}.ts", "src/probe/index.ts"]
+    },
     "fixtures/project": {}
   }
 }

@@ -32,6 +32,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./probe": {
+      "types": "./dist/probe/index.d.ts",
+      "default": "./dist/probe/index.js"
     }
   },
   "files": [

@@ -1,0 +1,138 @@
+# ADR-057: A probe Worker starts the sync when Drive changes
+
+- Status: Proposed
+- Date: 2026-11-30
+- Owners: CTCStack
+- Supersedes, once accepted: ADR-009 in part: the schedule stops being the
+  only unattended trigger. It stays, as the backstop. Takes over the trigger
+  ADR-053 proposed; ADR-053's store and publisher stay undecided.
+
+## Context
+
+**Edits reach readers hours late.** The sync runs on GitHub's schedule
+twice a day (ADR-009), and GitHub starts scheduled runs late: one deployment
+measured 4 to 6.5 hours, and an edit reached its site after 5.3 hours at the
+median and 25 hours at the 95th percentile. The run itself is not the
+problem: since 0.24.0 a run that changes something takes about 8.5 minutes,
+and one that finds nothing about 1.5.
+
+**GitHub starts a dispatched run within seconds.** `workflow_dispatch`, sent
+through the REST API, is not subject to the scheduler's delay, and since
+2026-02-19 it can return the run it created (`return_run_details`).
+
+**Something must watch Drive.** Polling from GitHub costs at least one
+billed minute a check: every five minutes, more than 8,000 minutes a month.
+A Cloudflare cron costs nothing extra on the Workers Paid plan, may fire
+every minute, and the platform already signs Google tokens in a Worker
+(ADR-040).
+
+**Actions minutes are a budget.** A run that publishes costs 11 to 12 billed
+minutes, because each of its jobs is rounded up to a whole minute. Editors
+save continuously while they work, and a run for every save would spend a
+month's budget in days.
+
+**Constraints:**
+
+- The probe must never miss a change the sync acts on. A wrong "yes" costs
+  one run; a wrong "no" leaves an edit unpublished.
+- Every Google identity is read-only, and logs carry no document names,
+  addresses or tokens.
+- Whatever later decides where content is kept and where the site is
+  built, the trigger must not change with it.
+
+## Decision
+
+**A third platform Worker, the probe, starts the sync.** It has no route and
+no public URL, like the directory Worker. Its configuration is a project's
+`wrangler.probe.jsonc`, checked by `ctcdocs-sync validate`, and deployed with
+the site when the file exists. A deployment without it keeps today's
+schedule only.
+
+**Every minute it reads Drive the way the sync does.**
+
+- One `files.list` over the Shared Drive, with the sync's own client and the
+  same fields.
+- The sync's own inventory selection: the configured root, without the
+  ignored folders. Shortcuts are not followed, as in the sync.
+- A SHA-256 fingerprint of every selected file and folder as Drive lists it.
+  An edit, a rename, a move in or out, a deletion or a description change
+  each change it. A change outside the selection does not.
+- If the selection fails, the fingerprint covers the whole listing, so the
+  sync still runs and reports why.
+- Both come from `@ctcstack/ctcdocs-sync/probe`, a web-standard entry of the
+  sync package, so the probe cannot read Drive differently from the sync.
+
+**Its token can read metadata only.** The Worker signs a service account's
+JWT with WebCrypto, as ADR-040 does, for
+`https://www.googleapis.com/auth/drive.metadata.readonly`. The key lives
+only in the probe's secret `PROBE_DRIVE_KEY`. The account needs only to read
+the Shared Drive.
+
+**A Durable Object decides when to dispatch.** It keeps the last
+fingerprint seen, the one the last dispatch started from, the run it
+started and the minutes spent this month. It holds no name, path or text.
+
+- **A quiet period.** A dispatch waits until Drive has been still for 3
+  minutes, or until a change has waited 20 minutes, so that a long editing
+  session still publishes.
+- **One run at a time.** While its run is going, it dispatches nothing; when
+  the run ends, it dispatches again if Drive changed since it started.
+- **A budget.** It adds up each run's billed minutes from its jobs' times,
+  rounded up as GitHub bills them. Past 80% of the project's monthly budget
+  the quiet period grows to 15 minutes; past 100% it stops dispatching, and
+  the schedule alone runs until the month ends.
+- **Failures.** A dispatch or a run that fails leaves the change pending.
+  After three in a row it tries once an hour.
+- **The first tick** after the probe is deployed dispatches once, so an edit
+  made before it is not missed.
+
+**It dispatches through a GitHub App.** The App is installed on the project
+repository with _Actions: write_ only. For each dispatch the probe signs the
+App's JWT, asks for an installation token limited to that repository and
+that permission, and calls `workflow_dispatch` on the configured workflow
+and branch. The App's private key lives only in the probe's secret
+`PROBE_GITHUB_KEY`.
+
+**The schedule stays.** ADR-009's runs go on as the backstop: for a
+converter upgrade, which Drive does not report, for a probe that is down,
+and for a month whose budget is spent.
+
+## Consequences
+
+### Positive
+
+- An edit reaches the site in about 8 to 10 minutes instead of hours, with
+  no change to the sync, the gate, the build or where content is kept.
+- The probe reads only metadata. Its token cannot download a document.
+- The probe and its budget are the same whether content later stays in Git
+  or moves to R2, and whether the site is built by GitHub or by Cloudflare.
+  Only what it starts would change.
+- Actions minutes stay within a budget the project sets, and idle hours cost
+  nothing.
+
+### Negative
+
+- **A Google key at rest in Cloudflare.** Until now the identity that reads
+  Drive had no key: GitHub borrowed it for each run. Anyone who obtains the
+  key can mint a token for any Drive scope the account's membership allows,
+  including reading content. It is held only in one Worker's secret, and must
+  be rotated like the directory key.
+- **A GitHub credential in Cloudflare.** Its holder can start the project's
+  workflows. It cannot change code or read secrets.
+- A third Worker, a Durable Object and two secrets to operate.
+- A document being edited may reach readers in its intermediate state; the
+  next run brings the final text.
+- An edit made while a run is going waits for that run to end.
+- Near the end of a busy month the quiet period grows, and edits wait
+  longer.
+
+### Follow-up
+
+- `AGENTS.md`: the Google identity that reads Drive may hold a key only in
+  the probe's secret; the probe's state is one Durable Object.
+- "Sync now" and the last check on content health (ROADMAP D17, D18) can call
+  the probe through a service binding.
+- Revisit the cadence and the budget after a month of the probe's own
+  numbers.
+- If ADR-053 or its successor moves the publish into Cloudflare, the probe
+  starts that instead of a GitHub workflow.

@@ -456,6 +456,39 @@ jobs:
             sleep "${delay}"
           done
 
+      # The scheduled Worker that starts the sync when Drive changes
+      # (ADR-057). It serves nothing and reads no build output, so it goes
+      # after the site; it starts the production sync, so it is deployed
+      # with production only.
+      - name: Deploy the Drive probe
+        if: hashFiles('wrangler.probe.jsonc') != '' && inputs.wrangler_environment == 'production'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DEPLOY_COMMIT: ${{ inputs.candidate_sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for attempt in 1 2 3
+          do
+            if pnpm exec wrangler deploy --config wrangler.probe.jsonc \
+              --env production \
+              --message "GitHub commit ${DEPLOY_COMMIT}"
+            then
+              exit 0
+            fi
+
+            if [[ "${attempt}" == "3" ]]; then
+              echo "::error::The Drive probe failed to deploy after ${attempt} attempts."
+              exit 1
+            fi
+
+            delay=$((attempt * 15))
+            echo "::warning::Probe deployment attempt ${attempt} failed; retrying in ${delay}s."
+            sleep "${delay}"
+          done
+
       - name: Record deployment metadata
         env:
           DEPLOY_COMMIT: ${{ inputs.candidate_sha || github.sha }}
