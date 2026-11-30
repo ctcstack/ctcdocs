@@ -51,7 +51,10 @@ schedule only.
 **Every five minutes it reads Drive the way the sync does.** Edits come in
 bursts: many on one day, then none for weeks. Five more minutes on an edit's
 way to readers decide nothing, and a tick every five minutes makes a fifth of
-the calls a tick every minute would.
+the calls a tick every minute would. The cadence does not change Actions
+minutes, which are spent only when Drive changed. A month is about 8,640
+ticks, each a token request and one `files.list` page: well within the
+requests the Workers Paid plan includes and far inside Drive's quota.
 
 - One `files.list` over the Shared Drive, with the sync's own client and the
   same fields.
@@ -64,15 +67,35 @@ the calls a tick every minute would.
   sync still runs and reports why.
 - Both come from `@ctcstack/ctcdocs-sync/probe`, a web-standard entry of the
   sync package, so the probe cannot read Drive differently from the sync.
-- Each tick signs a new Google token. Ticks this far apart find the Durable
-  Object evicted from memory, and keeping the token in its storage would put
-  a credential at rest beside the state.
 
 **Its token can read metadata only.** The Worker signs a service account's
 JWT with WebCrypto, as ADR-040 does, for
 `https://www.googleapis.com/auth/drive.metadata.readonly`. The key lives
 only in the probe's secret `PROBE_DRIVE_KEY`. The account needs only to read
 the Shared Drive.
+
+**Each tick signs a new token.** The probe keeps no Google token between
+ticks:
+
+- **In memory it would never be found.** A Durable Object with no open
+  connection leaves memory after 10 to 140 seconds without a request, and
+  nothing calls the probe between ticks five minutes apart. A cache in an
+  object's memory pays where calls come in bursts that keep the object
+  resident, as it does for a coordinator that makes concurrent callers share
+  one login; it does not here.
+- **In the object's storage it would work,** and is not done. One token
+  lasts an hour, so it would serve about twelve ticks: some 720 token
+  requests a month instead of about 8,640, and no RSA signature on eleven
+  ticks of twelve. Google does not charge for tokens and the quota is far
+  off, so the saving is a few milliseconds of CPU a tick. The cost is a live
+  Drive token at rest beside the state, an exception to the rule that the
+  state holds no credential, and code to expire it and drop it on a 401.
+  The risk is small: the token can read metadata only, for an hour, the key
+  it comes from already sits in a secret, and only the probe's code reads
+  its storage. Revisit if ticks become frequent or token requests start to
+  fail or cost.
+- **KV is not used** for it: members of the Cloudflare account can read a
+  KV value through the API, and a Durable Object's storage they cannot.
 
 **A Durable Object decides when to dispatch.** It keeps the last
 fingerprint seen, the one the last dispatch started from, the run it
