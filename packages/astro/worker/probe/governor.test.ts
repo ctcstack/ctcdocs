@@ -123,6 +123,30 @@ describe('the probe governor', () => {
     expect(decide(state, START + 7 * MINUTE, SETTINGS).action).toBe('dispatch');
   });
 
+  it('takes a cancelled run as neither a success nor a failure', () => {
+    let state = observe(settled(), 'b', START);
+    for (const minute of [3, 4, 5]) {
+      state = dispatchFailed(state, START + minute * MINUTE);
+    }
+    state = observe(state, 'c', START + 10 * MINUTE);
+    state = dispatched(state, 7, START + 13 * MINUTE);
+    state = runEnded(
+      state,
+      { succeeded: false, cancelled: true, minutes: 1 },
+      START + 14 * MINUTE,
+    );
+
+    expect(state.run).toBeUndefined();
+    expect(state.started).toBeUndefined();
+    expect(state.failures).toBe(3);
+    expect(state.failedOn).toBe('b');
+    expect(state.minutes).toBe(1);
+    expect(decide(state, START + 14 * MINUTE, SETTINGS)).toEqual({
+      action: 'dispatch',
+      reason: 'still',
+    });
+  });
+
   it('waits an hour after three failures in a row, then twice as long each time', () => {
     let state = observe(settled(), 'b', START);
     for (const minute of [3, 4, 5]) {

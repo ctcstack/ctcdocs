@@ -30,10 +30,14 @@ export interface ProbeSettings {
   readonly longestRunMilliseconds: number;
   /**
    * A run GitHub did not name cannot be watched: it is taken to have ended
-   * after this long, having cost this many minutes.
+   * after this long.
    */
   readonly unnamedRunMilliseconds: number;
-  readonly unnamedRunMinutes: number;
+  /**
+   * What a publishing run usually costs: counted for a run whose minutes the
+   * probe cannot read, one GitHub did not name or one it released.
+   */
+  readonly usualRunMinutes: number;
 }
 
 const MINUTE = 60_000;
@@ -48,7 +52,7 @@ export const DEFAULT_PROBE_SETTINGS: Omit<ProbeSettings, 'monthlyMinutes'> = {
   longestBackoffMilliseconds: 24 * 60 * MINUTE,
   longestRunMilliseconds: 6 * 60 * MINUTE,
   unnamedRunMilliseconds: 15 * MINUTE,
-  unnamedRunMinutes: 12,
+  usualRunMinutes: 12,
 };
 
 export interface ProbeState {
@@ -124,16 +128,33 @@ export function observe(
     : next;
 }
 
+export interface RunEnd {
+  readonly succeeded: boolean;
+  /**
+   * Cancelled before it published, as GitHub does to a run still waiting
+   * when a newer one joins its concurrency group: neither a success nor a
+   * failure, so what it carried is pending again without a backoff.
+   */
+  readonly cancelled?: boolean;
+  readonly minutes: number;
+}
+
 /** The run the probe started has ended. */
 export function runEnded(
   state: ProbeState,
-  outcome: { readonly succeeded: boolean; readonly minutes: number },
+  outcome: RunEnd,
   now: number,
 ): ProbeState {
   const rest = without(withMonth(state, now), 'run');
   const counted = { ...rest, minutes: rest.minutes + outcome.minutes };
   if (outcome.succeeded) {
     return { ...without(counted, 'failedOn'), failures: 0 };
+  }
+  if (outcome.cancelled) {
+    return {
+      ...without(counted, 'started'),
+      pendingSince: counted.pendingSince ?? now,
+    };
   }
   // What it started from was not published: it is pending again.
   const failed = without(counted, 'started', 'failedOn');

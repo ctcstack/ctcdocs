@@ -187,6 +187,8 @@ export async function dispatchWorkflow(
 
 export interface RunOutcome {
   readonly succeeded: boolean;
+  /** GitHub cancelled it, as it does a waiting run a newer one replaced. */
+  readonly cancelled: boolean;
   /** Billed minutes: each job's time rounded up to a whole minute. */
   readonly minutes: number;
 }
@@ -249,6 +251,7 @@ export async function runOutcome(
   }
   return {
     succeeded: run.conclusion === 'success',
+    cancelled: run.conclusion === 'cancelled',
     minutes: billedMinutes(jobs),
   };
 }

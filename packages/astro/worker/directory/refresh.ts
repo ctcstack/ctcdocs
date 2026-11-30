@@ -84,8 +84,9 @@ export function parseServiceAccountKey(
 }
 
 /**
- * A token for `scopes`, signed with the service account's key. The probe
- * Worker (ADR-057) asks for Drive metadata with its own key.
+ * A token for `scopes`, signed with the service account's key. The Drive
+ * probe (ADR-057), which this Worker also runs, asks for Drive metadata with
+ * its own key.
  */
 export async function accessToken(
   key: ServiceAccountKey,

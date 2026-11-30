@@ -120,8 +120,12 @@ started and the minutes spent this month. It holds no name, path or text.
   publishes.
 - **One run at a time.** While its run is going, it dispatches nothing; when
   the run ends, it dispatches again if Drive changed since it started. A run
-  still queued, waiting or going after 6 hours, or one GitHub no longer
-  knows, is counted as failed. If GitHub accepts a dispatch without naming
+  still queued, waiting or going after 6 hours, or one whose own address
+  GitHub answers with 404, is counted as failed, at a run's usual cost since
+  it may still be billed. A token GitHub refuses says nothing about the run,
+  which is kept. A run GitHub cancelled, as it does a waiting run a newer one
+  in its concurrency group replaces, is neither a success nor a failure: what
+  it carried is pending again, with no backoff. If GitHub accepts a dispatch without naming
   its run, the probe cannot watch it: it holds dispatches for 15 minutes and
   counts 12 minutes, a publishing run's usual cost; whether it failed is
   left to the schedule.
@@ -204,6 +208,11 @@ expensive.
 - A document being edited may reach readers in its intermediate state; the
   next run brings the final text.
 - An edit made while a run is going waits for that run to end.
+- The probe's Drive scope is a second copy of the sync's: its variables in
+  the directory Worker, the sync's in its workflow environment. Every sync
+  run compares the two and warns, naming the variable, when they differ;
+  until someone aligns them, the probe can miss changes the sync would
+  publish.
 - Near the end of a busy month the quiet period grows, and edits wait
   longer.
 

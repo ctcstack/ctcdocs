@@ -23,9 +23,8 @@ A deployment is two Workers per environment and one KV namespace:
 
 The directory Worker may also run the Drive probe, which starts the sync when
 Drive changes, on a cron of its own; see [The Drive probe](#the-drive-probe).
-A deployment therefore runs two Workers: the site Worker, which answers
-readers and holds no Google service account key, and the directory Worker,
-which has no route and holds them.
+Its keys then sit beside the directory reader's: the site Worker, which
+answers readers, holds no Google service account key.
 
 With the MCP server on, the site Worker also has its OAuth namespace, a bucket
 of documents and an AI Search instance; see [The MCP server](#the-mcp-server).
@@ -334,12 +333,14 @@ directory's, the object's binding and its variables:
 ```
 
 The three Drive variables are the ones the sync workflow reads from its
-environment, with the same values. `PROBE_MONTHLY_MINUTES` is the share of the
+environment, with the same values. Every sync run compares them and warns,
+naming the variable, when the probe's differ: a probe that watches less than
+the sync publishes misses changes. `PROBE_MONTHLY_MINUTES` is the share of the
 organisation's Actions budget the probe may spend on syncs it starts; a sync
 that publishes costs about twelve billed minutes. Validation checks that the
 probe comes whole or not at all, and that no key is written into variables.
-The probe needs no Worker of its own, so a public deployment, which has no
-directory Worker, cannot run it yet.
+The probe runs only in the directory Worker, so a public deployment, which
+has none, cannot run it yet.
 
 **The Drive key.** The probe reads Drive as the service account the sync
 uses, with a key of its own: the sync borrows the account in GitHub without
@@ -368,9 +369,11 @@ the one repository and to Actions, and lasts an hour.
 
 **What it logs:** `probe` with the decision and its reason, the number of
 items it read, the minutes spent this month and the run it started;
-`probe-run-ended` with the run's billed minutes; `probe-failed` with the stage
+`probe-run-ended` with the run's billed minutes, and `cancelled` when GitHub
+cancelled it, which is not counted as a failure; `probe-failed` with the stage
 and HTTP status; `probe-run-released` when a run GitHub no longer knows, or one
-not ended after six hours, is counted as failed; `probe-run-unnamed` and
+not ended after six hours, is counted as failed at a run's usual twelve
+minutes; `probe-run-unnamed` and
 `probe-run-assumed` when GitHub accepted a dispatch without naming its run.
 Never a file's name or a token. After three failures in a row, the decision's
 reason is `backoff` until the wait ends or Drive changes.

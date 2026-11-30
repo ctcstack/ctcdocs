@@ -192,12 +192,12 @@ export async function tick(
       console.log(
         JSON.stringify({
           event: 'probe-run-assumed',
-          minutes: configuration.settings.unnamedRunMinutes,
+          minutes: configuration.settings.usualRunMinutes,
         }),
       );
       state = runEnded(
         state,
-        { succeeded: true, minutes: configuration.settings.unnamedRunMinutes },
+        { succeeded: true, minutes: configuration.settings.usualRunMinutes },
         dependencies.now(),
       );
     }
@@ -214,7 +214,12 @@ export async function tick(
       );
     } catch (error: unknown) {
       failed(error);
-      unknown = error instanceof GitHubError && error.status === 404;
+      // Only the run's own address answering 404 means GitHub no longer
+      // knows it; a 404 for the token means the App's installation is wrong.
+      unknown =
+        error instanceof GitHubError &&
+        error.stage === 'run' &&
+        error.status === 404;
     }
     if (outcome) {
       console.log(
@@ -222,6 +227,7 @@ export async function tick(
           event: 'probe-run-ended',
           run: id,
           succeeded: outcome.succeeded,
+          ...(outcome.cancelled ? { cancelled: true } : {}),
           minutes: outcome.minutes,
         }),
       );
@@ -233,7 +239,8 @@ export async function tick(
     ) {
       // A run GitHub no longer knows, or one still queued, waiting or going
       // after hours, must not keep the probe from reading Drive: it is
-      // counted as failed, and what it carried is pending again.
+      // counted as failed, at a run's usual cost since it may still be
+      // billed, and what it carried is pending again.
       console.error(
         JSON.stringify({
           event: 'probe-run-released',
@@ -243,7 +250,10 @@ export async function tick(
       );
       state = runEnded(
         state,
-        { succeeded: false, minutes: 0 },
+        {
+          succeeded: false,
+          minutes: configuration.settings.usualRunMinutes,
+        },
         dependencies.now(),
       );
     }

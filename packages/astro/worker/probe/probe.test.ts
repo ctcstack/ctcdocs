@@ -72,7 +72,9 @@ interface Recorded {
 function fakeServices(options: {
   files: unknown[];
   runStatus?: () => string;
+  runConclusion?: string;
   dispatchStatus?: number;
+  tokenStatus?: number;
   driveStatus?: number;
 }) {
   const requests: Recorded[] = [];
@@ -108,6 +110,9 @@ function fakeServices(options: {
         : Response.json({ files: options.files });
     }
     if (url.endsWith('/access_tokens')) {
+      if (options.tokenStatus) {
+        return new Response('{}', { status: options.tokenStatus });
+      }
       return Response.json({ token: 'github-token' }, { status: 201 });
     }
     if (url.endsWith('/dispatches')) {
@@ -139,7 +144,8 @@ function fakeServices(options: {
       const status = options.runStatus?.() ?? 'in_progress';
       return Response.json({
         status,
-        conclusion: status === 'completed' ? 'success' : null,
+        conclusion:
+          status === 'completed' ? (options.runConclusion ?? 'success') : null,
       });
     }
     return new Response('unexpected', { status: 500 });
@@ -392,7 +398,86 @@ describe('a probe tick', () => {
 
     expect(state.run).toBeUndefined();
     expect(state.failures).toBe(1);
+    // It may still have been billed: counted at a run's usual cost.
+    expect(state.minutes).toBe(12);
     expect(state.seen).not.toBe('a');
+  });
+
+  it('keeps a run while the App cannot get a token, rather than taking it for gone', async () => {
+    const { env } = await environment();
+    const services = fakeServices({
+      files: await inventory(),
+      tokenStatus: 404,
+    });
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const previous: ProbeState = {
+      ...initialState(START),
+      seen: 'a',
+      started: 'a',
+      run: { id: 4242, dispatchedAt: START },
+    };
+
+    const state = await tick(env, previous, {
+      fetch: services.fetch,
+      now: () => START + 10 * MINUTE,
+    });
+
+    expect(state.run).toEqual({ id: 4242, dispatchedAt: START });
+    expect(state.failures).toBe(0);
+    expect(
+      services.requests.filter((request) =>
+        request.url.endsWith('/dispatches'),
+      ),
+    ).toHaveLength(0);
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      JSON.stringify({
+        event: 'probe-failed',
+        stage: 'github-token',
+        status: 404,
+      }),
+    );
+  });
+
+  it('counts no failure for a run GitHub cancelled, and dispatches what it carried', async () => {
+    const { env } = await environment();
+    const services = fakeServices({
+      files: await inventory(),
+      runStatus: () => 'completed',
+      runConclusion: 'cancelled',
+    });
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const first = await tick(env, undefined, {
+      fetch: services.fetch,
+      now: () => START,
+    });
+    const previous: ProbeState = {
+      ...first,
+      started: first.seen ?? '',
+      run: { id: 4242, dispatchedAt: START },
+    };
+
+    const state = await tick(env, previous, {
+      fetch: services.fetch,
+      now: () => START + 10 * MINUTE,
+    });
+
+    expect(state.failures).toBe(0);
+    expect(state.failedOn).toBeUndefined();
+    expect(state.minutes).toBe(5);
+    expect(state.run?.dispatchedAt).toBe(START + 10 * MINUTE);
+    expect(logs.mock.calls.map((call) => String(call[0]))).toContain(
+      JSON.stringify({
+        event: 'probe-run-ended',
+        run: 4242,
+        succeeded: false,
+        cancelled: true,
+        minutes: 5,
+      }),
+    );
   });
 
   it('keeps waiting for a run while GitHub cannot be reached for a while', async () => {
@@ -455,6 +540,7 @@ describe('a probe tick', () => {
       now: () => START + 7 * 60 * MINUTE,
     });
     expect(late.failures).toBe(1);
+    expect(late.minutes).toBe(12);
     expect(late.run?.dispatchedAt).toBe(START + 7 * 60 * MINUTE);
     expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
       JSON.stringify({

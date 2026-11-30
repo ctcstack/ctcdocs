@@ -371,6 +371,100 @@ const observabilitySchema = z
   .strict();
 
 /**
+ * Wrangler's operational settings a project may add to the directory
+ * Worker's file. None of them can hold a variable or a binding.
+ */
+const directoryOperationalSchema = {
+  $schema: z.string().optional(),
+  account_id: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/u)
+    .optional(),
+  compatibility_date: z.string().optional(),
+  compatibility_flags: z.array(z.string()).optional(),
+  keep_vars: z.boolean().optional(),
+  limits: z
+    .object({
+      cpu_ms: z.number().int().positive().optional(),
+      subrequests: z.number().int().positive().optional(),
+    })
+    .strict()
+    .optional(),
+  logpush: z.boolean().optional(),
+  observability: observabilitySchema.optional(),
+  placement: z
+    .object({
+      mode: z.enum(['smart', 'off']).optional(),
+      hint: z
+        .string()
+        .regex(/^[a-z0-9-]+$/u)
+        .optional(),
+    })
+    .strict()
+    .optional(),
+  tail_consumers: z
+    .array(
+      z
+        .object({
+          service: z.string().regex(/^[A-Za-z0-9_-]+$/u),
+          environment: z
+            .string()
+            .regex(/^[A-Za-z0-9_-]+$/u)
+            .optional(),
+        })
+        .strict(),
+    )
+    .optional(),
+  upload_source_maps: z.boolean().optional(),
+};
+
+const durableObjectClasses = z.array(z.string().min(1)).optional();
+
+/** Wrangler's Durable Object migrations, applied in order. */
+const migrationsSchema = z
+  .array(
+    z
+      .object({
+        tag: z.string().min(1),
+        new_classes: durableObjectClasses,
+        new_sqlite_classes: durableObjectClasses,
+        deleted_classes: durableObjectClasses,
+        renamed_classes: z
+          .array(
+            z
+              .object({ from: z.string().min(1), to: z.string().min(1) })
+              .strict(),
+          )
+          .optional(),
+      })
+      .strict(),
+  )
+  .optional();
+
+/** The Durable Object classes the migrations leave in place. */
+function migratedClasses(
+  migrations: z.infer<typeof migrationsSchema>,
+): ReadonlySet<string> {
+  const classes = new Set<string>();
+  for (const migration of migrations ?? []) {
+    for (const name of [
+      ...(migration.new_classes ?? []),
+      ...(migration.new_sqlite_classes ?? []),
+    ]) {
+      classes.add(name);
+    }
+    for (const { from, to } of migration.renamed_classes ?? []) {
+      classes.delete(from);
+      classes.add(to);
+    }
+    for (const name of migration.deleted_classes ?? []) {
+      classes.delete(name);
+    }
+  }
+  return classes;
+}
+
+/**
  * The scheduled Worker that refreshes the directory snapshot (ADR-040): no
  * route and no public URL, the platform's entry, the same access map and the
  * same KV namespace as the site's Worker in each environment.
@@ -379,7 +473,8 @@ const observabilitySchema = z
  * a cron of its own, in production only: the production environment adds
  * that cron beside the directory's, the probe's Durable Object and its
  * variables, and the file a migration creating the object's class. Every
- * level is strict, so a key written into variables anywhere fails here.
+ * level is strict, so a key written into variables anywhere fails here;
+ * Wrangler's operational settings are allowed at the top level.
  */
 function directoryWranglerSchema(
   site: SiteConfiguration,
@@ -448,10 +543,7 @@ function directoryWranglerSchema(
   );
   return z
     .object({
-      $schema: z.string().optional(),
-      compatibility_date: z.string().optional(),
-      compatibility_flags: z.array(z.string()).optional(),
-      observability: observabilitySchema.optional(),
+      ...directoryOperationalSchema,
       name: z.literal(`${site.deployment.workerName}-directory`),
       main: z.literal(PLATFORM_WORKERS.directory),
       // Environments inherit a top-level route; this Worker has none.
@@ -465,16 +557,7 @@ function directoryWranglerSchema(
           crons: z.tuple([z.literal(PLATFORM_WORKERS.directorySchedule)]),
         })
         .strict(),
-      migrations: z
-        .array(
-          z
-            .object({
-              tag: z.string().min(1),
-              new_sqlite_classes: z.array(z.string()).optional(),
-            })
-            .strict(),
-        )
-        .optional(),
+      migrations: migrationsSchema,
       env: z.object(environments).strict(),
     })
     .strict()
@@ -484,9 +567,7 @@ function directoryWranglerSchema(
       ).production;
       return (
         production?.durable_objects === undefined ||
-        (file.migrations ?? []).some((migration) =>
-          migration.new_sqlite_classes?.includes(PLATFORM_WORKERS.probeClass),
-        )
+        migratedClasses(file.migrations).has(PLATFORM_WORKERS.probeClass)
       );
     });
 }

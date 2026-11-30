@@ -629,6 +629,33 @@ describe('a deployment anyone may read', () => {
       ).toBe('');
     });
 
+    it("accepts Wrangler's operational settings, which hold no variable or binding", async () => {
+      expect(
+        await directoryErrors((directory) => ({
+          ...directory,
+          account_id: '0123456789abcdef0123456789abcdef',
+          keep_vars: true,
+          limits: { cpu_ms: 50 },
+          logpush: true,
+          placement: { mode: 'smart' },
+          tail_consumers: [{ service: 'example-tail' }],
+          upload_source_maps: true,
+        })),
+      ).toBe('');
+    });
+
+    it('lets a project turn the probe off and delete its class', async () => {
+      expect(
+        await directoryErrors((directory) => ({
+          ...directory,
+          migrations: [
+            { tag: 'v1', new_sqlite_classes: [PLATFORM_WORKERS.probeClass] },
+            { tag: 'v2', deleted_classes: [PLATFORM_WORKERS.probeClass] },
+          ],
+        })),
+      ).toBe('');
+    });
+
     it.each<[string, (directory: Record<string, unknown>) => unknown]>([
       [
         'another schedule',
@@ -649,6 +676,30 @@ describe('a deployment anyone may read', () => {
       [
         'no migration for its class',
         (directory) => withProbe(directory, {}, { migrations: [] }),
+      ],
+      [
+        'a binding to a class a later migration deleted',
+        (directory) =>
+          withProbe(
+            directory,
+            {},
+            {
+              migrations: [
+                {
+                  tag: 'v1',
+                  new_sqlite_classes: [PLATFORM_WORKERS.probeClass],
+                },
+                { tag: 'v2', deleted_classes: [PLATFORM_WORKERS.probeClass] },
+              ],
+            },
+          ),
+      ],
+      [
+        'variables smuggled into an operational setting',
+        (directory) => ({
+          ...directory,
+          limits: { cpu_ms: 50, PROBE_DRIVE_KEY: 'redacted' },
+        }),
       ],
       [
         'half a probe',

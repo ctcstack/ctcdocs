@@ -9,9 +9,11 @@ All three packages share a version and are released together.
 - **`ctcdocs-sync validate` checks `wrangler.directory.jsonc` strictly at
   every level.** A key that does not belong to the directory Worker's
   configuration, such as `vars` at the top level, now fails validation, so a
-  key written there cannot be committed. Wrangler's `$schema`,
-  `compatibility_date`, `compatibility_flags` and `observability` stay
-  allowed.
+  key written there cannot be committed. Wrangler's operational settings
+  stay allowed at the top level (`$schema`, `account_id`,
+  `compatibility_date`, `compatibility_flags`, `keep_vars`, `limits`,
+  `logpush`, `observability`, `placement`, `tail_consumers`,
+  `upload_source_maps`), and so do Durable Object migrations of every kind.
 
 ### Added
 
@@ -28,7 +30,8 @@ All three packages share a version and are released together.
   and `ctcdocs-sync validate` checks that it comes whole or not at all
   (ADR-057). An edit reaches the site in about 15 to 20 minutes.
   [Cloudflare setup](docs/CLOUDFLARE_SETUP.md#the-drive-probe) says how to
-  create its key and App.
+  create its key and App. Every sync run warns, naming the variable, when the
+  probe's Drive scope differs from its own.
 
 ## 0.29.0
 
