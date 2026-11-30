@@ -111,6 +111,9 @@ function fakeServices(options: {
       return Response.json({ token: 'github-token' }, { status: 201 });
     }
     if (url.endsWith('/dispatches')) {
+      if (options.dispatchStatus === 204) {
+        return new Response(null, { status: 204 });
+      }
       return options.dispatchStatus
         ? new Response('{}', { status: options.dispatchStatus })
         : Response.json({ workflow_run_id: 4242 });
@@ -421,6 +424,86 @@ describe('a probe tick', () => {
     // Counted as failed, and the change it carried dispatched again.
     expect(late.failures).toBe(1);
     expect(late.run?.dispatchedAt).toBe(START + 7 * 60 * MINUTE);
+  });
+
+  it('lets go of a run still queued after hours, and dispatches what it carried', async () => {
+    const { env } = await environment();
+    const services = fakeServices({
+      files: await inventory(),
+      runStatus: () => 'queued',
+    });
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const previous: ProbeState = {
+      ...initialState(START),
+      seen: 'a',
+      started: 'a',
+      run: { id: 4242, dispatchedAt: START },
+    };
+
+    const soon = await tick(env, previous, {
+      fetch: services.fetch,
+      now: () => START + 10 * MINUTE,
+    });
+    expect(soon.run?.id).toBe(4242);
+    expect(errors).not.toHaveBeenCalled();
+
+    const late = await tick(env, soon, {
+      fetch: services.fetch,
+      now: () => START + 7 * 60 * MINUTE,
+    });
+    expect(late.failures).toBe(1);
+    expect(late.run?.dispatchedAt).toBe(START + 7 * 60 * MINUTE);
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      JSON.stringify({
+        event: 'probe-run-released',
+        run: 4242,
+        reason: 'overdue',
+      }),
+    );
+  });
+
+  it('holds a run GitHub did not name, then counts its usual cost', async () => {
+    const { env } = await environment();
+    const services = fakeServices({
+      files: await inventory(),
+      dispatchStatus: 204,
+    });
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    let now = START;
+    const dependencies = { fetch: services.fetch, now: () => now };
+
+    let state = await tick(env, undefined, dependencies);
+    now = START + 5 * MINUTE;
+    state = await tick(env, state, dependencies);
+    expect(state.run).toEqual({ dispatchedAt: START + 5 * MINUTE });
+    expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+      JSON.stringify({ event: 'probe-run-unnamed' }),
+    );
+
+    now = START + 10 * MINUTE;
+    state = await tick(env, state, dependencies);
+    expect(state.run).toBeDefined();
+    expect(
+      services.requests.some((request) =>
+        request.url.includes('/actions/runs/'),
+      ),
+    ).toBe(false);
+
+    now = START + 20 * MINUTE;
+    state = await tick(env, state, dependencies);
+    expect(state.run).toBeUndefined();
+    expect(state.minutes).toBe(12);
+    expect(
+      services.requests.filter((request) =>
+        request.url.endsWith('/dispatches'),
+      ),
+    ).toHaveLength(1);
   });
 
   it('names invalid variables without their values', async () => {

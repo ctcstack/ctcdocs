@@ -603,6 +603,15 @@ describe('a deployment anyone may read', () => {
         (await validateRepositoryContent(testSyncContext(root))).errors,
       ).toEqual([]);
       expect(await probeErrors(probeConfiguration())).toBe('');
+      expect(
+        await probeErrors(
+          probeConfiguration({
+            $schema: 'node_modules/wrangler/config-schema.json',
+            compatibility_date: '2026-07-30',
+            observability: { enabled: true },
+          }),
+        ),
+      ).toBe('');
     });
 
     it.each([
@@ -633,6 +642,16 @@ describe('a deployment anyone may read', () => {
           {},
           { PROBE_GITHUB_KEY: '-----BEGIN PRIVATE KEY-----' },
         ),
+      ],
+      [
+        'a key written into variables at the top level',
+        probeConfiguration({
+          vars: { PROBE_DRIVE_KEY: '{"private_key":"redacted"}' },
+        }),
+      ],
+      [
+        'a key written as a secret value at the top level',
+        probeConfiguration({ secrets: { PROBE_DRIVE_KEY: 'redacted' } }),
       ],
       [
         'a malformed repository',

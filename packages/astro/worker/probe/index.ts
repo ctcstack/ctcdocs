@@ -34,8 +34,6 @@ import {
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.metadata.readonly';
 const STATE_KEY = 'state';
-/** A run older than this is taken to have failed. */
-const LONGEST_RUN_MILLISECONDS = 6 * 60 * 60_000;
 
 interface DurableObjectStorageLike {
   get<T>(key: string): Promise<T | undefined>;
@@ -180,39 +178,70 @@ export async function tick(
     console.error(JSON.stringify({ event: 'probe-failed', ...stageOf(error) }));
 
   const run = state.run;
-  if (run) {
+  if (run && run.id === undefined) {
+    // GitHub did not name the run, so it cannot be watched: it is taken to
+    // have ended, at its usual cost, once a run would have.
+    if (
+      dependencies.now() - run.dispatchedAt >=
+      configuration.settings.unnamedRunMilliseconds
+    ) {
+      console.log(
+        JSON.stringify({
+          event: 'probe-run-assumed',
+          minutes: configuration.settings.unnamedRunMinutes,
+        }),
+      );
+      state = runEnded(
+        state,
+        { succeeded: true, minutes: configuration.settings.unnamedRunMinutes },
+        dependencies.now(),
+      );
+    }
+  } else if (run?.id !== undefined) {
+    const id = run.id;
+    let outcome: Awaited<ReturnType<typeof runOutcome>>;
+    let unknown = false;
     try {
-      const outcome = await runOutcome(
+      outcome = await runOutcome(
         configuration.github,
         await github(),
-        run.id,
+        id,
         dependencies.fetch,
       );
-      if (outcome) {
-        console.log(
-          JSON.stringify({
-            event: 'probe-run-ended',
-            run: run.id,
-            succeeded: outcome.succeeded,
-            minutes: outcome.minutes,
-          }),
-        );
-        state = runEnded(state, outcome, dependencies.now());
-      }
     } catch (error: unknown) {
       failed(error);
-      // A run GitHub no longer knows, or one that has not ended in hours,
-      // must not keep the probe from reading Drive: count it as failed.
-      if (
-        (error instanceof GitHubError && error.status === 404) ||
-        dependencies.now() - run.dispatchedAt > LONGEST_RUN_MILLISECONDS
-      ) {
-        state = runEnded(
-          state,
-          { succeeded: false, minutes: 0 },
-          dependencies.now(),
-        );
-      }
+      unknown = error instanceof GitHubError && error.status === 404;
+    }
+    if (outcome) {
+      console.log(
+        JSON.stringify({
+          event: 'probe-run-ended',
+          run: id,
+          succeeded: outcome.succeeded,
+          minutes: outcome.minutes,
+        }),
+      );
+      state = runEnded(state, outcome, dependencies.now());
+    } else if (
+      unknown ||
+      dependencies.now() - run.dispatchedAt >
+        configuration.settings.longestRunMilliseconds
+    ) {
+      // A run GitHub no longer knows, or one still queued, waiting or going
+      // after hours, must not keep the probe from reading Drive: it is
+      // counted as failed, and what it carried is pending again.
+      console.error(
+        JSON.stringify({
+          event: 'probe-run-released',
+          run: id,
+          reason: unknown ? 'unknown' : 'overdue',
+        }),
+      );
+      state = runEnded(
+        state,
+        { succeeded: false, minutes: 0 },
+        dependencies.now(),
+      );
     }
   }
 
@@ -247,6 +276,9 @@ export async function tick(
         dependencies.fetch,
       );
       state = dispatched(state, runId, dependencies.now());
+      if (runId === undefined) {
+        console.error(JSON.stringify({ event: 'probe-run-unnamed' }));
+      }
     } catch (error: unknown) {
       failed(error);
       state = dispatchFailed(state, dependencies.now());
@@ -261,7 +293,7 @@ export async function tick(
       scope,
       minutes: state.minutes,
       failures: state.failures,
-      ...(state.run ? { run: state.run.id } : {}),
+      ...(state.run?.id === undefined ? {} : { run: state.run.id }),
     }),
   );
   return state;

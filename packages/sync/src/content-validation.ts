@@ -382,75 +382,96 @@ const probeDriveIdentifier = z.string().regex(/^[A-Za-z0-9_-]+$/u);
 
 /**
  * The probe Worker (ADR-057): no route and no public URL, the platform's
- * entry, a cron every five minutes, and one Durable Object. It runs for production
- * only, and its variables name the Drive it reads and the workflow it starts.
- * Its keys are secrets: the variables are strict, so a key written into them
- * fails here instead of being committed.
+ * entry, a cron every five minutes, and one Durable Object. It runs for
+ * production only, and its variables name the Drive it reads and the
+ * workflow it starts. Its keys are secrets: every level of the file is
+ * strict, so a key written into variables anywhere fails here instead of
+ * being committed.
  */
 function probeWranglerSchema(site: SiteConfiguration) {
-  return z.object({
-    name: z.literal(`${site.deployment.workerName}-probe`),
-    main: z.literal(PLATFORM_WORKERS.probe),
-    route: z.never().optional(),
-    routes: z.never().optional(),
-    workers_dev: z.literal(false),
-    preview_urls: z.literal(false),
-    triggers: z
-      .object({ crons: z.tuple([z.literal(PLATFORM_WORKERS.probeSchedule)]) })
-      .strict(),
-    migrations: z
-      .array(
-        z.looseObject({
-          tag: z.string().min(1),
-          new_sqlite_classes: z.array(z.string()).optional(),
-        }),
-      )
-      .refine((migrations) =>
-        migrations.some((migration) =>
-          migration.new_sqlite_classes?.includes(PLATFORM_WORKERS.probeClass),
+  return z
+    .object({
+      $schema: z.string().optional(),
+      compatibility_date: z.string().optional(),
+      compatibility_flags: z.array(z.string()).optional(),
+      observability: z
+        .object({
+          enabled: z.boolean().optional(),
+          head_sampling_rate: z.number().optional(),
+          logs: z
+            .object({
+              enabled: z.boolean().optional(),
+              head_sampling_rate: z.number().optional(),
+              invocation_logs: z.boolean().optional(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict()
+        .optional(),
+      name: z.literal(`${site.deployment.workerName}-probe`),
+      main: z.literal(PLATFORM_WORKERS.probe),
+      route: z.never().optional(),
+      routes: z.never().optional(),
+      workers_dev: z.literal(false),
+      preview_urls: z.literal(false),
+      triggers: z
+        .object({ crons: z.tuple([z.literal(PLATFORM_WORKERS.probeSchedule)]) })
+        .strict(),
+      migrations: z
+        .array(
+          z.looseObject({
+            tag: z.string().min(1),
+            new_sqlite_classes: z.array(z.string()).optional(),
+          }),
+        )
+        .refine((migrations) =>
+          migrations.some((migration) =>
+            migration.new_sqlite_classes?.includes(PLATFORM_WORKERS.probeClass),
+          ),
         ),
-      ),
-    env: z
-      .object({
-        production: z
-          .object({
-            workers_dev: z.literal(false),
-            preview_urls: z.literal(false),
-            durable_objects: z
-              .object({
-                bindings: z.tuple([
-                  z
-                    .object({
-                      name: z.literal(PLATFORM_WORKERS.probeBinding),
-                      class_name: z.literal(PLATFORM_WORKERS.probeClass),
-                    })
-                    .strict(),
-                ]),
-              })
-              .strict(),
-            vars: z
-              .object({
-                GOOGLE_DRIVE_ID: probeDriveIdentifier,
-                GOOGLE_ROOT_FOLDER_ID: probeDriveIdentifier,
-                GOOGLE_IGNORED_FOLDER_IDS: z
-                  .string()
-                  .regex(/^[A-Za-z0-9_,\s-]*$/u)
-                  .optional(),
-                PROBE_GITHUB_APP_ID: z.string().regex(/^[A-Za-z0-9.]+$/u),
-                PROBE_GITHUB_INSTALLATION_ID: z.string().regex(/^\d+$/u),
-                PROBE_REPOSITORY: z
-                  .string()
-                  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u),
-                PROBE_WORKFLOW: z.string().regex(/^[A-Za-z0-9_.-]+\.ya?ml$/u),
-                PROBE_REF: z.string().min(1).optional(),
-                PROBE_MONTHLY_MINUTES: z.coerce.number().int().positive(),
-              })
-              .strict(),
-          })
-          .strict(),
-      })
-      .strict(),
-  });
+      env: z
+        .object({
+          production: z
+            .object({
+              workers_dev: z.literal(false),
+              preview_urls: z.literal(false),
+              durable_objects: z
+                .object({
+                  bindings: z.tuple([
+                    z
+                      .object({
+                        name: z.literal(PLATFORM_WORKERS.probeBinding),
+                        class_name: z.literal(PLATFORM_WORKERS.probeClass),
+                      })
+                      .strict(),
+                  ]),
+                })
+                .strict(),
+              vars: z
+                .object({
+                  GOOGLE_DRIVE_ID: probeDriveIdentifier,
+                  GOOGLE_ROOT_FOLDER_ID: probeDriveIdentifier,
+                  GOOGLE_IGNORED_FOLDER_IDS: z
+                    .string()
+                    .regex(/^[A-Za-z0-9_,\s-]*$/u)
+                    .optional(),
+                  PROBE_GITHUB_APP_ID: z.string().regex(/^[A-Za-z0-9.]+$/u),
+                  PROBE_GITHUB_INSTALLATION_ID: z.string().regex(/^\d+$/u),
+                  PROBE_REPOSITORY: z
+                    .string()
+                    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u),
+                  PROBE_WORKFLOW: z.string().regex(/^[A-Za-z0-9_.-]+\.ya?ml$/u),
+                  PROBE_REF: z.string().min(1).optional(),
+                  PROBE_MONTHLY_MINUTES: z.coerce.number().int().positive(),
+                })
+                .strict(),
+            })
+            .strict(),
+        })
+        .strict(),
+    })
+    .strict();
 }
 
 /**

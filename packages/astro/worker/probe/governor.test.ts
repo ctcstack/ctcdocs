@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  backoffMilliseconds,
   decide,
   DEFAULT_PROBE_SETTINGS,
   dispatched,
@@ -21,15 +22,16 @@ const SETTINGS: ProbeSettings = {
 
 /** A probe that has already published fingerprint `a`. */
 function settled(now = START): ProbeState {
+  const started = dispatched(observe(initialState(now), 'a', now), 1, now);
   return observe(
-    dispatched(observe(initialState(now), 'a', now), undefined, now),
+    runEnded(started, { succeeded: true, minutes: 0 }, now),
     'a',
     now,
   );
 }
 
 describe('the probe governor', () => {
-  it('dispatches on its first tick once Drive is still, so nothing before it is missed', () => {
+  it('dispatches at the tick after its first once Drive is still, so nothing before it is missed', () => {
     const first = observe(initialState(START), 'a', START);
 
     expect(decide(first, START, SETTINGS)).toEqual({
@@ -121,7 +123,7 @@ describe('the probe governor', () => {
     expect(decide(state, START + 7 * MINUTE, SETTINGS).action).toBe('dispatch');
   });
 
-  it('tries once an hour after three failures in a row', () => {
+  it('waits an hour after three failures in a row, then twice as long each time', () => {
     let state = observe(settled(), 'b', START);
     for (const minute of [3, 4, 5]) {
       state = dispatchFailed(state, START + minute * MINUTE);
@@ -132,12 +134,77 @@ describe('the probe governor', () => {
       'dispatch',
     );
 
+    state = dispatchFailed(state, START + 65 * MINUTE);
+    expect(decide(state, START + 150 * MINUTE, SETTINGS).reason).toBe(
+      'backoff',
+    );
+    expect(decide(state, START + 185 * MINUTE, SETTINGS).action).toBe(
+      'dispatch',
+    );
+
     state = runEnded(
-      dispatched(state, 8, START + 65 * MINUTE),
+      dispatched(state, 8, START + 185 * MINUTE),
       { succeeded: true, minutes: 10 },
-      START + 75 * MINUTE,
+      START + 195 * MINUTE,
     );
     expect(state.failures).toBe(0);
+    expect(state.failedOn).toBeUndefined();
+  });
+
+  it('never waits longer than a day', () => {
+    expect(backoffMilliseconds(2, SETTINGS)).toBe(0);
+    expect(backoffMilliseconds(3, SETTINGS)).toBe(60 * MINUTE);
+    expect(backoffMilliseconds(5, SETTINGS)).toBe(4 * 60 * MINUTE);
+    expect(backoffMilliseconds(40, SETTINGS)).toBe(24 * 60 * MINUTE);
+  });
+
+  it('retries a sync that keeps failing ever less often, spending little of the budget', () => {
+    let state = observe(settled(), 'b', START);
+    let now = START;
+    let dispatches = 0;
+    // A week of five-minute ticks with a sync that fails every time.
+    for (; now < START + 7 * 24 * 60 * MINUTE; now += 5 * MINUTE) {
+      state = observe(state, 'b', now);
+      if (decide(state, now, SETTINGS).action === 'dispatch') {
+        dispatches += 1;
+        state = runEnded(
+          dispatched(state, dispatches, now),
+          { succeeded: false, minutes: 9 },
+          now,
+        );
+      }
+    }
+
+    expect(dispatches).toBeLessThan(15);
+    expect(state.minutes).toBeLessThan(SETTINGS.monthlyMinutes / 4);
+  });
+
+  it('tries a new change at once, even while it waits on one that failed', () => {
+    let state = observe(settled(), 'b', START);
+    for (const minute of [3, 4, 5, 6]) {
+      state = dispatchFailed(state, START + minute * MINUTE);
+    }
+    expect(decide(state, START + 30 * MINUTE, SETTINGS).reason).toBe('backoff');
+
+    state = observe(state, 'c', START + 30 * MINUTE);
+    expect(decide(state, START + 35 * MINUTE, SETTINGS)).toEqual({
+      action: 'dispatch',
+      reason: 'still',
+    });
+  });
+
+  it('remembers what a failed run was publishing, not what changed during it', () => {
+    let state = observe(settled(), 'b', START);
+    state = dispatched(state, 7, START + 3 * MINUTE);
+    state = observe(state, 'c', START + 5 * MINUTE);
+    state = runEnded(
+      state,
+      { succeeded: false, minutes: 4 },
+      START + 10 * MINUTE,
+    );
+
+    expect(state.failedOn).toBe('b');
+    expect(state.seen).toBe('c');
   });
 
   it('waits longer once most of the budget is spent, and stops at the budget', () => {
@@ -160,10 +227,12 @@ describe('the probe governor', () => {
     });
   });
 
-  it('keeps no run when GitHub names none', () => {
-    const state = dispatched(observe(settled(), 'b', START), undefined, START);
-
-    expect(state.run).toBeUndefined();
+  it('holds a run GitHub did not name, so it runs alone', () => {
+    let state = dispatched(observe(settled(), 'b', START), undefined, START);
+    expect(state.run).toEqual({ dispatchedAt: START });
     expect(state.started).toBe('b');
+
+    state = observe(state, 'c', START + 5 * MINUTE);
+    expect(decide(state, START + 10 * MINUTE, SETTINGS).reason).toBe('running');
   });
 });

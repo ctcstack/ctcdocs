@@ -106,15 +106,24 @@ started and the minutes spent this month. It holds no name, path or text.
   change has waited 20 minutes, so that a long editing session still
   publishes.
 - **One run at a time.** While its run is going, it dispatches nothing; when
-  the run ends, it dispatches again if Drive changed since it started.
+  the run ends, it dispatches again if Drive changed since it started. A run
+  still queued, waiting or going after 6 hours, or one GitHub no longer
+  knows, is counted as failed. If GitHub accepts a dispatch without naming
+  its run, the probe cannot watch it: it holds dispatches for 15 minutes and
+  counts 12 minutes, a publishing run's usual cost; whether it failed is
+  left to the schedule.
 - **A budget.** It adds up each run's billed minutes from its jobs' times,
   rounded up as GitHub bills them. Past 80% of the project's monthly budget
   the quiet period grows to 15 minutes; past 100% it stops dispatching, and
   the schedule alone runs until the month ends.
-- **Failures.** A dispatch or a run that fails leaves the change pending.
-  After three in a row it tries once an hour.
-- **The first tick** after the probe is deployed dispatches once, so an edit
-  made before it is not missed.
+- **Failures.** A dispatch or a run that fails leaves the change pending, and
+  the next tick tries it again. After three failures in a row it waits an
+  hour before trying the same fingerprint, then twice as long after each
+  further failure, up to a day. A sync that fails on every input then costs
+  a dozen runs a week instead of the month's budget in days. A new change,
+  which may be the fix, is tried at once.
+- **The tick after the first** dispatches once, so an edit made before the
+  probe was deployed is not missed. The first tick only reads Drive.
 
 **It dispatches through a GitHub App.** The App is installed on the project
 repository with _Actions: write_ only. For each dispatch the probe signs the

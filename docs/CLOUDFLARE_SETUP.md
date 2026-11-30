@@ -365,7 +365,11 @@ the one repository and to Actions, and lasts an hour.
 **What it logs:** `probe` with the decision and its reason, the number of
 items it read, the minutes spent this month and the run it started;
 `probe-run-ended` with the run's billed minutes; `probe-failed` with the stage
-and HTTP status. Never a file's name or a token.
+and HTTP status; `probe-run-released` when a run GitHub no longer knows, or one
+not ended after six hours, is counted as failed; `probe-run-unnamed` and
+`probe-run-assumed` when GitHub accepted a dispatch without naming its run.
+Never a file's name or a token. After three failures in a row, the decision's
+reason is `backoff` until the wait ends or Drive changes.
 
 ## The KV namespace
 

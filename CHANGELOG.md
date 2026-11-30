@@ -12,7 +12,8 @@ All three packages share a version and are released together.
   When what the sync would select has changed and Drive is still at the next
   tick, or a change has waited twenty minutes, it dispatches the sync workflow
   through a GitHub App limited to Actions on one repository. A Durable Object
-  keeps one run at a time and a monthly budget of Actions minutes; the
+  keeps one run at a time and a monthly budget of Actions minutes, and waits
+  ever longer, up to a day, before retrying an input that keeps failing; the
   schedule stays as the backstop. The deploy workflow deploys it for
   production when the file exists, and `ctcdocs-sync validate` checks it
   (ADR-057). An edit reaches the site in about 15 to 20 minutes.

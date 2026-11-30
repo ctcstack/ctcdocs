@@ -1,8 +1,8 @@
 /**
- * What the probe Worker asks Drive every five minutes (ADR-057): would a sync see
- * anything new? It reads Drive with the sync's own client and selects with
- * the sync's own inventory rules, so the two cannot disagree about what is in
- * scope, and reduces the selection to one SHA-256 fingerprint.
+ * What the probe Worker asks Drive every five minutes (ADR-057): would a sync
+ * see anything new? It reads Drive with the sync's own client and selects
+ * with the sync's own inventory rules, so the two cannot disagree about what
+ * is in scope, and reduces the selection to one SHA-256 fingerprint.
  *
  * Web-standard code: `fetch` and WebCrypto, nothing from Node, so the same
  * module runs in a Worker and in the sync's tests. The fingerprint names no

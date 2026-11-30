@@ -18,9 +18,22 @@ export interface ProbeSettings {
   readonly monthlyMinutes: number;
   /** The share of the budget past which the quiet period grows. */
   readonly busyShare: number;
-  /** Failures in a row after which the probe tries once per backoff. */
+  /**
+   * Failures in a row after which the probe waits before trying the same
+   * fingerprint again: the backoff, doubled with each further failure, up to
+   * the longest backoff. A new change is tried without waiting.
+   */
   readonly failuresBeforeBackoff: number;
   readonly backoffMilliseconds: number;
+  readonly longestBackoffMilliseconds: number;
+  /** A run that has not ended after this long is taken to have failed. */
+  readonly longestRunMilliseconds: number;
+  /**
+   * A run GitHub did not name cannot be watched: it is taken to have ended
+   * after this long, having cost this many minutes.
+   */
+  readonly unnamedRunMilliseconds: number;
+  readonly unnamedRunMinutes: number;
 }
 
 const MINUTE = 60_000;
@@ -32,6 +45,10 @@ export const DEFAULT_PROBE_SETTINGS: Omit<ProbeSettings, 'monthlyMinutes'> = {
   busyShare: 0.8,
   failuresBeforeBackoff: 3,
   backoffMilliseconds: 60 * MINUTE,
+  longestBackoffMilliseconds: 24 * 60 * MINUTE,
+  longestRunMilliseconds: 6 * 60 * MINUTE,
+  unnamedRunMilliseconds: 15 * MINUTE,
+  unnamedRunMinutes: 12,
 };
 
 export interface ProbeState {
@@ -42,10 +59,15 @@ export interface ProbeState {
   readonly started?: string;
   /** When the oldest change not yet dispatched was first read. */
   readonly pendingSince?: number;
-  /** The run the probe started and has not seen end. */
-  readonly run?: { readonly id: number; readonly dispatchedAt: number };
+  /**
+   * The run the probe started and has not seen end. `id` is absent when
+   * GitHub did not name it.
+   */
+  readonly run?: { readonly id?: number; readonly dispatchedAt: number };
   /** Dispatches or runs that failed in a row. */
   readonly failures: number;
+  /** The fingerprint the latest failure was trying to publish. */
+  readonly failedOn?: string;
   readonly lastAttemptAt?: number;
   /** The calendar month (UTC, `YYYY-MM`) the minutes count. */
   readonly month: string;
@@ -111,18 +133,23 @@ export function runEnded(
   const rest = without(withMonth(state, now), 'run');
   const counted = { ...rest, minutes: rest.minutes + outcome.minutes };
   if (outcome.succeeded) {
-    return { ...counted, failures: 0 };
+    return { ...without(counted, 'failedOn'), failures: 0 };
   }
   // What it started from was not published: it is pending again.
-  const failed = without(counted, 'started');
+  const failed = without(counted, 'started', 'failedOn');
+  const failedOn = counted.started ?? counted.seen;
   return {
     ...failed,
+    ...(failedOn === undefined ? {} : { failedOn }),
     failures: counted.failures + 1,
     pendingSince: counted.pendingSince ?? now,
   };
 }
 
-/** GitHub accepted a dispatch. `runId` is absent if it named no run. */
+/**
+ * GitHub accepted a dispatch. `runId` is absent if it named no run; the run
+ * is held all the same, so that it is counted and runs alone.
+ */
 export function dispatched(
   state: ProbeState,
   runId: number | undefined,
@@ -132,14 +159,38 @@ export function dispatched(
   return {
     ...rest,
     ...(state.seen === undefined ? {} : { started: state.seen }),
-    ...(runId === undefined ? {} : { run: { id: runId, dispatchedAt: now } }),
+    run: { ...(runId === undefined ? {} : { id: runId }), dispatchedAt: now },
     lastAttemptAt: now,
   };
 }
 
 /** GitHub refused a dispatch, or could not be reached. */
 export function dispatchFailed(state: ProbeState, now: number): ProbeState {
-  return { ...state, failures: state.failures + 1, lastAttemptAt: now };
+  return {
+    ...without(state, 'failedOn'),
+    ...(state.seen === undefined ? {} : { failedOn: state.seen }),
+    failures: state.failures + 1,
+    lastAttemptAt: now,
+  };
+}
+
+/**
+ * How long the probe waits before trying a fingerprint that has failed again:
+ * nothing until the failures reach the threshold, then the backoff, doubled
+ * with each further failure, up to the longest backoff.
+ */
+export function backoffMilliseconds(
+  failures: number,
+  settings: ProbeSettings,
+): number {
+  if (failures < settings.failuresBeforeBackoff) {
+    return 0;
+  }
+  return Math.min(
+    settings.backoffMilliseconds *
+      2 ** (failures - settings.failuresBeforeBackoff),
+    settings.longestBackoffMilliseconds,
+  );
 }
 
 export type Decision =
@@ -164,10 +215,12 @@ export function decide(
   if (minutes >= settings.monthlyMinutes) {
     return { action: 'wait', reason: 'budget' };
   }
+  // A run that fails every time must not spend the month on one input; a new
+  // change, which may be the fix, is tried at once.
   if (
-    state.failures >= settings.failuresBeforeBackoff &&
+    state.seen === state.failedOn &&
     state.lastAttemptAt !== undefined &&
-    now - state.lastAttemptAt < settings.backoffMilliseconds
+    now - state.lastAttemptAt < backoffMilliseconds(state.failures, settings)
   ) {
     return { action: 'wait', reason: 'backoff' };
   }
