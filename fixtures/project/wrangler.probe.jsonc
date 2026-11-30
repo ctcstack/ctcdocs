@@ -1,7 +1,8 @@
 // The scheduled Worker that starts the sync when Drive changes (ADR-057). It
-// has no route. Every minute it lists the Shared Drive with a metadata-only
-// token and, when what the sync would select has changed, dispatches the sync
-// workflow through a GitHub App. `ctcdocs-sync validate` checks this file.
+// has no route. Every five minutes it lists the Shared Drive with a
+// metadata-only token and, when what the sync would select has changed,
+// dispatches the sync workflow through a GitHub App. `ctcdocs-sync validate`
+// checks this file.
 //
 // Secrets, set with `wrangler secret put --config wrangler.probe.jsonc
 // --env production`: PROBE_DRIVE_KEY, the JSON key of a service account that
@@ -15,7 +16,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "triggers": {
-    "crons": ["* * * * *"],
+    "crons": ["*/5 * * * *"],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }],
   "env": {

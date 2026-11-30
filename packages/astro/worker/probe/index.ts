@@ -1,5 +1,5 @@
 /**
- * The probe Worker (ADR-057): every minute it reads the Shared Drive the way
+ * The probe Worker (ADR-057): every five minutes it reads the Shared Drive the way
  * the sync does, and starts the project's sync workflow when what the sync
  * would select has changed.
  *
@@ -155,7 +155,7 @@ function stageOf(error: unknown): { stage: string; status?: number } {
 }
 
 /**
- * One minute's work: see whether the probe's run has ended, read Drive, and
+ * One tick's work: see whether the probe's run has ended, read Drive, and
  * dispatch if the governor says so. Returns the next state; what went wrong is
  * logged and leaves the state as far as it got.
  */
@@ -270,7 +270,7 @@ export async function tick(
 /** The one Durable Object that holds the probe's state. */
 export class Probe {
   /**
-   * A tick that outlasts the minute — Drive retrying, say — makes the next
+   * A tick that outlasts its interval — Drive retrying, say — makes the next
    * one skip, rather than run beside it on the same state.
    */
   private ticking = false;

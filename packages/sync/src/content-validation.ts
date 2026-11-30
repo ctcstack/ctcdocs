@@ -382,7 +382,7 @@ const probeDriveIdentifier = z.string().regex(/^[A-Za-z0-9_-]+$/u);
 
 /**
  * The probe Worker (ADR-057): no route and no public URL, the platform's
- * entry, a cron every minute, and one Durable Object. It runs for production
+ * entry, a cron every five minutes, and one Durable Object. It runs for production
  * only, and its variables name the Drive it reads and the workflow it starts.
  * Its keys are secrets: the variables are strict, so a key written into them
  * fails here instead of being committed.

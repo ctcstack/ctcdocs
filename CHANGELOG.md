@@ -8,15 +8,16 @@ All three packages share a version and are released together.
 
 - **A Drive probe starts the sync when Drive changes.** An optional third
   Worker, configured by `wrangler.probe.jsonc`, lists the Shared Drive every
-  minute with a metadata-only token and the sync's own inventory rules. When
-  what the sync would select has changed and Drive has been still for three
-  minutes, or a change has waited twenty, it dispatches the sync workflow
+  five minutes with a metadata-only token and the sync's own inventory rules.
+  When what the sync would select has changed and Drive is still at the next
+  tick, or a change has waited twenty minutes, it dispatches the sync workflow
   through a GitHub App limited to Actions on one repository. A Durable Object
   keeps one run at a time and a monthly budget of Actions minutes; the
   schedule stays as the backstop. The deploy workflow deploys it for
   production when the file exists, and `ctcdocs-sync validate` checks it
-  (ADR-057). [Cloudflare setup](docs/CLOUDFLARE_SETUP.md#the-drive-probe)
-  says how to create its key and App.
+  (ADR-057). An edit reaches the site in about 15 to 20 minutes.
+  [Cloudflare setup](docs/CLOUDFLARE_SETUP.md#the-drive-probe) says how to
+  create its key and App.
 
 ## 0.29.0
 

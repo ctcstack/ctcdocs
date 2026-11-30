@@ -94,9 +94,9 @@ export const PLATFORM_WORKERS = {
   accessMapAlias: 'ctcdocs-access-map',
   stateBinding: 'KB_STATE',
   directorySchedule: '*/10 * * * *',
-  /** The probe Worker (ADR-057), which reads Drive every minute. */
+  /** The probe Worker (ADR-057), which reads Drive every five minutes. */
   probe: 'node_modules/@ctcstack/ctcdocs/worker/probe/index.ts',
-  probeSchedule: '* * * * *',
+  probeSchedule: '*/5 * * * *',
   /** The Durable Object that holds the probe's state, and its class. */
   probeBinding: 'PROBE',
   probeClass: 'Probe',

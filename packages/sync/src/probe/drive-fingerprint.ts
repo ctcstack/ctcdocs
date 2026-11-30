@@ -1,5 +1,5 @@
 /**
- * What the probe Worker asks Drive every minute (ADR-057): would a sync see
+ * What the probe Worker asks Drive every five minutes (ADR-057): would a sync see
  * anything new? It reads Drive with the sync's own client and selects with
  * the sync's own inventory rules, so the two cannot disagree about what is in
  * scope, and reduces the selection to one SHA-256 fingerprint.

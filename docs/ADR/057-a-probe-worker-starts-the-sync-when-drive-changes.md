@@ -48,7 +48,10 @@ no public URL, like the directory Worker. Its configuration is a project's
 the site when the file exists. A deployment without it keeps today's
 schedule only.
 
-**Every minute it reads Drive the way the sync does.**
+**Every five minutes it reads Drive the way the sync does.** Edits come in
+bursts: many on one day, then none for weeks. Five more minutes on an edit's
+way to readers decide nothing, and a tick every five minutes makes a fifth of
+the calls a tick every minute would.
 
 - One `files.list` over the Shared Drive, with the sync's own client and the
   same fields.
@@ -61,6 +64,9 @@ schedule only.
   sync still runs and reports why.
 - Both come from `@ctcstack/ctcdocs-sync/probe`, a web-standard entry of the
   sync package, so the probe cannot read Drive differently from the sync.
+- Each tick signs a new Google token. Ticks this far apart find the Durable
+  Object evicted from memory, and keeping the token in its storage would put
+  a credential at rest beside the state.
 
 **Its token can read metadata only.** The Worker signs a service account's
 JWT with WebCrypto, as ADR-040 does, for
@@ -73,8 +79,9 @@ fingerprint seen, the one the last dispatch started from, the run it
 started and the minutes spent this month. It holds no name, path or text.
 
 - **A quiet period.** A dispatch waits until Drive has been still for 3
-  minutes, or until a change has waited 20 minutes, so that a long editing
-  session still publishes.
+  minutes, which at this cadence means unchanged at the next tick, or until a
+  change has waited 20 minutes, so that a long editing session still
+  publishes.
 - **One run at a time.** While its run is going, it dispatches nothing; when
   the run ends, it dispatches again if Drive changed since it started.
 - **A budget.** It adds up each run's billed minutes from its jobs' times,
@@ -97,12 +104,35 @@ and branch. The App's private key lives only in the probe's secret
 converter upgrade, which Drive does not report, for a probe that is down,
 and for a month whose budget is spent.
 
+**Drive does not push to it.** Drive can notify an HTTPS address of changes
+(`changes.watch`), and the Workspace Events API can deliver them through
+Pub/Sub. Neither is used:
+
+- A notification says only that something in the Shared Drive changed, for
+  every autosave anywhere in it. The probe would still list Drive, compare
+  the fingerprint and wait for the quiet period, so a notification saves at
+  most the time until the next tick.
+- Google does not guarantee delivery, so the probe would poll anyway.
+- A notification needs a public route. On the probe it would expose the
+  Worker that holds both keys; elsewhere it is a fourth Worker. A channel
+  lasts at most a week and must be renewed. The Workspace Events API also
+  needs a Pub/Sub topic and a user's authorization.
+- Webhooks are outside the product's scope (`AGENTS.md`), and adding them
+  needs an ADR of their own.
+
+Push is worth a new decision only when the wait for a tick becomes a large
+share of an edit's way to readers: if publishing takes a minute or two
+instead of eight, or if many deployments polling one Drive quota make ticks
+expensive.
+
 ## Consequences
 
 ### Positive
 
-- An edit reaches the site in about 8 to 10 minutes instead of hours, with
-  no change to the sync, the gate, the build or where content is kept.
+- An edit reaches the site in about 15 to 20 minutes instead of hours: up
+  to five minutes until a tick sees it, five more until the next tick finds
+  Drive still, and about 8.5 for the run. Nothing changes in the sync, the
+  gate, the build or where content is kept.
 - The probe reads only metadata. Its token cannot download a document.
 - The probe and its budget are the same whether content later stays in Git
   or moves to R2, and whether the site is built by GitHub or by Cloudflare.
@@ -133,6 +163,7 @@ and for a month whose budget is spent.
 - "Sync now" and the last check on content health (ROADMAP D17, D18) can call
   the probe through a service binding.
 - Revisit the cadence and the budget after a month of the probe's own
-  numbers.
+  numbers. The cadence is the cron in `PLATFORM_WORKERS`; the quiet period
+  is meant to span one tick.
 - If ADR-053 or its successor moves the publish into Cloudflare, the probe
   starts that instead of a GitHub workflow.

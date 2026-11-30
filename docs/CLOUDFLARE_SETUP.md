@@ -288,16 +288,16 @@ Delete the file afterwards. The key exists in the secret and nowhere else.
 
 `wrangler.probe.jsonc` deploys the scheduled Worker that starts the sync when
 Drive changes (ADR-057). It is optional: without it, the sync runs on its
-schedule only. With it, an edit reaches the site in about ten minutes instead
-of waiting for the next scheduled run.
+schedule only. With it, an edit reaches the site in about 15 to 20 minutes
+instead of waiting for the next scheduled run.
 
-Every minute it lists the Shared Drive the way the sync does, with a token
-that can read metadata only, and fingerprints what the sync would select. When
-the fingerprint has changed and Drive has been still for three minutes, or a
-change has waited twenty, it dispatches the project's sync workflow through a
-GitHub App. It runs one run at a time, adds up the Actions minutes each run is
-billed, and waits longer, then stops, as the month's budget runs out. The
-schedule stays as the backstop.
+Every five minutes it lists the Shared Drive the way the sync does, with a
+token that can read metadata only, and fingerprints what the sync would
+select. When the fingerprint has changed and Drive is still at the next tick,
+or a change has waited twenty minutes, it dispatches the project's sync
+workflow through a GitHub App. It runs one run at a time, adds up the Actions
+minutes each run is billed, and waits longer, then stops, as the month's
+budget runs out. The schedule stays as the backstop.
 
 ```jsonc
 {
@@ -306,7 +306,7 @@ schedule stays as the backstop.
   "compatibility_date": "2026-07-30",
   "workers_dev": false,
   "preview_urls": false,
-  "triggers": { "crons": ["* * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Probe"] }],
   "env": {
     "production": {
