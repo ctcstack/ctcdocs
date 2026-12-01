@@ -38,7 +38,11 @@ export class GoogleDriveClient {
   private readonly baseUrl: string;
 
   constructor(private readonly options: GoogleDriveClientOptions) {
-    this.fetchImplementation = options.fetchImplementation ?? fetch;
+    // The global `fetch`, called as a method of this client, would get the
+    // client as `this`; a Worker refuses that (Illegal invocation).
+    this.fetchImplementation =
+      options.fetchImplementation ??
+      ((input, init) => globalThis.fetch(input, init));
     this.sleep =
       options.sleep ??
       ((milliseconds) =>

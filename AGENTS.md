@@ -80,6 +80,11 @@ library, the adapter and that step, and nothing else.
   decision, never a reader's identity, and never in the request's path: a
   failed write is dropped and logged. The platform owns the schema as
   append-only migrations and the retention of every record.
+- The Drive probe (ADR-057) watches Drive and starts the sync. It runs in the
+  directory Worker, which has no route, on a cron of its own. Its state is
+  one Durable Object: fingerprints of the Drive listing, times, the run it
+  started and the Actions minutes spent. Never a name, a path or a
+  document's text.
 - Do not broaden scope to Slides, comments, suggestions, webhooks, or
   bidirectional editing. Spreadsheets are published as tables (ADR-046);
   a video or audio file gets a page from its Drive metadata and plays in
@@ -118,8 +123,11 @@ in the browser suite is a hard constraint on every visual change.
   Never make it configurable.
 - Every Google identity is read-only: no create, edit, move, delete, or
   permission change. The synchronization identity reads one Drive and has no
-  key; the directory reader reads groups and users through a read-only admin
-  role, and its key lives only in the directory Worker's secret.
+  key in GitHub, which borrows it for each sync; when a project runs the probe
+  (ADR-057), that identity's key lives only in the directory Worker's
+  secret, and the probe asks Google for metadata only. The
+  directory reader reads groups and users through a read-only admin role, and
+  its key lives only in the directory Worker's secret.
 - Do not log document bodies, tokens, private keys, service account JSON,
   sensitive URLs, or a reader's address, ID or group membership.
 - The Worker fails closed. A missing secret, snapshot or map entry admits no

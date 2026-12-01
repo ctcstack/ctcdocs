@@ -539,6 +539,219 @@ describe('a deployment anyone may read', () => {
     ).toContain(`${deployment.workerName}-directory`);
   });
 
+  describe('the Drive probe in the directory Worker (ADR-057)', () => {
+    const probeVariables = {
+      GOOGLE_DRIVE_ID: 'drive-id',
+      GOOGLE_ROOT_FOLDER_ID: 'root-id',
+      GOOGLE_IGNORED_FOLDER_IDS: 'ignored-a, ignored-b',
+      PROBE_GITHUB_APP_ID: 'Iv23example',
+      PROBE_GITHUB_INSTALLATION_ID: '123',
+      PROBE_REPOSITORY: 'example-owner/example-docs',
+      PROBE_WORKFLOW: 'sync.yml',
+      PROBE_MONTHLY_MINUTES: 600,
+    };
+
+    /** The directory file of `createProject`, running the probe. */
+    function withProbe(
+      directory: Record<string, unknown>,
+      production: Record<string, unknown> = {},
+      top: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      const env = directory.env as { production: Record<string, unknown> };
+      return {
+        ...directory,
+        migrations: [
+          { tag: 'v1', new_sqlite_classes: [PLATFORM_WORKERS.probeClass] },
+        ],
+        env: {
+          ...env,
+          production: {
+            ...env.production,
+            triggers: {
+              crons: [
+                PLATFORM_WORKERS.directorySchedule,
+                PLATFORM_WORKERS.probeSchedule,
+              ],
+            },
+            durable_objects: {
+              bindings: [
+                {
+                  name: PLATFORM_WORKERS.probeBinding,
+                  class_name: PLATFORM_WORKERS.probeClass,
+                },
+              ],
+            },
+            vars: probeVariables,
+            ...production,
+          },
+        },
+        ...top,
+      };
+    }
+
+    async function directoryErrors(
+      change: (directory: Record<string, unknown>) => Record<string, unknown>,
+    ): Promise<string> {
+      const root = await createProject();
+      const path = join(
+        root,
+        PROJECT_LAYOUT.directoryWranglerConfigurationFile,
+      );
+      const directory = JSON.parse(await readFile(path, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      await writeFile(path, JSON.stringify(change(directory)));
+      return (await validateRepositoryContent(testSyncContext(root))).errors
+        .filter((error) =>
+          error.startsWith(PROJECT_LAYOUT.directoryWranglerConfigurationFile),
+        )
+        .join('\n');
+    }
+
+    it('is optional, and accepted as the platform describes it', async () => {
+      expect(await directoryErrors((directory) => directory)).toBe('');
+      expect(await directoryErrors((directory) => withProbe(directory))).toBe(
+        '',
+      );
+      expect(
+        await directoryErrors((directory) =>
+          withProbe(
+            directory,
+            {},
+            {
+              $schema: 'node_modules/wrangler/config-schema.json',
+              compatibility_date: '2026-07-30',
+              observability: { enabled: true },
+            },
+          ),
+        ),
+      ).toBe('');
+    });
+
+    it("accepts Wrangler's operational settings, which hold no variable or binding", async () => {
+      expect(
+        await directoryErrors((directory) => ({
+          ...directory,
+          account_id: '0123456789abcdef0123456789abcdef',
+          keep_vars: true,
+          limits: { cpu_ms: 50 },
+          logpush: true,
+          placement: { mode: 'smart' },
+          tail_consumers: [{ service: 'example-tail' }],
+          upload_source_maps: true,
+        })),
+      ).toBe('');
+    });
+
+    it('lets a project turn the probe off and delete its class', async () => {
+      expect(
+        await directoryErrors((directory) => ({
+          ...directory,
+          migrations: [
+            { tag: 'v1', new_sqlite_classes: [PLATFORM_WORKERS.probeClass] },
+            { tag: 'v2', deleted_classes: [PLATFORM_WORKERS.probeClass] },
+          ],
+        })),
+      ).toBe('');
+    });
+
+    it.each<[string, (directory: Record<string, unknown>) => unknown]>([
+      [
+        'another schedule',
+        (directory) =>
+          withProbe(directory, {
+            triggers: {
+              crons: [PLATFORM_WORKERS.directorySchedule, '*/30 * * * *'],
+            },
+          }),
+      ],
+      [
+        'the probe cron without the directory cron',
+        (directory) =>
+          withProbe(directory, {
+            triggers: { crons: [PLATFORM_WORKERS.probeSchedule] },
+          }),
+      ],
+      [
+        'no migration for its class',
+        (directory) => withProbe(directory, {}, { migrations: [] }),
+      ],
+      [
+        'a binding to a class a later migration deleted',
+        (directory) =>
+          withProbe(
+            directory,
+            {},
+            {
+              migrations: [
+                {
+                  tag: 'v1',
+                  new_sqlite_classes: [PLATFORM_WORKERS.probeClass],
+                },
+                { tag: 'v2', deleted_classes: [PLATFORM_WORKERS.probeClass] },
+              ],
+            },
+          ),
+      ],
+      [
+        'variables smuggled into an operational setting',
+        (directory) => ({
+          ...directory,
+          limits: { cpu_ms: 50, PROBE_DRIVE_KEY: 'redacted' },
+        }),
+      ],
+      [
+        'half a probe',
+        (directory) => withProbe(directory, { vars: undefined }),
+      ],
+      [
+        'a key written into its variables',
+        (directory) =>
+          withProbe(directory, {
+            vars: {
+              ...probeVariables,
+              PROBE_GITHUB_KEY: '-----BEGIN PRIVATE KEY-----',
+            },
+          }),
+      ],
+      [
+        'a key written into variables at the top level',
+        (directory) => ({
+          ...directory,
+          vars: { PROBE_DRIVE_KEY: '{"private_key":"redacted"}' },
+        }),
+      ],
+      [
+        'a key written as a secret value at the top level',
+        (directory) => ({
+          ...directory,
+          secrets: { PROBE_DRIVE_KEY: 'redacted' },
+        }),
+      ],
+      [
+        'a malformed repository',
+        (directory) =>
+          withProbe(directory, {
+            vars: { ...probeVariables, PROBE_REPOSITORY: 'example-docs' },
+          }),
+      ],
+      [
+        'no budget',
+        (directory) =>
+          withProbe(directory, {
+            vars: { ...probeVariables, PROBE_MONTHLY_MINUTES: 0 },
+          }),
+      ],
+    ])('refuses %s', async (_label, change) => {
+      expect(
+        await directoryErrors(
+          (directory) => change(directory) as Record<string, unknown>,
+        ),
+      ).toContain(`${deployment.workerName}-directory`);
+    });
+  });
+
   it('requires the bindings, flag and schedule of the MCP server once it is on', async () => {
     const withMcp = parseSiteConfiguration({
       ...TEST_SITE_CONFIGURATION_INPUT,

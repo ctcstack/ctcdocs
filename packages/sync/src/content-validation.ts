@@ -330,52 +330,246 @@ function wranglerConfigurationSchema(site: SiteConfiguration) {
       });
 }
 
+const probeDriveIdentifier = z.string().regex(/^[A-Za-z0-9_-]+$/u);
+
+/**
+ * The Drive probe's variables (ADR-057): the Drive it reads and the workflow
+ * it starts. Strict, so a key written into them fails here instead of being
+ * committed: its keys are secrets.
+ */
+const probeVariablesSchema = z
+  .object({
+    GOOGLE_DRIVE_ID: probeDriveIdentifier,
+    GOOGLE_ROOT_FOLDER_ID: probeDriveIdentifier,
+    GOOGLE_IGNORED_FOLDER_IDS: z
+      .string()
+      .regex(/^[A-Za-z0-9_,\s-]*$/u)
+      .optional(),
+    PROBE_GITHUB_APP_ID: z.string().regex(/^[A-Za-z0-9.]+$/u),
+    PROBE_GITHUB_INSTALLATION_ID: z.string().regex(/^\d+$/u),
+    PROBE_REPOSITORY: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u),
+    PROBE_WORKFLOW: z.string().regex(/^[A-Za-z0-9_.-]+\.ya?ml$/u),
+    PROBE_REF: z.string().min(1).optional(),
+    PROBE_MONTHLY_MINUTES: z.coerce.number().int().positive(),
+  })
+  .strict();
+
+/** Wrangler's logging settings, the one optional block the file may add. */
+const observabilitySchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    head_sampling_rate: z.number().optional(),
+    logs: z
+      .object({
+        enabled: z.boolean().optional(),
+        head_sampling_rate: z.number().optional(),
+        invocation_logs: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+/**
+ * Wrangler's operational settings a project may add to the directory
+ * Worker's file. None of them can hold a variable or a binding.
+ */
+const directoryOperationalSchema = {
+  $schema: z.string().optional(),
+  account_id: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/u)
+    .optional(),
+  compatibility_date: z.string().optional(),
+  compatibility_flags: z.array(z.string()).optional(),
+  keep_vars: z.boolean().optional(),
+  limits: z
+    .object({
+      cpu_ms: z.number().int().positive().optional(),
+      subrequests: z.number().int().positive().optional(),
+    })
+    .strict()
+    .optional(),
+  logpush: z.boolean().optional(),
+  observability: observabilitySchema.optional(),
+  placement: z
+    .object({
+      mode: z.enum(['smart', 'off']).optional(),
+      hint: z
+        .string()
+        .regex(/^[a-z0-9-]+$/u)
+        .optional(),
+    })
+    .strict()
+    .optional(),
+  tail_consumers: z
+    .array(
+      z
+        .object({
+          service: z.string().regex(/^[A-Za-z0-9_-]+$/u),
+          environment: z
+            .string()
+            .regex(/^[A-Za-z0-9_-]+$/u)
+            .optional(),
+        })
+        .strict(),
+    )
+    .optional(),
+  upload_source_maps: z.boolean().optional(),
+};
+
+const durableObjectClasses = z.array(z.string().min(1)).optional();
+
+/** Wrangler's Durable Object migrations, applied in order. */
+const migrationsSchema = z
+  .array(
+    z
+      .object({
+        tag: z.string().min(1),
+        new_classes: durableObjectClasses,
+        new_sqlite_classes: durableObjectClasses,
+        deleted_classes: durableObjectClasses,
+        renamed_classes: z
+          .array(
+            z
+              .object({ from: z.string().min(1), to: z.string().min(1) })
+              .strict(),
+          )
+          .optional(),
+      })
+      .strict(),
+  )
+  .optional();
+
+/** The Durable Object classes the migrations leave in place. */
+function migratedClasses(
+  migrations: z.infer<typeof migrationsSchema>,
+): ReadonlySet<string> {
+  const classes = new Set<string>();
+  for (const migration of migrations ?? []) {
+    for (const name of [
+      ...(migration.new_classes ?? []),
+      ...(migration.new_sqlite_classes ?? []),
+    ]) {
+      classes.add(name);
+    }
+    for (const { from, to } of migration.renamed_classes ?? []) {
+      classes.delete(from);
+      classes.add(to);
+    }
+    for (const name of migration.deleted_classes ?? []) {
+      classes.delete(name);
+    }
+  }
+  return classes;
+}
+
 /**
  * The scheduled Worker that refreshes the directory snapshot (ADR-040): no
  * route and no public URL, the platform's entry, the same access map and the
  * same KV namespace as the site's Worker in each environment.
+ *
+ * Where a project runs the Drive probe (ADR-057), the same Worker runs it on
+ * a cron of its own, in production only: the production environment adds
+ * that cron beside the directory's, the probe's Durable Object and its
+ * variables, and the file a migration creating the object's class. Every
+ * level is strict, so a key written into variables anywhere fails here;
+ * Wrangler's operational settings are allowed at the top level.
  */
 function directoryWranglerSchema(
   site: SiteConfiguration,
   namespaces: Readonly<Record<string, string>>,
 ) {
   const environments = Object.fromEntries(
-    Object.keys(site.deployment.environments).map((name) => [
-      name,
-      z
+    Object.keys(site.deployment.environments).map((name) => {
+      const base = {
+        workers_dev: z.literal(false),
+        preview_urls: z.literal(false),
+        kv_namespaces: z
+          .array(
+            z
+              .object({
+                binding: z.literal(PLATFORM_WORKERS.stateBinding),
+                id: z.literal(namespaces[name] ?? ''),
+              })
+              .strict(),
+          )
+          .length(1),
+      };
+      if (name !== 'production') {
+        return [name, z.object(base).strict()];
+      }
+      return [
+        name,
+        z
+          .object({
+            ...base,
+            triggers: z
+              .object({
+                crons: z.tuple([
+                  z.literal(PLATFORM_WORKERS.directorySchedule),
+                  z.literal(PLATFORM_WORKERS.probeSchedule),
+                ]),
+              })
+              .strict()
+              .optional(),
+            durable_objects: z
+              .object({
+                bindings: z.tuple([
+                  z
+                    .object({
+                      name: z.literal(PLATFORM_WORKERS.probeBinding),
+                      class_name: z.literal(PLATFORM_WORKERS.probeClass),
+                    })
+                    .strict(),
+                ]),
+              })
+              .strict()
+              .optional(),
+            vars: probeVariablesSchema.optional(),
+          })
+          .strict()
+          // The probe comes whole or not at all.
+          .refine(
+            (environment) =>
+              new Set([
+                environment.triggers === undefined,
+                environment.durable_objects === undefined,
+                environment.vars === undefined,
+              ]).size === 1,
+          ),
+      ];
+    }),
+  );
+  return z
+    .object({
+      ...directoryOperationalSchema,
+      name: z.literal(`${site.deployment.workerName}-directory`),
+      main: z.literal(PLATFORM_WORKERS.directory),
+      // Environments inherit a top-level route; this Worker has none.
+      route: z.never().optional(),
+      routes: z.never().optional(),
+      workers_dev: z.literal(false),
+      preview_urls: z.literal(false),
+      alias: accessMapAliasSchema,
+      triggers: z
         .object({
-          workers_dev: z.literal(false),
-          preview_urls: z.literal(false),
-          kv_namespaces: z
-            .array(
-              z
-                .object({
-                  binding: z.literal(PLATFORM_WORKERS.stateBinding),
-                  id: z.literal(namespaces[name] ?? ''),
-                })
-                .strict(),
-            )
-            .length(1),
+          crons: z.tuple([z.literal(PLATFORM_WORKERS.directorySchedule)]),
         })
         .strict(),
-    ]),
-  );
-  return z.object({
-    name: z.literal(`${site.deployment.workerName}-directory`),
-    main: z.literal(PLATFORM_WORKERS.directory),
-    // Environments inherit a top-level route; this Worker has none.
-    route: z.never().optional(),
-    routes: z.never().optional(),
-    workers_dev: z.literal(false),
-    preview_urls: z.literal(false),
-    alias: accessMapAliasSchema,
-    triggers: z
-      .object({
-        crons: z.tuple([z.literal(PLATFORM_WORKERS.directorySchedule)]),
-      })
-      .strict(),
-    env: z.object(environments).strict(),
-  });
+      migrations: migrationsSchema,
+      env: z.object(environments).strict(),
+    })
+    .strict()
+    .refine((file) => {
+      const production = (
+        file.env as Record<string, { durable_objects?: unknown } | undefined>
+      ).production;
+      return (
+        production?.durable_objects === undefined ||
+        migratedClasses(file.migrations).has(PLATFORM_WORKERS.probeClass)
+      );
+    });
 }
 
 /**
@@ -774,7 +968,7 @@ export async function validateRepositoryContent(
         );
       } catch {
         errors.push(
-          `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} must deploy Worker ${site.deployment.workerName}-directory with main ${PLATFORM_WORKERS.directory}, the ${PLATFORM_WORKERS.accessMapAlias} alias, the cron ${PLATFORM_WORKERS.directorySchedule}, no route or public URL, and in each environment the site Worker's ${PLATFORM_WORKERS.stateBinding} namespace: ${names}`,
+          `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} must deploy Worker ${site.deployment.workerName}-directory with main ${PLATFORM_WORKERS.directory}, the ${PLATFORM_WORKERS.accessMapAlias} alias, the cron ${PLATFORM_WORKERS.directorySchedule}, no route or public URL, and in each environment the site Worker's ${PLATFORM_WORKERS.stateBinding} namespace: ${names}. To run the Drive probe (ADR-057), its production environment adds the crons ${PLATFORM_WORKERS.directorySchedule} and ${PLATFORM_WORKERS.probeSchedule}, the ${PLATFORM_WORKERS.probeBinding} Durable Object and the probe's variables, and the file a migration creating ${PLATFORM_WORKERS.probeClass}; its keys are secrets, never variables`,
         );
       }
     }

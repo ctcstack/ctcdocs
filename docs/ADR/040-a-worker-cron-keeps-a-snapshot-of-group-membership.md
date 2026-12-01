@@ -1,6 +1,8 @@
 # ADR-040: A Worker cron keeps a snapshot of group membership
 
-- Status: Accepted
+- Status: Accepted; amended by
+  [ADR-057](057-a-drive-probe-starts-the-sync-when-drive-changes.md): the
+  directory Worker also runs the Drive probe
 - Date: 2026-10-02
 - Owners: CTCDocs maintainers
 - Supersedes: none

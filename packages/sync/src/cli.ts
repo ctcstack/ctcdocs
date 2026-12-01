@@ -49,6 +49,7 @@ import { InventoryGraphError } from './inventory/inventory-graph.js';
 import { serializeInventoryReport } from './inventory/inventory-report.js';
 import { runInventory } from './inventory/run-inventory.js';
 import { MarkdownNormalizationError } from './markdown/normalize-markdown.js';
+import { readProbeScopeMismatches } from './probe/probe-scope.js';
 import { ManifestError } from './manifest.js';
 import { AtomicWriteError } from './output/atomic-writer.js';
 import { GeneratedOutputValidationError } from './output/validate-generated-output.js';
@@ -261,6 +262,19 @@ async function main(): Promise<void> {
   }
 
   const configuration = parseSyncConfiguration(process.env, context.site);
+  /*
+   * A probe that watches another scope than the sync misses changes. The run
+   * goes on, and says which variable to align, never its value (ADR-057).
+   */
+  const probeMismatches = await readProbeScopeMismatches(
+    repositoryRoot,
+    configuration,
+  );
+  if (probeMismatches.length > 0) {
+    console.log(
+      `::warning::The Drive probe in ${PROJECT_LAYOUT.directoryWranglerConfigurationFile} watches another scope than this sync: ${probeMismatches.join(', ')} differ. Give its production variables the sync's values, or it misses changes.`,
+    );
+  }
   const accessTokenProvider = createEnvironmentGoogleAccessTokenProvider(
     process.env,
   );

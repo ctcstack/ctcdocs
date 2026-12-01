@@ -89,6 +89,14 @@ export const PLATFORM_WORKERS = {
   accessMapAlias: 'ctcdocs-access-map',
   stateBinding: 'KB_STATE',
   directorySchedule: '*/10 * * * *',
+  /**
+   * The Drive probe (ADR-057), which the directory Worker runs on a cron of
+   * its own where a project configures it.
+   */
+  probeSchedule: '*/5 * * * *',
+  /** The Durable Object that holds the probe's state, and its class. */
+  probeBinding: 'PROBE',
+  probeClass: 'Probe',
   /** The MCP server's OAuth state; the library requires this name (ADR-041). */
   oauthBinding: 'OAUTH_KV',
   /** The R2 bucket the Worker publishes each document's Markdown to. */

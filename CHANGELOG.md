@@ -2,6 +2,37 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Changed
+
+- **`ctcdocs-sync validate` checks `wrangler.directory.jsonc` strictly at
+  every level.** A key that does not belong to the directory Worker's
+  configuration, such as `vars` at the top level, now fails validation, so a
+  key written there cannot be committed. Wrangler's operational settings
+  stay allowed at the top level (`$schema`, `account_id`,
+  `compatibility_date`, `compatibility_flags`, `keep_vars`, `limits`,
+  `logpush`, `observability`, `placement`, `tail_consumers`,
+  `upload_source_maps`), and so do Durable Object migrations of every kind.
+
+### Added
+
+- **A Drive probe starts the sync when Drive changes.** The directory Worker
+  can run it on a cron of its own, in production, configured in
+  `wrangler.directory.jsonc`. Every five minutes it lists the Shared Drive
+  with a metadata-only token and the sync's own inventory rules. When what
+  the sync would select has changed and Drive is still at the next tick, or
+  a change has waited twenty minutes, it dispatches the sync workflow through
+  a GitHub App limited to Actions on one repository. A Durable Object
+  keeps one run at a time and a monthly budget of Actions minutes, and waits
+  ever longer, up to a day, before retrying an input that keeps failing; the
+  schedule stays as the backstop. It is deployed with the directory Worker,
+  and `ctcdocs-sync validate` checks that it comes whole or not at all
+  (ADR-057). An edit reaches the site in about 15 to 20 minutes.
+  [Cloudflare setup](docs/CLOUDFLARE_SETUP.md#the-drive-probe) says how to
+  create its key and App. Every sync run warns, naming the variable, when the
+  probe's Drive scope differs from its own.
+
 ## 0.29.0
 
 ### Added
