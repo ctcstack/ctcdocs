@@ -2,6 +2,17 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Changed
+
+- **The step after the Astro build parses each page once.** It read every
+  built page with an HTML parser up to six times: for the access map, the
+  leak check's bodies, titles, navigation and blocks, and the inline script
+  hashes. It now parses each page once and reads all of these from it. On a
+  corpus of about a thousand pages the build takes 15 seconds instead of 27,
+  and its output, the access map included, is byte for byte the same.
+
 ## 0.30.0
 
 ### Changed

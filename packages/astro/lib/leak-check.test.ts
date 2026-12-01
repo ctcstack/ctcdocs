@@ -1,3 +1,4 @@
+import * as cheerio from 'cheerio';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -126,6 +127,20 @@ describe('segments', () => {
       'One inline paragraph.',
       'An image description',
     ]);
+  });
+
+  it('reads a parsed page as it reads its HTML, however often it is read', () => {
+    const html = `<html><head><title>Plan</title></head><body>
+        <nav><a>First title</a><a>Second title</a></nav>
+        <main data-pagefind-body><p>${secret}</p><img alt="An image"></main>
+      </body></html>`;
+    const page = cheerio.load(html);
+    for (const selector of [undefined, '[data-pagefind-body]', 'nav']) {
+      expect(htmlSegments(page, selector)).toEqual(
+        htmlSegments(html, selector),
+      );
+    }
+    expect(htmlSegments(page)).toEqual(htmlSegments(html));
   });
 
   it('keeps line breaks and alt text inside their paragraph', () => {

@@ -4,6 +4,7 @@ import {
   MEMBERS_CLASS,
   parseCorpusStructure,
 } from '@ctcstack/ctcdocs-core';
+import * as cheerio from 'cheerio';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -232,6 +233,14 @@ describe('readBuiltPage', () => {
         '<meta http-equiv="refresh" content="0;url=/team/plan/">',
       ).redirect,
     ).toBe(true);
+  });
+
+  it('reads a parsed page as it reads its HTML', () => {
+    const html = `<meta name="ctcdocs:source" content="google-doc">
+      <main data-pagefind-body><img src="/_astro/a.webp"></main>`;
+    expect(readBuiltPage('/team/plan/', cheerio.load(html))).toEqual(
+      readBuiltPage('/team/plan/', html),
+    );
   });
 
   it('reads the pages of a PDF, and only a whole number of them', () => {
