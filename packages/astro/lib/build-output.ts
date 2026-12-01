@@ -98,8 +98,11 @@ function astroImage(reference: string, base: URL): string | undefined {
   }
 }
 
-export function readBuiltPage(path: string, html: string): BuiltPage {
-  const $ = cheerio.load(html);
+export function readBuiltPage(
+  path: string,
+  page: string | cheerio.CheerioAPI,
+): BuiltPage {
+  const $ = typeof page === 'string' ? cheerio.load(page) : page;
   const base = new URL(path, 'https://site.invalid');
   const images = new Set<string>();
   const add = (reference: string | undefined) => {
@@ -184,66 +187,103 @@ async function writeBundle(
   return written;
 }
 
+/** What the leak check reads from one page. */
+export interface PageText {
+  /** A document's body, for a page that renders a document. */
+  readonly body?: readonly string[];
+  /** The page's title, its first headings and its navigation. */
+  readonly allowed: readonly string[];
+  /** Every block of text on the page. */
+  readonly segments: readonly string[];
+}
+
+/**
+ * Takes what the leak check needs from a page while it is parsed for the map.
+ * Parsing is most of the step's time, so no page is parsed twice. A page that
+ * renders a document gives its body as well.
+ */
+export function readPageText($: cheerio.CheerioAPI, page: BuiltPage): PageText {
+  const document =
+    page.source !== undefined &&
+    page.source !== '' &&
+    isDocumentSourceType(page.source);
+  return {
+    ...(document ? { body: htmlSegments($, '[data-pagefind-body]') } : {}),
+    allowed: [
+      $('title').text(),
+      ...$('h1')
+        .toArray()
+        .map((heading) => $(heading).text()),
+      ...htmlSegments(
+        $,
+        'nav, .pagination-links, a[rel="prev"], a[rel="next"]',
+      ),
+    ],
+    segments: htmlSegments($),
+  };
+}
+
+/**
+ * The hashes of a page's inline scripts, which the Worker's Content Security
+ * Policy allows.
+ */
+function addInlineScriptHashes(
+  $: cheerio.CheerioAPI,
+  hashes: Set<string>,
+): void {
+  $('script:not([src])').each((_, element) => {
+    const type = ($(element).attr('type') ?? '').toLowerCase();
+    if (
+      type &&
+      !['module', 'text/javascript', 'application/javascript'].includes(type)
+    ) {
+      return;
+    }
+    hashes.add(
+      `sha256-${createHash('sha256').update($(element).text()).digest('base64')}`,
+    );
+  });
+}
+
 /**
  * Reads every text file the build wrote, with the bodies of its documents and
  * the strings that may appear anywhere — page titles, headings of a page's
  * own title, navigation, folder names, addresses, the site's own wording —
  * and returns the files that say more than their readers may know.
  */
-async function readLeaks({
+export async function readLeaks({
   distRoot,
   files,
   pages,
-  pageHtml,
+  pageText,
   allowed,
   readers,
 }: {
   distRoot: string;
   files: Readonly<Record<string, FileClass>>;
   pages: readonly BuiltPage[];
-  pageHtml: ReadonlyMap<string, string>;
+  pageText: ReadonlyMap<string, PageText>;
   allowed: readonly string[];
   readers: Parameters<typeof findLeaks>[0]['readers'];
 }) {
   const documents: LeakDocument[] = [];
   const allowedText = [...allowed];
   for (const page of pages) {
-    const html = pageHtml.get(page.path) ?? '';
+    const text = pageText.get(page.path);
     const cls = files[page.path];
-    if (
-      page.source &&
-      isDocumentSourceType(page.source) &&
-      typeof cls === 'string'
-    ) {
-      documents.push({
-        path: page.path,
-        cls,
-        segments: htmlSegments(html, '[data-pagefind-body]'),
-      });
+    if (text?.body !== undefined && typeof cls === 'string') {
+      documents.push({ path: page.path, cls, segments: text.body });
     }
-    const $ = cheerio.load(html);
-    allowedText.push(
-      $('title').text(),
-      ...$('h1')
-        .toArray()
-        .map((heading) => $(heading).text()),
-      ...htmlSegments(
-        html,
-        'nav, .pagination-links, a[rel="prev"], a[rel="next"]',
-      ),
-    );
+    allowedText.push(...(text?.allowed ?? []));
   }
   const leakFiles: LeakFile[] = [];
   for (const [path, cls] of Object.entries(files)) {
     if (typeof cls !== 'string') {
       continue;
     }
-    if (pageHtml.has(path)) {
-      leakFiles.push({
-        path,
-        cls,
-        segments: htmlSegments(pageHtml.get(path) as string),
-      });
+    const page = pageText.get(path);
+    if (page !== undefined) {
+      leakFiles.push({ path, cls, segments: page.segments });
       continue;
     }
     if (!/\.(?:md|txt)$/u.test(path)) {
@@ -306,17 +346,23 @@ export async function writeBuildOutput({
 
   const builtFiles = await walk(distRoot);
   const pages: BuiltPage[] = [];
-  const pageHtml = new Map<string, string>();
+  const pageText = new Map<string, PageText>();
   const pageSources = new Map<string, string>();
+  const scriptHashes = new Set<string>();
   const otherFiles: string[] = [];
   const stylesheetReferences = new Set<string>();
   for (const file of builtFiles) {
     const path = canonicalSitePath(file);
     if (file.endsWith('.html')) {
-      const html = await readFile(resolve(distRoot, file), 'utf8');
-      pages.push(readBuiltPage(path, html));
+      // Each page is parsed once, here, for everything this step reads.
+      const $ = cheerio.load(await readFile(resolve(distRoot, file), 'utf8'));
+      const page = readBuiltPage(path, $);
+      pages.push(page);
       pageSources.set(path, file);
-      pageHtml.set(path, html);
+      addInlineScriptHashes($, scriptHashes);
+      if (model.enabled) {
+        pageText.set(path, readPageText($, page));
+      }
       continue;
     }
     if (/\.(?:css|js|mjs)$/u.test(file)) {
@@ -355,7 +401,7 @@ export async function writeBuildOutput({
       distRoot,
       files: map.files,
       pages,
-      pageHtml,
+      pageText,
       allowed: [
         site.brand.name,
         site.brand.siteTitle,
@@ -453,27 +499,6 @@ export async function writeBuildOutput({
   }
 
   /*
-   * What the Worker needs to know at run time and cannot read from the
-   * project: where each environment is served and who may sign in, and the
-   * inline scripts its Content Security Policy allows, by hash.
-   */
-  const scriptHashes = new Set<string>();
-  for (const html of pageHtml.values()) {
-    const $ = cheerio.load(html);
-    $('script:not([src])').each((_, element) => {
-      const type = ($(element).attr('type') ?? '').toLowerCase();
-      if (
-        type &&
-        !['module', 'text/javascript', 'application/javascript'].includes(type)
-      ) {
-        return;
-      }
-      scriptHashes.add(
-        `sha256-${createHash('sha256').update($(element).text()).digest('base64')}`,
-      );
-    });
-  }
-  /*
    * The documents the MCP server publishes to R2 for assistants (ADR-041),
    * with the class each projection was judged to have here.
    */
@@ -491,6 +516,11 @@ export async function writeBuildOutput({
       })
     : undefined;
 
+  /*
+   * What the Worker needs to know at run time and cannot read from the
+   * project: where each environment is served and who may sign in, and the
+   * inline scripts its Content Security Policy allows, by hash.
+   */
   const accessMap = {
     schemaVersion: ACCESS_MAP_VERSION,
     site: {

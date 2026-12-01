@@ -115,10 +115,14 @@ function runs(segment: readonly string[]): string[] {
  * JSON-LD is read as text, since it carries a page's description. A line
  * break and an image's alt text stay inside their block, as they do in the
  * description the sync writes from the same paragraph. With `selector`, only
- * that part of the page is read.
+ * that part of the page is read. A page already parsed may be passed instead
+ * of its HTML, so a build that reads every page several ways parses each once.
  */
-export function htmlSegments(html: string, selector?: string): string[] {
-  const $ = cheerio.load(html);
+export function htmlSegments(
+  page: string | cheerio.CheerioAPI,
+  selector?: string,
+): string[] {
+  const $ = typeof page === 'string' ? cheerio.load(page) : page;
   const segments: string[] = [];
   let current = '';
   const flush = () => {
