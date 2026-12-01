@@ -1,6 +1,9 @@
 # ADR-009: Run scheduled synchronization twice daily
 
-- Status: Accepted
+- Status: Accepted; superseded in part by
+  [ADR-057](057-a-drive-probe-starts-the-sync-when-drive-changes.md): a Drive
+  probe also starts the sync when Drive changes, and the schedule stays as
+  the backstop
 - Date: 2026-07-31
 - Owners: CTCDocs maintainers
 - Supersedes: the 15-minute cadence in implementation specification section 3.5

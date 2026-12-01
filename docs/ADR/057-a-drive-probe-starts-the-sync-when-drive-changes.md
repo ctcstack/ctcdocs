@@ -1,12 +1,12 @@
 # ADR-057: A Drive probe starts the sync when Drive changes
 
-- Status: Proposed
-- Date: 2026-11-30
+- Status: Accepted
+- Date: 2026-11-30; accepted 2026-12-01
 - Owners: CTCStack
-- Supersedes, once accepted: ADR-009 in part: the schedule stops being the
-  only unattended trigger. It stays, as the backstop. Takes over the trigger
-  ADR-053 proposed; ADR-053's store and publisher stay undecided. Amends
-  ADR-040: the directory Worker gains a second job.
+- Supersedes: ADR-009 in part: the schedule stops being the only unattended
+  trigger. It stays, as the backstop. Takes over the trigger ADR-053
+  proposed; ADR-053 is to be revised so that the probe starts its publisher.
+  Amends ADR-040: the directory Worker gains a second job.
 
 ## Context
 
@@ -147,8 +147,9 @@ repository with _Actions: write_ only. For each dispatch the probe signs the
 App's JWT, asks for an installation token limited to that repository and
 that permission, and calls `workflow_dispatch` on the configured workflow
 and branch. The App's private key lives only in the directory Worker's
-secret `PROBE_GITHUB_KEY`. The App exists only while the sync runs in
-GitHub; a sync that moves into Cloudflare is started without it.
+secret `PROBE_GITHUB_KEY`. When the publish moves into Cloudflare
+(ADR-053), the probe starts it without the App; the App stays, to start the
+GitHub workflow kept as the fallback.
 
 **The schedule stays.** ADR-009's runs go on as the backstop: for a
 converter upgrade, which Drive does not report, for a probe that is down,
@@ -225,5 +226,5 @@ expensive.
 - Revisit the cadence and the budget after a month of the probe's own
   numbers. The cadence is the cron in `PLATFORM_WORKERS`; the quiet period
   is meant to span one tick.
-- If ADR-053 or its successor moves the publish into Cloudflare, the probe
-  starts that instead of a GitHub workflow.
+- ADR-053, revised, moves the publish into Cloudflare: the probe then starts
+  that instead of the GitHub workflow, which stays as the fallback.

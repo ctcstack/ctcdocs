@@ -103,7 +103,7 @@ Rejected
   Proposed; amends ADR-018.
 - ADR-056: a secret scan finding holds back its document, not the run.
   Supersedes ADR-018 in part.
-- ADR-057: a Drive probe starts the sync when Drive changes. Proposed;
-  supersedes ADR-009 in part and amends ADR-040 once accepted.
+- ADR-057: a Drive probe starts the sync when Drive changes. Supersedes
+  ADR-009 in part and amends ADR-040.
 
 Create a new ADR by copying `000-template.md`.
