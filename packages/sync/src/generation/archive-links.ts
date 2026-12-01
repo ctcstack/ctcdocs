@@ -7,6 +7,8 @@
  * neither the archive nor the link is work for an editor. Read from the
  * published output, so an unchanged Drive gives the same answer.
  */
+import type { Root } from 'mdast';
+
 import { documentLinks } from '../links/document-links.js';
 
 export interface ArchiveLinks {
@@ -24,7 +26,7 @@ export interface ArchiveLinks {
  * archives under the root, and `published` the Drive IDs the site publishes.
  */
 export function archiveLinks(
-  bodies: ReadonlyMap<string, string>,
+  bodies: ReadonlyMap<string, string | Root>,
   archives: ReadonlySet<string>,
   published: ReadonlySet<string>,
   siteOrigins: readonly string[],

@@ -110,6 +110,7 @@ import {
   type GeneratedPdfFacts,
   type GeneratedSheetFacts,
 } from './markdown/generated-document.js';
+import { parseMarkdown } from './markdown/parse-markdown.js';
 import {
   collectMarkdownLinkUrls,
   detectMarkdownFallbackReasons,
@@ -2345,14 +2346,19 @@ async function synchronize(
         : [];
     }),
   );
-  // Each published document's body, from the output, to compare their text
-  // and to see which files they link to.
+  /*
+   * Each published document's body, from the output, to compare their text
+   * and to see which files they link to. It is parsed once: the archive links
+   * and the near duplicates both read it, and parsing is most of their cost.
+   */
   const bodies = new Map(
     Object.values(candidateManifest.documents).flatMap((record) => {
       const content = output.get(record.generatedMarkdownPath);
       const body =
         typeof content === 'string' ? generatedBody(content) : undefined;
-      return body === undefined ? [] : [[record.googleFileId, body] as const];
+      return body === undefined
+        ? []
+        : [[record.googleFileId, parseMarkdown(body)] as const];
     }),
   );
   // Archives under the root, and the pages that hand them out (ADR-054).

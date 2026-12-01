@@ -23,6 +23,12 @@ All three packages share a version and are released together.
   and earlier cannot read a manifest that records one, so a project that
   moves the platform back to such a version removes the `held` entries with
   the reason `secret-found` first.
+- **The sync parses each page's Markdown once per step.** Assembling the
+  corpus parsed every body twice, for the archive links and the near
+  duplicates, and validating the output twice, for its images and its links.
+  Each now parses a body once and hands the tree to both. On a corpus of
+  about three hundred documents, assembling takes 3.4 seconds instead of 4.4
+  and validating 1.6 instead of 2.6, with the same output byte for byte.
 
 ## 0.30.0
 
