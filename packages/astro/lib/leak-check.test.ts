@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { describe, expect, it } from 'vitest';
 
+import { readBuiltPage, readLeaks, readPageText } from './build-output.js';
 import {
   findLeaks,
   htmlSegments,
@@ -135,14 +136,15 @@ describe('segments', () => {
         <main data-pagefind-body><p>${secret}</p><img alt="An image"></main>
       </body></html>`;
     const page = cheerio.load(html);
-    for (const selector of [undefined, '[data-pagefind-body]', 'nav']) {
+    const first = htmlSegments(page);
+    expect(first).toEqual(htmlSegments(html));
+    for (const selector of ['[data-pagefind-body]', 'nav']) {
       expect(htmlSegments(page, selector)).toEqual(
         htmlSegments(html, selector),
       );
     }
-    expect(htmlSegments(page)).toEqual(htmlSegments(html));
+    expect(htmlSegments(page)).toEqual(first);
   });
-
   it('keeps line breaks and alt text inside their paragraph', () => {
     expect(
       htmlSegments(
@@ -191,5 +193,52 @@ describe('segments', () => {
       'v2',
       '1',
     ]);
+  });
+});
+
+describe('the leak check in the build', () => {
+  const parse = (path: string, html: string) => {
+    const $ = cheerio.load(html);
+    const page = readBuiltPage(path, $);
+    return { page, text: readPageText($, page) };
+  };
+  const leaks = (indexBody: string) => {
+    const document = parse(
+      '/finance/payroll/',
+      `<html><head><title>Payroll</title>
+        <meta name="ctcdocs:source" content="google-doc"></head>
+        <body><main data-pagefind-body><p>${secret}</p></main></body></html>`,
+    );
+    const index = parse(
+      '/',
+      `<html><head><title>Home</title></head>
+        <body><main><p>${indexBody}</p></main></body></html>`,
+    );
+    return readLeaks({
+      distRoot: '/nonexistent',
+      files: { '/finance/payroll/': 'finance', '/': 'members' },
+      pages: [document.page, index.page],
+      pageText: new Map([
+        ['/finance/payroll/', document.text],
+        ['/', index.text],
+      ]),
+      allowed: [],
+      readers: (cls) => readers[cls],
+    });
+  };
+
+  it('finds a members page that repeats a restricted document', async () => {
+    expect(await leaks(`Read this: ${secret}`)).toEqual([
+      expect.objectContaining({
+        file: '/',
+        fileClass: 'members',
+        document: '/finance/payroll/',
+        documentClass: 'finance',
+      }),
+    ]);
+  });
+
+  it('passes a members page that does not', async () => {
+    expect(await leaks('Welcome to the documents of the company.')).toEqual([]);
   });
 });

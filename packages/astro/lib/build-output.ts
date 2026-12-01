@@ -188,7 +188,7 @@ async function writeBundle(
 }
 
 /** What the leak check reads from one page. */
-interface PageText {
+export interface PageText {
   /** A document's body, for a page that renders a document. */
   readonly body?: readonly string[];
   /** The page's title, its first headings and its navigation. */
@@ -199,9 +199,14 @@ interface PageText {
 
 /**
  * Takes what the leak check needs from a page while it is parsed for the map.
- * Parsing is most of the step's time, so no page is parsed twice.
+ * Parsing is most of the step's time, so no page is parsed twice. A page that
+ * renders a document gives its body as well.
  */
-function readPageText($: cheerio.CheerioAPI, document: boolean): PageText {
+export function readPageText($: cheerio.CheerioAPI, page: BuiltPage): PageText {
+  const document =
+    page.source !== undefined &&
+    page.source !== '' &&
+    isDocumentSourceType(page.source);
   return {
     ...(document ? { body: htmlSegments($, '[data-pagefind-body]') } : {}),
     allowed: [
@@ -246,7 +251,7 @@ function addInlineScriptHashes(
  * own title, navigation, folder names, addresses, the site's own wording —
  * and returns the files that say more than their readers may know.
  */
-async function readLeaks({
+export async function readLeaks({
   distRoot,
   files,
   pages,
@@ -356,15 +361,7 @@ export async function writeBuildOutput({
       pageSources.set(path, file);
       addInlineScriptHashes($, scriptHashes);
       if (model.enabled) {
-        pageText.set(
-          path,
-          readPageText(
-            $,
-            page.source !== undefined &&
-              page.source !== '' &&
-              isDocumentSourceType(page.source),
-          ),
-        );
+        pageText.set(path, readPageText($, page));
       }
       continue;
     }
