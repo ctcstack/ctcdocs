@@ -1,20 +1,25 @@
 # ADR-053: Generated content is kept in R2 and published by a container
 
-- Status: Proposed
-- Date: 2026-10-27
+- Status: Accepted. First written 2026-10-27; revised and accepted
+  2026-12-01: the Drive probe of ADR-057 starts the container.
+- Date: 2026-12-01
 - Owners: CTCStack
-- Supersedes, once accepted:
+- Supersedes, as the slices that build it land:
   - ADR-002 in full;
-  - ADR-009 in full;
+  - ADR-009 in full: no scheduled sync is left;
   - ADR-003 in part: the orchestration in GitHub Actions and the state kept
     in Git. Inventory reconciliation stays.
+- Amends ADR-057: the probe moves into the publisher, and starts the
+  container instead of the sync workflow. ADR-040 is restored: the directory
+  Worker keeps the directory snapshot only.
 
 ## Context
 
-**The sync commits generated content to the project repository** (ADR-002).
-That is Markdown, assets, the manifest, the sidebar, redirects and reports.
-A scheduled GitHub Actions run syncs, runs the project gate, builds and
-deploys (ADR-003, ADR-009). Three problems follow from it.
+**The sync commits generated content to the project repository** (ADR-002):
+Markdown, assets, the manifest, the sidebar, redirects and reports. A
+GitHub Actions run syncs, runs the project gate, builds and deploys
+(ADR-003). Since ADR-057 a Drive probe in a Worker dispatches that run when
+Drive changes, and an edit reaches the site in about 15 to 20 minutes.
 
 **The repository is a copy outside the access boundary.**
 
@@ -23,45 +28,42 @@ deploys (ADR-003, ADR-009). Three problems follow from it.
 - A GitHub repository has no read control by path. Once a folder is
   restricted to a group, every reader of the repository, and every app
   installed on it, reads that folder.
-- Git history keeps a document after it leaves Drive. GitHub's own guidance
-  says that rewriting history does not fully remove data from cached views,
-  pull request refs and forks.
+- Git history keeps a document after it leaves Drive.
 - A deployment run for another company would hold that company's content in
   a GitHub repository, outside both its Google permissions and its
   Cloudflare account.
 
-**Edits are slow to arrive.** One deployment measured its edits from
-2026-09-14 to 2026-10-26: an edit reached the site after 5.3 hours at the
-median and 25 hours at the 95th percentile. Two things cause it:
-
-- GitHub's scheduler started runs 3.5 to 7.5 hours late, and dropped some.
-- A run took about 13 minutes, even for one changed document. It ran the
-  full project gate, including the browser suite, and then built the site
-  a second time to deploy it.
+**A publish pays for GitHub's shape.** It runs as six jobs, each billed as
+at least a minute, and costs 11 to 12 Actions minutes. It runs code checks
+that cannot find anything new between two syncs, because the code has not
+changed.
 
 **The gate mixes two kinds of check.**
 
 - **Formatting, lint, types, unit tests and the browser suite** depend on
-  code. They can find nothing new between two syncs, because the code has
-  not changed.
+  code.
 - **The allowlist, the secret scan, the denial suite and Pagefind's
   exclusions** depend on content. A new document can break access without
   any change to code.
 
+**What a Worker cannot do.** The sync's converter, bundled and run in
+`workerd`, converts one document there, but the corpus, the working tree,
+`gitleaks`, Astro, Vite and Pagefind need Node, a file system and more than
+a Worker's 128 MB. The site is built by Astro, so the publish needs a host
+that runs Node.
+
 **Constraints:**
 
-- **The manifest holds state Drive cannot give back:**
-  - rename redirects;
-  - stable addresses and short IDs (ADR-005, ADR-021, ADR-022);
-  - the readers history that keeps a Drive move from widening readers
-    (ADR-039).
-
+- **The manifest holds state Drive cannot give back:** rename redirects,
+  stable addresses and short IDs (ADR-005, ADR-021, ADR-022), and the
+  readers history that keeps a Drive move from widening readers (ADR-039).
   It is security state, and it must survive.
-
 - **A document that fails to convert keeps its previous version** (ADR-026),
   so the last output must survive too.
 - **The sync works on a working tree** and writes through one atomic writer.
 - **Every Google identity stays read-only.**
+- **A publish deploys the directory Worker,** because the access map built
+  from the content is bundled into it.
 
 ## Decision
 
@@ -75,7 +77,6 @@ It holds:
   tar;
 - **the previous archive,** as a safeguard against a publish that writes a
   bad state;
-- **the manifest** as a separate object, which the probe reads;
 - **`current.json`,** which names the current and previous archives, the
   platform version, the project's code version and the time.
 
@@ -88,61 +89,88 @@ It holds:
 A publish cut short therefore changes nothing.
 
 **There is no history beyond the previous archive.** What a publish changed
-is computed from the old and new manifests, and is built into content
-health.
+is computed from the old and new manifests, and is shown on content health.
 
-**Two commands go with it:**
-
-- `content pull` unpacks the current archive for local development, with
-  the developer's own Cloudflare login;
-- `content erase` removes a document from both archives at once.
+**`content pull`** unpacks the current archive for local development, with
+the developer's own Cloudflare login.
 
 **The Git store exists only to migrate a deployment,** and is removed in the
 next minor release.
 
 ### The publisher
 
-**Each deployment gets a second Worker, the publisher.**
+**Each deployment gets one more Worker, the publisher:** its third, or its
+second for a public deployment, which has no directory Worker (ADR-016) and
+skips the directory deploy below. It has no route and no public URL. It runs the Drive probe and the container, and holds:
 
-- It has no public routes.
-- It holds the synchronization identity's service-account key, and a deploy
-  token whose role is _Editor_ on the site and directory Workers only.
-- Its cron starts a Cloudflare Container. It runs every 30 minutes by
-  default; `sync.probeMinutes` sets the interval.
-- The container uses the default scheduling policy and one image. The
-  project's CI builds that image on a merge to `main`, with the platform,
-  the project and their dependencies installed.
-- The container reaches the bucket through the publisher's binding, as
-  plain HTTP to an outbound handler. The image holds no R2 credential.
+- the synchronization identity's service-account key;
+- a deploy token whose role is _Editor_ on the site and directory Workers
+  only, or on the site alone for a public deployment;
+- the GitHub App's key, for the fallback.
+
+**The container does not run in the directory Worker.** A publish deploys
+the directory Worker, and a deploy restarts every Durable Object of the
+Worker deployed, the one that drives the container among them; a change to
+the container's configuration would also replace the running container.
+The publisher is deployed only by the project's CI, never by a publish.
+
+**The probe moves into the publisher.** ADR-057 kept it out of a Worker of
+its own because that Worker would have been one more for every project.
+The publisher is that Worker now, and in it:
+
+- the Drive key is held by one Worker;
+- the probe's Durable Object starts the container in the same Worker,
+  without a service binding;
+- the directory Worker goes back to its one job (ADR-040).
+
+The probe is otherwise ADR-057's: every five minutes, the sync's own
+inventory selection under `drive.metadata.readonly`, a fingerprint, a quiet
+period, one run at a time, a backoff for a run that keeps failing. Its
+monthly budget counts the minutes of what it starts. Past the budget it
+still publishes, at most once a day: no schedule is left to stand in for
+it.
+
+**A new image publishes once.** The probe also compares the image's code
+version with the pointer's, and starts a publish when they differ, so a
+platform or converter upgrade reaches the site without a change in Drive.
+
+**The image.** The project's CI builds it on a merge to `main`, with the
+platform, the project and their dependencies installed, and deploys the
+publisher with it. It is built from named files only: it never holds
+`.env*`, `.dev.vars*` or `.wrangler`. The container reaches the bucket
+through the publisher's binding, as plain HTTP to an outbound handler, so
+the image holds no R2 credential.
 
 **The container does, in order:**
 
-1. **Probe.** The sync's own inventory, run dry and compared with the
-   manifest. It exits when nothing changed and the code version matches the
-   pointer's.
-2. **Pull** the current archive.
-3. **Sync.**
-4. **Build,** once.
-5. **Run the content gate:**
+1. **Pull** the current archive.
+2. **Sync.**
+3. **Build,** once.
+4. **Run the content gate:**
    - the allowlist and the secret scan of the changed paths;
    - validation of the generated output;
    - the denial suite;
    - Pagefind's exclusions.
-6. **Deploy** the directory Worker, then the site, so the site is never
+5. **Deploy** the directory Worker, then the site, so the site is never
    ahead of the groups it names.
-7. **Check after deploying:** the access smoke test.
-8. **Write** the state.
-9. **Refresh assistants.** Ask the site Worker, through a service binding,
+6. **Check after deploying:** the access smoke test.
+7. **Write** the state.
+8. **Refresh assistants.** Ask the site Worker, through a service binding,
    to publish its documents to AI Search at once.
+
+Nothing deploys without the content gate in the same run. Each credential is
+passed only to the process that uses it: the Drive key to the sync, the
+deploy token to Wrangler, never through the environment every process
+inherits.
 
 **Running and failing:**
 
-- **One publish runs at a time.** A tick during a publish is skipped.
-- **A new image publishes on the next tick,** because its code version
-  differs from the pointer's. CI calls nothing.
+- **One publish runs at a time.** Changes made during a publish start one
+  more after it.
 - **A failed publish leaves the site and the state as they were.**
-- **After three failures in a row,** the publisher sends the existing
-  failure alert, and tries hourly until a publish succeeds.
+- **After three failures in a row** the probe backs off as ADR-057 says,
+  sends the failure alert the sync sends today, and content health shows
+  the failures.
 
 **"Sync now".** An admin route on the site Worker reaches the publisher
 through a service binding, at most once a minute.
@@ -151,13 +179,17 @@ through a service binding, at most once a minute.
 suite against a build of the real content. The image carries Chromium for
 it, and the result goes to content health.
 
-**The fallback.** A manual GitHub Actions workflow runs the same image with
+**The fallback.** A GitHub Actions workflow runs the same image with
 `docker run`.
 
+- It is started by hand, or by the probe through the GitHub App when the
+  container cannot be started.
 - It reads Drive with the keyless federated login, as today.
 - It deploys with the protected environment's token.
 - It reaches the bucket with an S3 token scoped to that bucket.
-- A flag in KV pauses the publisher while it runs.
+- The probe starts nothing while a run of it is queued or in progress,
+  however it was started: before each start it asks GitHub, through the
+  App, for the workflow's open runs.
 
 ### The checks
 
@@ -179,7 +211,7 @@ it, and the result goes to content health.
 
 - **It records how long each phase takes.**
 - **It writes an unpublished file to the manifest with its modification
-  time.** It retries the file only when that changes. Today such files are
+  time,** and retries the file only when that changes. Today such files are
   exported again on every run.
 - **It exports eight documents at a time.**
 - **No `astro check` in the publish.**
@@ -210,18 +242,32 @@ it, and the result goes to content health.
   - the container's running time;
   - the sync's slowest phases.
 
+### What the prototype measured
+
+A throwaway prototype of the publisher ran in November 2026 against one
+deployment's real content, 131 MB as one archive:
+
+- **cold start** of the image without Chromium: about 0.85 s;
+- **pulling the archive** from R2 through the outbound handler: 2.3 to 2.7 s;
+- **uploading it:** 3.9 to 5.5 s.
+
+Moving content in and out of the store is a few seconds of a publish.
+
 ### The invariants this changes
 
-Two lines of `AGENTS.md` change on acceptance.
+Three lines of `AGENTS.md` change once the publisher is built.
 
 - **"Technical source of truth"** becomes the generated Markdown, assets,
   manifest, sidebar and index kept in the project's R2 bucket.
-- **"The synchronization identity reads one Drive and has no key"**
-  becomes: it reads one Drive. Its key lives only in the publisher's
-  secret, and the fallback reads Drive without one.
+- **The Drive probe** runs in the publisher. Its state is the probe's
+  Durable Object, as today, and the container's Durable Object, which holds
+  only the run it drives: never content, a name or a credential.
+- **The synchronization identity's key** lives only in the publisher's
+  secret; the fallback reads Drive without one.
 
 The rule that keeps credentials away from pull-request triggers is
-unchanged: CI holds none, and the fallback runs only by hand.
+unchanged: CI holds none, and the fallback runs only by hand or from the
+probe.
 
 The site Worker's gate stays web-standard. The publisher is
 Cloudflare-specific throughout. Its work, though, is a container image that
@@ -231,29 +277,31 @@ any host can run.
 
 ### Positive
 
-- **The content leaves GitHub.** That covers its history once a deployment
+- **The content leaves GitHub,** including its history once a deployment
   moves to a repository without it, and the apps and clones that read the
   repository.
-- **A removed document is gone from the store.** The next publish drops it,
-  and `erase` drops it at once.
+- **A removed document is gone from the store** after the next publish, and
+  from the previous archive after the one after.
 - **Only the publisher can read or write the store.** Developers pull
   deliberately, under their own login.
-- **Edits arrive faster.** An edit reaches the site within one probe
-  interval and a publish. The targets: a probe with no change under 20
-  seconds, one document under 3 minutes, a full re-export under 5 minutes.
+- **Edits arrive faster.** An edit reaches the site within two probe ticks
+  and a publish: about 10 to 13 minutes, against 15 to 20 through GitHub. The
+  targets for the publish itself: one document under 3 minutes, a full
+  re-export under 5.
 - **One pipeline for code and content.** It builds once, and checks code
   once.
-- **GitHub's scheduler and runners leave the content path.**
+- **GitHub's scheduler, runners and minutes leave the content path,** except
+  when the fallback runs.
 
 ### Negative
 
-- **The synchronization identity has a key at rest,** in Cloudflare. A
-  leaked key reads the whole Shared Drive, including folders the project
-  ignores.
-- **The platform owns a store module, an image and a second Worker,** and
+- **The platform owns a store module, an image and a third Worker,** and
   each deployment builds the image in its CI.
 - **The publisher depends on Cloudflare Containers,** on the Workers Paid
   plan.
+- **The publisher holds three credentials,** the Drive key, a deploy token
+  and the App's key. Anyone who obtains them can read the whole Shared
+  Drive, deploy the two Workers and start the fallback.
 - **Git's diff, log and blame no longer cover content.** The publish report
   replaces them.
 - **Local development needs `content pull` first.**
@@ -261,33 +309,33 @@ any host can run.
   gate does, at publish.
 - **A page whose content breaks the layout reaches readers first.** The
   weekly report finds it within a week.
-- **Old Worker versions keep erased content.** Cloudflare keeps a Worker's
-  last 100 versions with their static assets, and no way to delete one is
-  documented.
-- **Cold starts grow with the image,** which carries Node, the dependencies
-  and Chromium.
+- **Old Worker versions keep removed content.** Cloudflare keeps a Worker's
+  last 100 versions with their static assets. Erasure is not promised, so
+  this is accepted.
+- **Cold starts grow with the image** once it carries Chromium.
+- **The store's single archive suits a container, not a Worker.** If the
+  publish must later move into Workers without a container, the fallback
+  plan, with the sync as a Workflow and one GitHub job building the site,
+  lays the store out per document instead. The probe, the content gate and the build carry over.
+- **ADR-057 is amended a month after it was accepted:** a deployment moves
+  the probe's configuration from the directory Worker to the publisher.
 
 ### Follow-up
 
-- **A prototype measures four things:**
-  - the image's cold start;
-  - the speed targets;
-  - where the sync's fixed cost of about 160 seconds goes;
-  - whether an _Editor_ token limited to two Workers can deploy static
-    assets.
+- **Measure the publish's phases** and whether an _Editor_ token limited to
+  two Workers can deploy their static assets, before the publisher is
+  built; the prototype stopped short of both.
 - **A deployment's migration:**
   1. both pipelines run in parallel, compared byte for byte;
-  2. then the deployment moves to a repository without the content history;
-  3. then the old repository is deleted.
-- **Find a way to delete Worker versions,** with Cloudflare if needed,
-  before erasure is promised outside a deployment's team.
-- **Drive push notifications** as the primary trigger, with the probe as the
-  backstop. They need an ADR of their own, as ADR-009 asked of any
-  event-driven design.
-- **Measure the container's cost** and revisit the probe interval after a
+  2. the probe moves to the publisher, and the sync workflow becomes the
+     fallback;
+  3. the deployment moves to a repository without the content history;
+  4. the old repository is deleted.
+- **Measure the container's cost** and revisit the probe's cadence after a
   month.
-- **On acceptance:**
-  - mark ADR-002 and ADR-009 as superseded, and ADR-003 in part;
+- **As the slices land:**
+  - mark ADR-002 and ADR-009 as superseded, ADR-003 in part, and ADR-057 as
+    amended, once the platform publishes from R2;
   - update `AGENTS.md`, `README.md`, `docs/DEPLOYMENT.md`,
-    `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`, `docs/CONFIGURATION.md`
-    and `docs/LOCAL_DEVELOPMENT.md`.
+    `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`, `docs/CONFIGURATION.md`,
+    `docs/CLOUDFLARE_SETUP.md` and `docs/LOCAL_DEVELOPMENT.md`.
