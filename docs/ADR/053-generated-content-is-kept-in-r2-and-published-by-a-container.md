@@ -1,10 +1,10 @@
 # ADR-053: Generated content is kept in R2 and published by a container
 
-- Status: Proposed. First written 2026-10-27; revised 2026-12-01 for the
-  option chosen that day: the Drive probe of ADR-057 starts the container.
+- Status: Accepted. First written 2026-10-27; revised and accepted
+  2026-12-01: the Drive probe of ADR-057 starts the container.
 - Date: 2026-12-01
 - Owners: CTCStack
-- Supersedes, once accepted:
+- Supersedes, as the slices that build it land:
   - ADR-002 in full;
   - ADR-009 in full: no scheduled sync is left;
   - ADR-003 in part: the orchestration in GitHub Actions and the state kept
@@ -249,7 +249,7 @@ Moving content in and out of the store is a few seconds of a publish.
 
 ### The invariants this changes
 
-Three lines of `AGENTS.md` change on acceptance.
+Three lines of `AGENTS.md` change once the publisher is built.
 
 - **"Technical source of truth"** becomes the generated Markdown, assets,
   manifest, sidebar and index kept in the project's R2 bucket.
@@ -326,9 +326,9 @@ any host can run.
   4. the old repository is deleted.
 - **Measure the container's cost** and revisit the probe's cadence after a
   month.
-- **On acceptance:**
+- **As the slices land:**
   - mark ADR-002 and ADR-009 as superseded, ADR-003 in part, and ADR-057 as
-    amended;
+    amended, once the platform publishes from R2;
   - update `AGENTS.md`, `README.md`, `docs/DEPLOYMENT.md`,
     `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`, `docs/CONFIGURATION.md`,
     `docs/CLOUDFLARE_SETUP.md` and `docs/LOCAL_DEVELOPMENT.md`.
