@@ -128,17 +128,32 @@ const manifestRedirectSchema = z.object({
 /*
  * A document a run could not export for a reason of its own (ADR-026), and
  * the Drive version it failed at. The next run leaves it held, without
- * exporting it again, until Drive reports a newer version (ADR-053).
+ * exporting it again, until Drive reports a newer version (ADR-053). A
+ * document held for a secret scan finding also records the scan's setup, and
+ * is tried again once that changes (ADR-056).
  */
-const manifestHeldSchema = z.object({
-  reason: z.enum([
-    'export-too-large',
-    'download-restricted',
-    'content-rejected',
-  ]),
-  detail: z.string().min(1).optional(),
-  googleModifiedTime: z.iso.datetime(),
-});
+const manifestHeldSchema = z
+  .object({
+    reason: z.enum([
+      'export-too-large',
+      'download-restricted',
+      'content-rejected',
+      'secret-found',
+    ]),
+    detail: z.string().min(1).optional(),
+    googleModifiedTime: z.iso.datetime(),
+    scan: z
+      .string()
+      .regex(/^[a-f0-9]{16}$/u)
+      .optional(),
+  })
+  .refine(
+    (held) => (held.reason === 'secret-found') === (held.scan !== undefined),
+    {
+      message:
+        'A hold records the scan setup exactly when a secret is the reason.',
+    },
+  );
 
 const manifestCommonSchema = {
   converterVersion: z.string().min(1),

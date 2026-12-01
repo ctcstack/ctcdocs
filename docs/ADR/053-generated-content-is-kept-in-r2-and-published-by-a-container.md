@@ -211,8 +211,9 @@ it, and the result goes to content health.
 
 - **It records how long each phase takes.**
 - **It writes an unpublished file to the manifest with its modification
-  time,** and retries the file only when that changes. Today such files are
-  exported again on every run.
+  time,** and retries the file only when that changes. A file held for a
+  secret scan finding is also retried when the scan's setup changes
+  (ADR-056).
 - **It exports eight documents at a time.**
 - **No `astro check` in the publish.**
 - **Astro's image cache is kept in the bucket** as an object that is safe to

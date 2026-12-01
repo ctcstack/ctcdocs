@@ -662,12 +662,15 @@ const RECORDED_HOLDS: ReadonlySet<string> = new Set([
 
 /**
  * The documents an earlier run held that Drive still reports at the version
- * they failed at (ADR-053). They are held again without being exported.
+ * they failed at (ADR-053). They are held again without being exported. One
+ * held for a secret scan finding is held again only under the same scan
+ * setup, so an allowlist entry or a new scanner tries it again (ADR-056).
  */
 function unchangedHolds(
   manifest: SyncManifest,
   selection: InventorySelection,
   held: ReadonlyMap<string, HeldDocument>,
+  scanSetup: string | undefined,
 ): Map<string, HeldDocument> {
   const modifiedTimes = new Map(
     selection.documents.map((document) => [
@@ -678,7 +681,9 @@ function unchangedHolds(
   return new Map(
     Object.entries(manifest.held ?? {}).flatMap(([fileId, recorded]) =>
       !held.has(fileId) &&
-      modifiedTimes.get(fileId) === recorded.googleModifiedTime
+      modifiedTimes.get(fileId) === recorded.googleModifiedTime &&
+      (recorded.reason !== 'secret-found' ||
+        (scanSetup !== undefined && recorded.scan === scanSetup))
         ? [
             [
               fileId,
@@ -695,14 +700,17 @@ function unchangedHolds(
 
 /**
  * What the manifest records of the documents this run held: why, and at
- * which Drive version. A targeted run tried one document and keeps the rest
- * as an earlier run recorded them.
+ * which Drive version, and for a secret scan finding under which scan setup;
+ * without a setup such a hold is not recorded, and is tried every run. A
+ * targeted run tried one document and keeps the rest as an earlier run
+ * recorded them.
  */
 function heldRecords(
   existing: SyncManifest,
   selection: InventorySelection,
   held: ReadonlyMap<string, HeldDocument>,
   targetedFileId: string | undefined,
+  scanSetup: string | undefined,
 ): Record<string, ManifestHeldDocument> | undefined {
   if (targetedFileId) {
     const rest = Object.fromEntries(
@@ -721,7 +729,14 @@ function heldRecords(
   const records = Object.fromEntries(
     [...held].flatMap(([fileId, hold]) => {
       const modifiedTime = modifiedTimes.get(fileId);
-      return RECORDED_HOLDS.has(hold.reason) && modifiedTime
+      if (!modifiedTime) {
+        return [];
+      }
+      const scan =
+        hold.reason === 'secret-found' && scanSetup !== undefined
+          ? { scan: scanSetup }
+          : undefined;
+      return RECORDED_HOLDS.has(hold.reason) || scan
         ? [
             [
               fileId,
@@ -729,6 +744,7 @@ function heldRecords(
                 reason: hold.reason as ManifestHeldDocument['reason'],
                 ...(hold.detail ? { detail: hold.detail } : {}),
                 googleModifiedTime: modifiedTime,
+                ...scan,
               },
             ] as const,
           ]
@@ -989,6 +1005,8 @@ interface ResolvedRun {
   downloader: { downloadFile(fileId: string): Promise<Uint8Array> };
   timer: PhaseTimer;
   secretScan?: DocumentSecretScan;
+  /** What the scan's findings depend on, read once for the run (ADR-056). */
+  scanSetup?: string;
 }
 
 /** A document's page before its frontmatter and record are written. */
@@ -1096,6 +1114,7 @@ export async function runBasicMarkdownSync(
   const downloadFile = remember((fileId) =>
     downloader.downloadFile(fileId, MAX_READ_BYTES),
   );
+  const scanSetup = await dependencies.secretScan?.setup?.();
   return synchronize(
     context,
     configuration,
@@ -1118,6 +1137,7 @@ export async function runBasicMarkdownSync(
       ...(dependencies.secretScan
         ? { secretScan: dependencies.secretScan }
         : {}),
+      ...(scanSetup ? { scanSetup } : {}),
     },
     new Map(
       nameIssues.map((issue) => [
@@ -1273,7 +1293,12 @@ async function synchronize(
       ? heldBefore
       : new Map([
           ...heldBefore,
-          ...unchangedHolds(existingManifest, inventory.selection, heldBefore),
+          ...unchangedHolds(
+            existingManifest,
+            inventory.selection,
+            heldBefore,
+            run.scanSetup,
+          ),
         ]);
   if (
     targetedFileId &&
@@ -2207,6 +2232,7 @@ async function synchronize(
     inventory.selection,
     held,
     targetedFileId,
+    run.scanSetup,
   );
   if (heldInManifest) {
     candidateManifest.held = heldInManifest;

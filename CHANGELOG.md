@@ -12,6 +12,17 @@ All three packages share a version and are released together.
   hashes. It now parses each page once and reads all of these from it. On a
   corpus of about a thousand pages the build takes 15 seconds instead of 27,
   and its output, the access map included, is byte for byte the same.
+- **A document held for a secret scan finding is no longer exported again on
+  every run.** The manifest records the hold under `held` with the Drive
+  version and `scan`, a fingerprint of the scanner and of the project's
+  `.gitleaks.toml` and `.gitleaksignore` (ADR-056, revised). Later syncs keep
+  it held without exporting or scanning it, and without planning the corpus a
+  second time, until Drive, the fingerprint, a full sync or the converter
+  changes; an allowlist entry still tries it again on the next run. A run
+  whose scanner path is not absolute records no such hold. The sync of 0.30.0
+  and earlier cannot read a manifest that records one, so a project that
+  moves the platform back to such a version removes the `held` entries with
+  the reason `secret-found` first.
 
 ## 0.30.0
 

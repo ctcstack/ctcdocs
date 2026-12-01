@@ -1,6 +1,8 @@
 # ADR-056: A secret scan finding holds back its document, not the run
 
-- Status: Accepted
+- Status: Accepted. First written 2026-11-23; revised 2026-12-01: a hold is
+  recorded with the scan's setup and kept until Drive or the setup changes,
+  instead of being tried on every run.
 - Date: 2026-11-23
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-018 in part: the clause that the whole run
@@ -63,11 +65,23 @@ report carries the rule and the line of the generated page for each finding,
 such as `generic-api-key at line 12`. Content health ranks it under "Fix
 now". The value, and the text around it, appear nowhere.
 
-**A held document is tried again on every run.** The manifest does not record
-a `secret-found` hold, unlike the holds ADR-053 keeps until Drive reports a
-newer version: an allowlist entry in the project, not an edit in Drive, can
-be what clears it. The document is exported and scanned again on each run,
-and published on the first run that finds nothing.
+**A held document is tried again when what the finding depends on changes.**
+The manifest records a `secret-found` hold, as it records the holds ADR-053
+keeps until Drive reports a newer version, with one field more: `scan`, a
+fingerprint of the scan's setup. It digests the scanner's binary, the
+project's `.gitleaks.toml` and `.gitleaksignore`, and a version of the scan
+itself that the platform raises when a change could find less, such as one
+to the plain-text view. An allowlist entry in the project, not an edit in
+Drive, can be what clears a finding, so a later run keeps the document held
+without exporting it only while both its Drive version and the fingerprint
+are unchanged. An edit, an allowlist entry, a new scanner, a full sync or a
+new converter tries it again, and it is published on the first run that
+finds nothing.
+
+A run that cannot fingerprint the setup, because the scanner's path is not
+absolute or cannot be read, records no such hold, and one without the
+scanner keeps none: the document is exported again, and the scan before the
+commit guards it.
 
 **The scan before the commit stays.** It reads every changed file, and stops
 the run for what no document is held back for: a finding in a file no single
@@ -97,8 +111,12 @@ document, so its finding is the answer: the scan before the commit stops it.
 - A run with such a document succeeds, so the failure notice does not fire.
   A real credential is seen when someone opens content health or the job
   summary, while everyone who can open the document has already seen it.
-- Every run exports a held document again, and runs the scanner once more for
-  each pass that holds one back.
+- A run that holds a document back for the first time exports it and plans
+  the corpus a second time; later runs do neither while nothing it depends
+  on changes. Fingerprinting reads the scanner's binary once a run.
+- A change to the scan that could find less must raise the scan's version, or
+  a document it would now pass stays held until it is edited or a full sync
+  runs.
 - A published document stays out of date for as long as nobody removes the
   value or allowlists it.
 - The scanner runs twice over a document's new output in a run that commits
