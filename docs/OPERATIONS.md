@@ -1026,8 +1026,9 @@ such as `generic-api-key at line 12`. The manifest records the hold with the
 document's Drive version and a fingerprint of the scanner and of the
 project's `.gitleaks.toml` and `.gitleaksignore`. Later syncs keep it held
 without exporting it again until one of those changes: an edit in Drive, an
-allowlist entry, a new scanner or a full sync tries it again, and it is
-published on the first run that finds nothing. Steps 1 to 3 below apply to it
+allowlist entry, a new scanner, a full sync or a platform upgrade that
+changes the scan or the converter tries it again, and it is published on the
+first run that finds nothing. Steps 1 to 3 below apply to it
 as well; there is no failed run to rerun, only the next sync.
 
 What the scan of the documents cannot hold back stops the run at the

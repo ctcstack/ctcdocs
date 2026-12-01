@@ -19,7 +19,7 @@ All three packages share a version and are released together.
   it held without exporting or scanning it, and without planning the corpus a
   second time, until Drive, the fingerprint, a full sync or the converter
   changes; an allowlist entry still tries it again on the next run. A run
-  whose scanner path is not absolute records no such hold. The sync of 0.30.0
+  whose scanner path is not absolute or cannot be read records no such hold. The sync of 0.30.0
   and earlier cannot read a manifest that records one, so a project that
   moves the platform back to such a version removes the `held` entries with
   the reason `secret-found` first.
