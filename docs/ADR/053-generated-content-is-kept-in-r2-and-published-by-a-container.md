@@ -46,8 +46,8 @@ changed.
   exclusions** depend on content. A new document can break access without
   any change to code.
 
-**What a Worker cannot do.** Research of 2026-11 ran the sync's converter in
-`workerd`: one document converts there, but the corpus, the working tree,
+**What a Worker cannot do.** The sync's converter, bundled and run in
+`workerd`, converts one document there, but the corpus, the working tree,
 `gitleaks`, Astro, Vite and Pagefind need Node, a file system and more than
 a Worker's 128 MB. The site is built by Astro, so the publish needs a host
 that runs Node.
@@ -99,12 +99,13 @@ next minor release.
 
 ### The publisher
 
-**Each deployment gets a third Worker, the publisher.** It has no route and
-no public URL. It runs the Drive probe and the container, and holds:
+**Each deployment gets one more Worker, the publisher:** its third, or its
+second for a public deployment, which has no directory Worker (ADR-016) and
+skips the directory deploy below. It has no route and no public URL. It runs the Drive probe and the container, and holds:
 
 - the synchronization identity's service-account key;
 - a deploy token whose role is _Editor_ on the site and directory Workers
-  only;
+  only, or on the site alone for a public deployment;
 - the GitHub App's key, for the fallback.
 
 **The container does not run in the directory Worker.** A publish deploys
@@ -125,7 +126,9 @@ The publisher is that Worker now, and in it:
 The probe is otherwise ADR-057's: every five minutes, the sync's own
 inventory selection under `drive.metadata.readonly`, a fingerprint, a quiet
 period, one run at a time, a backoff for a run that keeps failing. Its
-monthly budget counts the minutes of what it starts.
+monthly budget counts the minutes of what it starts. Past the budget it
+still publishes, at most once a day: no schedule is left to stand in for
+it.
 
 **A new image publishes once.** The probe also compares the image's code
 version with the pointer's, and starts a publish when they differ, so a
@@ -166,7 +169,8 @@ inherits.
   more after it.
 - **A failed publish leaves the site and the state as they were.**
 - **After three failures in a row** the probe backs off as ADR-057 says,
-  and content health shows the failures.
+  sends the failure alert the sync sends today, and content health shows
+  the failures.
 
 **"Sync now".** An admin route on the site Worker reaches the publisher
 through a service binding, at most once a minute.
@@ -183,7 +187,9 @@ it, and the result goes to content health.
 - It reads Drive with the keyless federated login, as today.
 - It deploys with the protected environment's token.
 - It reaches the bucket with an S3 token scoped to that bucket.
-- The probe starts nothing else while it runs.
+- The probe starts nothing while a run of it is queued or in progress,
+  however it was started: before each start it asks GitHub, through the
+  App, for the workflow's open runs.
 
 ### The checks
 
@@ -253,8 +259,9 @@ Three lines of `AGENTS.md` change once the publisher is built.
 
 - **"Technical source of truth"** becomes the generated Markdown, assets,
   manifest, sidebar and index kept in the project's R2 bucket.
-- **The Drive probe** runs in the publisher, whose state is the probe's
-  Durable Object and the container's.
+- **The Drive probe** runs in the publisher. Its state is the probe's
+  Durable Object, as today, and the container's Durable Object, which holds
+  only the run it drives: never content, a name or a credential.
 - **The synchronization identity's key** lives only in the publisher's
   secret; the fallback reads Drive without one.
 
@@ -278,7 +285,7 @@ any host can run.
 - **Only the publisher can read or write the store.** Developers pull
   deliberately, under their own login.
 - **Edits arrive faster.** An edit reaches the site within two probe ticks
-  and a publish: about 10 minutes, against 15 to 20 through GitHub. The
+  and a publish: about 10 to 13 minutes, against 15 to 20 through GitHub. The
   targets for the publish itself: one document under 3 minutes, a full
   re-export under 5.
 - **One pipeline for code and content.** It builds once, and checks code
@@ -307,9 +314,9 @@ any host can run.
   this is accepted.
 - **Cold starts grow with the image** once it carries Chromium.
 - **The store's single archive suits a container, not a Worker.** If the
-  publish must later move into Workers without a container (S1a of the
-  2026-11 research, kept as the fallback plan), the store is laid out per
-  document instead. The probe, the content gate and the build carry over.
+  publish must later move into Workers without a container, the fallback
+  plan, with the sync as a Workflow and one GitHub job building the site,
+  lays the store out per document instead. The probe, the content gate and the build carry over.
 - **ADR-057 is amended a month after it was accepted:** a deployment moves
   the probe's configuration from the directory Worker to the publisher.
 
