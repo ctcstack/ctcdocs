@@ -23,9 +23,8 @@
  */
 import { Parser } from 'htmlparser2';
 import type { Nodes, Root } from 'mdast';
-import remarkGfm from 'remark-gfm';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
+
+import { markdownTree } from '../markdown/parse-markdown.js';
 
 /** Shared shingles over all of either document's, at which two are alike. */
 const SIMILAR = 0.8;
@@ -45,8 +44,6 @@ export interface NearDuplicate {
   /** How the two relate: alike, or this one's text inside the other's. */
   readonly relation: 'alike' | 'inside' | 'holds';
 }
-
-const parser = unified().use(remarkParse).use(remarkGfm);
 
 /**
  * The words of raw HTML the converter kept, such as a table Markdown cannot
@@ -117,10 +114,10 @@ function hash(text: string): number {
   return value >>> 0;
 }
 
-/** The hashed five-word shingles of a Markdown body. */
-export function shingles(markdown: string): Set<number> {
+/** The hashed five-word shingles of a Markdown body, or of its tree. */
+export function shingles(markdown: string | Root): Set<number> {
   const parts: string[] = [];
-  collectText(parser.parse(markdown) as Root, parts);
+  collectText(markdownTree(markdown), parts);
   const words =
     parts
       .join(' ')
@@ -146,11 +143,11 @@ function sharedCount(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
 }
 
 /**
- * The near duplicates of each document among `bodies`, Markdown by document
- * ID. A document with none is absent; each list is ordered by ID.
+ * The near duplicates of each document among `bodies`, Markdown or its tree by
+ * document ID. A document with none is absent; each list is ordered by ID.
  */
 export function findNearDuplicates(
-  bodies: ReadonlyMap<string, string>,
+  bodies: ReadonlyMap<string, string | Root>,
 ): Map<string, NearDuplicate[]> {
   const sets = new Map<string, Set<number>>();
   for (const id of [...bodies.keys()].sort()) {

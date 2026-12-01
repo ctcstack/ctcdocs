@@ -4,6 +4,8 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
+import { markdownTree } from './parse-markdown.js';
+
 const processor = unified().use(remarkParse).use(remarkGfm);
 
 export type MarkdownFallbackReason = 'html' | 'image' | 'table';
@@ -43,8 +45,8 @@ export function detectMarkdownFallbackReasons(
   return [...reasons].sort();
 }
 
-export function collectMarkdownImageUrls(input: string): string[] {
-  const tree = processor.parse(input) as Root;
+export function collectMarkdownImageUrls(input: string | Root): string[] {
+  const tree = markdownTree(input);
   const definitions = new Map<string, string>();
   walk(tree, (node) => {
     if (node.type === 'definition') {
@@ -74,8 +76,8 @@ export function collectMarkdownImageUrls(input: string): string[] {
   return urls;
 }
 
-export function collectMarkdownLinkUrls(input: string): string[] {
-  const tree = processor.parse(input) as Root;
+export function collectMarkdownLinkUrls(input: string | Root): string[] {
+  const tree = markdownTree(input);
   const definitions = new Map<string, string>();
   walk(tree, (node) => {
     if (node.type === 'definition') {

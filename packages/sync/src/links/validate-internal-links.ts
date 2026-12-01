@@ -1,10 +1,13 @@
+import type { Root } from 'mdast';
+
 import { collectMarkdownLinkUrls } from '../markdown/analyze-markdown.js';
 
 const ABSOLUTE_SCHEME = /^[a-z][a-z0-9+.-]*:/iu;
 const VALIDATION_ORIGIN = 'https://generated-wiki.invalid';
 
 export interface LinkValidationDocument {
-  body: string;
+  /** The page's Markdown, or its tree when it has been parsed already. */
+  body: string | Root;
   stableSlug: string;
 }
 

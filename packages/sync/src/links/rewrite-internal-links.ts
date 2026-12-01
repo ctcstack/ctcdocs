@@ -20,7 +20,7 @@ const stringifyOptions = {
   listItemIndent: 'one',
   strong: '*',
 } as const;
-export const processor = unified()
+const processor = unified()
   .use(remarkParse)
   .use(remarkGfm)
   .use(remarkStringify, stringifyOptions);

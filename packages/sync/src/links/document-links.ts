@@ -2,11 +2,11 @@ import type { Root } from 'mdast';
 import * as cheerio from 'cheerio';
 
 import { unwrapGoogleRedirect } from '../conversion/url-policy.js';
+import { markdownTree } from '../markdown/parse-markdown.js';
 import {
   GOOGLE_FILE_ID,
   parseGoogleDocumentLink,
   permanentLinkShortId,
-  processor,
   siteAddress,
   walk,
 } from './rewrite-internal-links.js';
@@ -91,10 +91,10 @@ function keyOf(link: DocumentLink): string {
 /**
  * The links a generated document's body holds, each once, in a stable order.
  * The body is read the way the sync wrote its links: Markdown links and the
- * anchors of embedded HTML.
+ * anchors of embedded HTML. A body already parsed may be passed as its tree.
  */
 export function documentLinks(
-  body: string,
+  body: string | Root,
   siteOrigins: readonly string[],
 ): DocumentLink[] {
   const links = new Map<string, DocumentLink>();
@@ -104,7 +104,7 @@ export function documentLinks(
       links.set(keyOf(link), link);
     }
   };
-  walk(processor.parse(body) as Root, (node) => {
+  walk(markdownTree(body), (node) => {
     if (node.type === 'link') {
       add(node.url);
     } else if (node.type === 'html') {

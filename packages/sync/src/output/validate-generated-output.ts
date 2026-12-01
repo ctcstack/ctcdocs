@@ -22,8 +22,12 @@ import {
   validateImageAsset,
   validatePdfAsset,
 } from '../assets/validate-asset.js';
-import { findBrokenInternalLinks } from '../links/validate-internal-links.js';
+import {
+  findBrokenInternalLinks,
+  type LinkValidationDocument,
+} from '../links/validate-internal-links.js';
 import { collectMarkdownImageUrls } from '../markdown/analyze-markdown.js';
+import { parseMarkdown } from '../markdown/parse-markdown.js';
 import {
   computeGeneratedContentHash,
   extractGeneratedDocumentBody,
@@ -286,7 +290,7 @@ async function validateGeneratedOutputInternal(
   );
   const allAssets = await collectAssetFiles(assetRoot);
   const referencedAssets = new Set<string>();
-  const linkDocuments: Array<{ body: string; stableSlug: string }> = [];
+  const linkDocuments: LinkValidationDocument[] = [];
   for (const record of Object.values(manifest.documents)) {
     if (slugs.has(record.stableSlug)) {
       throw new Error('Generated output contains duplicate stable slugs.');
@@ -335,8 +339,10 @@ async function validateGeneratedOutputInternal(
     if (body === undefined) {
       throw new Error('Generated Markdown body cannot be identified.');
     }
+    // Parsed once for its images and, below, its links.
+    const tree = parseMarkdown(body);
     const documentAssets = new Map<string, Uint8Array>();
-    for (const imageUrl of collectMarkdownImageUrls(body)) {
+    for (const imageUrl of collectMarkdownImageUrls(tree)) {
       const repositoryPath = posix.normalize(
         posix.join(posix.dirname(expectedPath), imageUrl),
       );
@@ -381,7 +387,7 @@ async function validateGeneratedOutputInternal(
         'Generated Markdown and assets do not match the content hash.',
       );
     }
-    linkDocuments.push({ body, stableSlug: record.stableSlug });
+    linkDocuments.push({ body: tree, stableSlug: record.stableSlug });
   }
 
   const folderSlugs = new Set(
