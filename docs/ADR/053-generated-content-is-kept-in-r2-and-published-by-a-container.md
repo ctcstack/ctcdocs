@@ -253,6 +253,33 @@ deployment's real content, 131 MB as one archive:
 
 Moving content in and out of the store is a few seconds of a publish.
 
+A second run in December 2026 published once end to end: a full re-export,
+the content gate, a deploy of copies of both Workers and the state written
+back. It ran on 1 vCPU and 6 GiB, with the platform's 0.24.0 and Astro's
+image cache pulled from the store:
+
+| Phase                                        | Time    |
+| -------------------------------------------- | ------- |
+| pull the pointer, archive and image cache    | 5.0 s   |
+| a Git baseline, for the prototype only       | 4.8 s   |
+| full re-export from Drive                    | 208.5 s |
+| `validate:generated-diff` and `validate`     | 2.4 s   |
+| site build                                   | 132.4 s |
+| `verify-gate`, `verify-search`, secrets scan | 23.0 s  |
+| deploy the directory Worker                  | 11.2 s  |
+| deploy the site Worker with its assets       | 46.5 s  |
+| pack, upload, switch the pointer, cache      | 6.2 s   |
+| **total**                                    | 441.8 s |
+
+- **An account-owned token whose only permission is _Editor_ on the two
+  Workers deploys both, static assets included.** The same token is refused
+  on every other Worker of the account.
+- **A full re-export takes 7.4 minutes,** over the 5-minute target. The
+  export and the build are 77% of it; the store, the gate and the deploys
+  are not where the time goes.
+- **The build alone is 2.2 minutes,** so a one-document publish cannot meet
+  its 3-minute target on one vCPU.
+
 ### The invariants this changes
 
 Three lines of `AGENTS.md` change once the publisher is built.
@@ -322,9 +349,9 @@ any host can run.
 
 ### Follow-up
 
-- **Measure the publish's phases** and whether an _Editor_ token limited to
-  two Workers can deploy their static assets, before the publisher is
-  built; the prototype stopped short of both.
+- **Measure a one-document publish, and the build on a larger instance,**
+  before the publish targets are settled. The December run settled the
+  _Editor_ token and the phases of a full re-export.
 - **A deployment's migration:**
   1. both pipelines run in parallel, compared byte for byte;
   2. the probe moves to the publisher, and the sync workflow becomes the
