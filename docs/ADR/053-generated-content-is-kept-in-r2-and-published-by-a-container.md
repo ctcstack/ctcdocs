@@ -280,6 +280,34 @@ image cache pulled from the store:
 - **The build alone is 2.2 minutes,** so a one-document publish cannot meet
   its 3-minute target on one vCPU.
 
+Two more runs published one document. The container marked one Google Doc
+as changed in the manifest it pulled, so the sync exported that document
+again from Drive without anyone editing Drive:
+
+| Phase                                        | 1 vCPU, 6 GiB | 4 vCPU, 12 GiB |
+| -------------------------------------------- | ------------- | -------------- |
+| pull the pointer, archive and image cache    | 4.0 s         | 2.4 s          |
+| a Git baseline, for the prototype only       | 4.3 s         | 4.5 s          |
+| sync of one document                         | 32.8 s        | 26.1 s         |
+| `validate:generated-diff` and `validate`     | 2.3 s         | 2.1 s          |
+| site build                                   | 128.2 s       | 99.5 s         |
+| `verify-gate`, `verify-search`, secrets scan | 20.3 s        | 17.5 s         |
+| deploy the directory Worker                  | 11.3 s        | 11.8 s         |
+| deploy the site Worker with its assets       | 19.5 s        | 16.2 s         |
+| pack, upload, switch the pointer, cache      | 4.5 s         | 4.9 s          |
+| **total**                                    | 228.9 s       | 186.5 s        |
+
+- **A one-document publish takes 3.8 minutes on one vCPU,** and the build is
+  56% of it. The sync of one document, its listing of Drive included, is
+  half a minute.
+- **Four vCPUs save 19%,** and the build only 22%: it does not use them.
+  Four times the CPU for 42 seconds is not worth it. A faster publish has to
+  come from a faster build.
+- **A finished job most likely holds the container until `sleepAfter`,**
+  40 minutes in the prototype. A start 20 minutes after a publish ended
+  started nothing, and one an hour after started. The publisher must stop
+  its container when the job ends, not wait for the timer.
+
 ### The invariants this changes
 
 Three lines of `AGENTS.md` change once the publisher is built.
@@ -312,9 +340,9 @@ any host can run.
 - **Only the publisher can read or write the store.** Developers pull
   deliberately, under their own login.
 - **Edits arrive faster.** An edit reaches the site within two probe ticks
-  and a publish: about 10 to 13 minutes, against 15 to 20 through GitHub. The
-  targets for the publish itself: one document under 3 minutes, a full
-  re-export under 5.
+  and a publish: about 9 to 14 minutes, against 15 to 20 through GitHub. The
+  measured publish is 3.8 minutes for one document and 7.4 for a full
+  re-export, on one vCPU.
 - **One pipeline for code and content.** It builds once, and checks code
   once.
 - **GitHub's scheduler, runners and minutes leave the content path,** except
@@ -349,9 +377,8 @@ any host can run.
 
 ### Follow-up
 
-- **Measure a one-document publish, and the build on a larger instance,**
-  before the publish targets are settled. The December run settled the
-  _Editor_ token and the phases of a full re-export.
+- **Look for the build's time,** the largest phase of every publish: a larger
+  instance barely shortens it.
 - **A deployment's migration:**
   1. both pipelines run in parallel, compared byte for byte;
   2. the probe moves to the publisher, and the sync workflow becomes the
