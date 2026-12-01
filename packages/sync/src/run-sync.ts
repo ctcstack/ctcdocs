@@ -2346,11 +2346,10 @@ async function synchronize(
         : [];
     }),
   );
-  // Each published document's body, from the output, to compare their text
-  // and to see which files they link to.
   /*
-   * Each page's body, parsed once: the archive links and the near duplicates
-   * both read it, and parsing is most of what they cost.
+   * Each published document's body, from the output, to compare their text
+   * and to see which files they link to. It is parsed once: the archive links
+   * and the near duplicates both read it, and parsing is most of their cost.
    */
   const bodies = new Map(
     Object.values(candidateManifest.documents).flatMap((record) => {

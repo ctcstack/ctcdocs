@@ -1,12 +1,7 @@
 import type { Root, RootContent } from 'mdast';
 import * as cheerio from 'cheerio';
-import remarkGfm from 'remark-gfm';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
 
-import { markdownTree } from './parse-markdown.js';
-
-const processor = unified().use(remarkParse).use(remarkGfm);
+import { markdownTree, parseMarkdown } from './parse-markdown.js';
 
 export type MarkdownFallbackReason = 'html' | 'image' | 'table';
 
@@ -31,7 +26,7 @@ export function detectMarkdownFallbackReasons(
     typeof input === 'string'
       ? input
       : new TextDecoder('utf-8', { fatal: true }).decode(input);
-  const tree = processor.parse(source) as Root;
+  const tree = parseMarkdown(source);
   const reasons = new Set<MarkdownFallbackReason>();
   walk(tree, (node) => {
     if (node.type === 'html') {
