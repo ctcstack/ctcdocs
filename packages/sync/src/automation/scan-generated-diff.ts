@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   lstat,
   mkdir,
@@ -8,7 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
 
 import {
   normalizeRepositoryPath,
@@ -319,9 +320,68 @@ function describeScanFinding(
  * written to, and scanned with the project's own configuration, so a finding
  * and its fingerprint are the ones `scanGeneratedDiff` would report for them.
  */
-export type DocumentSecretScan = (
-  files: readonly ScanFile[],
-) => Promise<ScanFinding[]>;
+export interface DocumentSecretScan {
+  (files: readonly ScanFile[]): Promise<ScanFinding[]>;
+  /**
+   * What a finding depends on besides the files, as a short fingerprint: the
+   * scanner's binary, the project's `.gitleaks.toml` and `.gitleaksignore`,
+   * and this scan's own version. A document held for a finding is not
+   * exported again while its Drive version and this are unchanged, so an
+   * allowlist entry or a new scanner tries it again (ADR-056). Undefined when
+   * the scanner cannot be read, and then the document is tried every run.
+   */
+  readonly setup?: () => Promise<string | undefined>;
+}
+
+/**
+ * The version of what the scan reads besides the project's files, such as
+ * the plain-text view (ADR-055). Raise it when a change could find less, so
+ * every document held for a finding is scanned again.
+ */
+const DOCUMENT_SCAN_VERSION = 1;
+
+/** The file gitleaks reads its fingerprints to ignore from, in the project. */
+const GITLEAKS_IGNORE_FILE = '.gitleaksignore';
+
+async function fileDigest(path: string): Promise<string> {
+  try {
+    return createHash('sha256')
+      .update(await readFile(path))
+      .digest('hex');
+  } catch (error: unknown) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 'absent';
+    }
+    throw error;
+  }
+}
+
+/** The fingerprint `DocumentSecretScan.setup` names. */
+async function scanSetup(
+  binary: string,
+  configurationFile: string,
+  ignoreFile: string,
+): Promise<string | undefined> {
+  if (!isAbsolute(binary)) {
+    return undefined;
+  }
+  try {
+    const parts = [
+      `document-scan-${DOCUMENT_SCAN_VERSION}`,
+      createHash('sha256')
+        .update(await readFile(binary))
+        .digest('hex'),
+      await fileDigest(configurationFile),
+      await fileDigest(ignoreFile),
+    ];
+    return createHash('sha256')
+      .update(parts.join('\n'))
+      .digest('hex')
+      .slice(0, 16);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The scan a sync run makes of each pass's documents, when the run has the
@@ -336,14 +396,15 @@ export function createDocumentSecretScan(
   environment: Record<string, string | undefined> = process.env,
   scanner: SecretScanner = spawnScanner,
 ): DocumentSecretScan | undefined {
-  if (!environment.CTCDOCS_GITLEAKS_BINARY) {
+  const binary = environment.CTCDOCS_GITLEAKS_BINARY;
+  if (!binary) {
     return undefined;
   }
   const configurationFile = resolve(
     repositoryRoot,
     PROJECT_LAYOUT.gitleaksConfigurationFile,
   );
-  return async (files) => {
+  const scan = async (files: readonly ScanFile[]) => {
     if (files.length === 0) {
       return [];
     }
@@ -360,6 +421,14 @@ export function createDocumentSecretScan(
       scanner,
     );
   };
+  return Object.assign(scan, {
+    setup: () =>
+      scanSetup(
+        binary,
+        configurationFile,
+        resolve(repositoryRoot, GITLEAKS_IGNORE_FILE),
+      ),
+  });
 }
 
 /**

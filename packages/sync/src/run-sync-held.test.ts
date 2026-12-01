@@ -1123,6 +1123,188 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
     expect(result.report.summary).toMatchObject({ added: 1 });
   });
 
+  describe('when the scan names its setup', () => {
+    const SETUP_A = 'aaaaaaaaaaaaaaaa';
+    const SETUP_B = 'bbbbbbbbbbbbbbbb';
+    /** The stand-in scanner, saying which setup its findings depend on. */
+    const scannerWith = (setup: string, scanned: string[][] = []) =>
+      Object.assign(scannerOf(scanned), {
+        setup: () => Promise.resolve(setup),
+      });
+    /** A scanner under a setup that allowlists the marker. */
+    const allowlisting = (setup: string) =>
+      Object.assign(() => Promise.resolve([]), {
+        setup: () => Promise.resolve(setup),
+      });
+
+    async function syncKeys(
+      root: string,
+      options: {
+        modifiedTime?: string;
+        secretScan?: ReturnType<typeof scannerWith>;
+        timestamp?: string;
+      },
+    ) {
+      const calls: string[] = [];
+      const result = await runBasicMarkdownSync(
+        testSyncContext(root),
+        configuration,
+        tokenProvider,
+        { dryRun: false, full: false },
+        {
+          inventoryResult: inventoryOf([
+            document('doc-alpha', 'Alpha'),
+            document(
+              'doc-keys',
+              'Keys',
+              'team',
+              options.modifiedTime ?? firstTimestamp,
+            ),
+          ]),
+          markdownExporter: exporterOf(
+            { 'doc-keys': `Key: ${MARKER}\n` },
+            calls,
+          ),
+          now: () => new Date(options.timestamp ?? firstTimestamp),
+          ...(options.secretScan ? { secretScan: options.secretScan } : {}),
+        },
+      );
+      return { result, calls };
+    }
+
+    it('records the hold with the Drive version and the setup it was found under', async () => {
+      const root = await repository();
+      await syncKeys(root, { secretScan: scannerWith(SETUP_A) });
+
+      const manifest = await readJson<SyncManifest>(
+        root,
+        'data/sync-manifest.json',
+      );
+      expect(manifest.held).toEqual({
+        'doc-keys': {
+          reason: 'secret-found',
+          detail: expect.stringMatching(/^generic-api-key at line \d+$/),
+          googleModifiedTime: firstTimestamp,
+          scan: SETUP_A,
+        },
+      });
+    });
+
+    it('does not export or scan it again while Drive and the setup are unchanged', async () => {
+      const root = await repository();
+      await syncKeys(root, { secretScan: scannerWith(SETUP_A) });
+
+      const scanned: string[][] = [];
+      const { result, calls } = await syncKeys(root, {
+        secretScan: scannerWith(SETUP_A, scanned),
+        timestamp: secondTimestamp,
+      });
+
+      expect(calls).not.toContain('doc-keys');
+      expect(scanned.flat()).not.toContain(
+        'src/content/docs/_generated/doc-keys.md',
+      );
+      expect(result.timings.passes).toBe(1);
+      expect(result.outputChanged).toBe(false);
+      expect(result.report.unpublished).toEqual([
+        expect.objectContaining({
+          id: 'doc-keys',
+          status: 'not-published',
+          reason: 'secret-found',
+          detail: expect.stringMatching(/^generic-api-key at line \d+$/),
+        }),
+      ]);
+    });
+
+    it('tries it again once the setup changes, and publishes it once allowlisted', async () => {
+      const root = await repository();
+      await syncKeys(root, { secretScan: scannerWith(SETUP_A) });
+
+      const { result, calls } = await syncKeys(root, {
+        secretScan: allowlisting(SETUP_B),
+        timestamp: secondTimestamp,
+      });
+
+      expect(calls).toContain('doc-keys');
+      expect(result.report.unpublished).toEqual([]);
+      const manifest = await readJson<SyncManifest>(
+        root,
+        'data/sync-manifest.json',
+      );
+      expect(manifest.held).toBeUndefined();
+      expect(Object.keys(manifest.documents).sort()).toEqual([
+        'doc-alpha',
+        'doc-keys',
+      ]);
+    });
+
+    it('tries it again once its Drive file changes', async () => {
+      const root = await repository();
+      await syncKeys(root, { secretScan: scannerWith(SETUP_A) });
+
+      const { calls } = await syncKeys(root, {
+        secretScan: scannerWith(SETUP_A),
+        modifiedTime: secondTimestamp,
+        timestamp: secondTimestamp,
+      });
+
+      expect(calls).toContain('doc-keys');
+    });
+
+    it('tries it again in a run without the scanner, which the scan before the commit guards', async () => {
+      const root = await repository();
+      await syncKeys(root, { secretScan: scannerWith(SETUP_A) });
+
+      const { calls } = await syncKeys(root, { timestamp: secondTimestamp });
+
+      expect(calls).toContain('doc-keys');
+    });
+
+    it('keeps the published version of a document that gained a finding', async () => {
+      const root = await repository();
+      const context = testSyncContext(root);
+      const publishedPath = resolve(
+        root,
+        'src/content/docs/_generated/doc-keys.md',
+      );
+      await runBasicMarkdownSync(
+        context,
+        configuration,
+        tokenProvider,
+        { dryRun: false, full: false },
+        {
+          inventoryResult: inventoryOf([document('doc-keys', 'Keys')]),
+          markdownExporter: exporterOf({ 'doc-keys': 'Clean.\n' }),
+          now: () => new Date(firstTimestamp),
+          secretScan: scannerWith(SETUP_A),
+        },
+      );
+      const published = await readFile(publishedPath, 'utf8');
+      await syncKeys(root, {
+        secretScan: scannerWith(SETUP_A),
+        modifiedTime: secondTimestamp,
+        timestamp: secondTimestamp,
+      });
+
+      const { result, calls } = await syncKeys(root, {
+        secretScan: scannerWith(SETUP_A),
+        modifiedTime: secondTimestamp,
+        timestamp: secondTimestamp,
+      });
+
+      expect(calls).not.toContain('doc-keys');
+      expect(result.timings.passes).toBe(1);
+      expect(await readFile(publishedPath, 'utf8')).toBe(published);
+      expect(result.report.unpublished).toEqual([
+        expect.objectContaining({
+          id: 'doc-keys',
+          status: 'out-of-date',
+          reason: 'secret-found',
+        }),
+      ]);
+    });
+  });
+
   it('names the first places of many findings and counts the rest', async () => {
     const root = await repository();
     const rows = Array.from(

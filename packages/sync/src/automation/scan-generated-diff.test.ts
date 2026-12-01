@@ -512,6 +512,53 @@ describe('the scan of the documents a sync pass exported (ADR-056)', () => {
     expect(calls).toEqual([]);
   });
 
+  it('names its setup, which changes with the scanner, the configuration and the ignore file', async () => {
+    const root = await createProject();
+    const binaryPath = join(root, '.scanner-binary');
+    await writeFile(binaryPath, 'scanner 8.30');
+    const environment = { CTCDOCS_GITLEAKS_BINARY: binaryPath };
+    const setup = () =>
+      createDocumentSecretScan(
+        root,
+        environment,
+        fakeScanner(0, []).scanner,
+      )?.setup?.();
+
+    const first = await setup();
+    expect(first).toMatch(/^[a-f0-9]{16}$/u);
+    expect(await setup()).toBe(first);
+
+    await write(root, '.gitleaksignore', `${ADDED}:generic-api-key:3\n`);
+    const ignored = await setup();
+    expect(ignored).not.toBe(first);
+
+    await write(
+      root,
+      PROJECT_LAYOUT.gitleaksConfigurationFile,
+      `${GITLEAKS_CONFIGURATION}# changed\n`,
+    );
+    const configured = await setup();
+    expect(configured).not.toBe(ignored);
+
+    await writeFile(binaryPath, 'scanner 8.31');
+    expect(await setup()).not.toBe(configured);
+  });
+
+  it('names no setup for a scanner it cannot read', async () => {
+    const root = await createProject();
+    const { scanner } = fakeScanner(0, []);
+
+    for (const path of ['/scanner/gitleaks', 'gitleaks']) {
+      await expect(
+        createDocumentSecretScan(
+          root,
+          { CTCDOCS_GITLEAKS_BINARY: path },
+          scanner,
+        )?.setup?.(),
+      ).resolves.toBeUndefined();
+    }
+  });
+
   it('fails closed as the scan before the commit does', async () => {
     const root = await createProject();
     await rm(join(root, PROJECT_LAYOUT.gitleaksConfigurationFile));
