@@ -2,7 +2,7 @@
 
 All three packages share a version and are released together.
 
-## Unreleased
+## 0.30.0
 
 ### Changed
 
@@ -32,6 +32,14 @@ All three packages share a version and are released together.
   [Cloudflare setup](docs/CLOUDFLARE_SETUP.md#the-drive-probe) says how to
   create its key and App. Every sync run warns, naming the variable, when the
   probe's Drive scope differs from its own.
+
+### Upgrade note
+
+Bump the packages and the workflow pins. The probe is optional: a project
+that does not configure it keeps the schedule only. Validation now fails a
+key in `wrangler.directory.jsonc` that the directory Worker does not use, so
+move or remove any such key before upgrading. To turn the probe on, follow
+[Cloudflare setup](docs/CLOUDFLARE_SETUP.md#the-drive-probe).
 
 ## 0.29.0
 
