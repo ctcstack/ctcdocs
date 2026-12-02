@@ -167,14 +167,21 @@ export async function tick(
   dependencies: TickDependencies,
 ): Promise<ProbeState> {
   const configuration = probeConfiguration(env);
-  let state = previous ?? initialState(dependencies.now());
+  /*
+   * A tick's time is the minute its cron fired, whenever in that minute it
+   * runs: ticks are then exactly five minutes apart, and the quiet period,
+   * the pause and the longest wait need no allowance for drift.
+   */
+  const tickTime = Math.floor(dependencies.now() / 60_000) * 60_000;
+  const now = () => tickTime;
+  let state = previous ?? initialState(now());
   let githubToken: string | undefined;
   const github = async (): Promise<string> => {
     githubToken ??= await installationToken(
       configuration.github,
       await importAppKey(env.PROBE_GITHUB_KEY),
       dependencies.fetch,
-      dependencies.now(),
+      now(),
     );
     return githubToken;
   };
@@ -186,7 +193,7 @@ export async function tick(
     // GitHub did not name the run, so it cannot be watched: it is taken to
     // have ended, at its usual cost, once a run would have.
     if (
-      dependencies.now() - run.dispatchedAt >=
+      now() - run.dispatchedAt >=
       configuration.settings.unnamedRunMilliseconds
     ) {
       console.log(
@@ -198,7 +205,7 @@ export async function tick(
       state = runEnded(
         state,
         { succeeded: true, minutes: configuration.settings.usualRunMinutes },
-        dependencies.now(),
+        now(),
       );
     }
   } else if (run?.id !== undefined) {
@@ -231,11 +238,10 @@ export async function tick(
           minutes: outcome.minutes,
         }),
       );
-      state = runEnded(state, outcome, dependencies.now());
+      state = runEnded(state, outcome, now());
     } else if (
       unknown ||
-      dependencies.now() - run.dispatchedAt >
-        configuration.settings.longestRunMilliseconds
+      now() - run.dispatchedAt > configuration.settings.longestRunMilliseconds
     ) {
       // A run GitHub no longer knows, or one still queued, waiting or going
       // after hours, must not keep the probe from reading Drive: it is
@@ -254,7 +260,7 @@ export async function tick(
           succeeded: false,
           minutes: configuration.settings.usualRunMinutes,
         },
-        dependencies.now(),
+        now(),
       );
     }
   }
@@ -267,21 +273,19 @@ export async function tick(
       ...configuration.scope,
       accessTokenProvider: {
         getAccessToken: () =>
-          accessToken(key, dependencies.fetch, dependencies.now(), [
-            DRIVE_SCOPE,
-          ]),
+          accessToken(key, dependencies.fetch, now(), [DRIVE_SCOPE]),
       },
       fetchImplementation: dependencies.fetch,
     });
     items = fingerprint.items;
     scope = fingerprint.scope;
-    state = observe(state, fingerprint.fingerprint, dependencies.now());
+    state = observe(state, fingerprint.fingerprint, now());
   } catch (error: unknown) {
     failed(error);
     return state;
   }
 
-  const decision = decide(state, dependencies.now(), configuration.settings);
+  const decision = decide(state, now(), configuration.settings);
   if (decision.action === 'dispatch') {
     try {
       const runId = await dispatchWorkflow(
@@ -289,13 +293,13 @@ export async function tick(
         await github(),
         dependencies.fetch,
       );
-      state = dispatched(state, runId, dependencies.now());
+      state = dispatched(state, runId, now());
       if (runId === undefined) {
         console.error(JSON.stringify({ event: 'probe-run-unnamed' }));
       }
     } catch (error: unknown) {
       failed(error);
-      state = dispatchFailed(state, dependencies.now());
+      state = dispatchFailed(state, now());
     }
   }
   console.log(

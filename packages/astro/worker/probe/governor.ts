@@ -11,15 +11,6 @@ export interface ProbeSettings {
   /** How long Drive must be still before a dispatch. */
   readonly quietMilliseconds: number;
   /**
-   * How far a tick may fall short of the cadence it fires at: a cron fires
-   * on time to the minute but not to the millisecond, and each tick reads
-   * the time after listing Drive, so a tick may find a change, a dispatch or
-   * the oldest pending change a few seconds younger than the minutes it is
-   * measured in. The quiet period, the pause and the longest wait all allow
-   * for it.
-   */
-  readonly tickSlackMilliseconds: number;
-  /**
    * How long after a run that succeeded starts the next may start: a long
    * editing session then publishes in batches, not at every pause.
    */
@@ -58,7 +49,6 @@ const MINUTE = 60_000;
 
 export const DEFAULT_PROBE_SETTINGS: Omit<ProbeSettings, 'monthlyMinutes'> = {
   quietMilliseconds: 5 * MINUTE,
-  tickSlackMilliseconds: 30_000,
   cooldownMilliseconds: 30 * MINUTE,
   maxWaitMilliseconds: 20 * MINUTE,
   busyQuietMilliseconds: 15 * MINUTE,
@@ -272,8 +262,7 @@ export function decide(
   }
   if (
     state.lastDispatchedAt !== undefined &&
-    now - state.lastDispatchedAt <
-      settings.cooldownMilliseconds - settings.tickSlackMilliseconds
+    now - state.lastDispatchedAt < settings.cooldownMilliseconds
   ) {
     return { action: 'wait', reason: 'cooldown' };
   }
@@ -281,13 +270,10 @@ export function decide(
     minutes >= settings.monthlyMinutes * settings.busyShare
       ? settings.busyQuietMilliseconds
       : settings.quietMilliseconds;
-  if (now - (state.seenAt ?? now) >= quiet - settings.tickSlackMilliseconds) {
+  if (now - (state.seenAt ?? now) >= quiet) {
     return { action: 'dispatch', reason: 'still' };
   }
-  if (
-    now - (state.pendingSince ?? now) >=
-    settings.maxWaitMilliseconds - settings.tickSlackMilliseconds
-  ) {
+  if (now - (state.pendingSince ?? now) >= settings.maxWaitMilliseconds) {
     return { action: 'dispatch', reason: 'waited' };
   }
   return { action: 'wait', reason: 'quiet' };
