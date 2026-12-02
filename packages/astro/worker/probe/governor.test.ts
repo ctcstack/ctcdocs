@@ -45,14 +45,6 @@ describe('the probe governor', () => {
     });
   });
 
-  it('takes the next tick as five minutes still, though ticks drift by seconds', () => {
-    const first = observe(initialState(START), 'a', START);
-
-    expect(decide(first, START + 5 * MINUTE - 3_000, SETTINGS).reason).toBe(
-      'still',
-    );
-  });
-
   it('stays idle while Drive does not change', () => {
     const state = observe(settled(), 'a', START + 10 * MINUTE);
 
@@ -106,35 +98,6 @@ describe('the probe governor', () => {
     expect(decide(state, START + 33 * MINUTE, SETTINGS)).toEqual({
       action: 'dispatch',
       reason: 'still',
-    });
-  });
-
-  it('ends the pause at the tick thirty minutes on, though ticks drift by seconds', () => {
-    let state = observe(settled(), 'b', START);
-    state = dispatched(state, 7, START + 5 * MINUTE);
-    state = runEnded(
-      state,
-      { succeeded: true, minutes: 10 },
-      START + 12 * MINUTE,
-    );
-    state = observe(state, 'c', START + 15 * MINUTE);
-
-    expect(decide(state, START + 35 * MINUTE - 3_000, SETTINGS).reason).toBe(
-      'still',
-    );
-  });
-
-  it('takes the tick twenty minutes on as the longest wait, though ticks drift by seconds', () => {
-    let state = settled();
-    // The first edit is read at START, so the longest wait ends at +20.
-    for (let minute = 0; minute <= 19; minute += 1) {
-      state = observe(state, `edit-${minute}`, START + minute * MINUTE);
-    }
-    state = observe(state, 'edit-20', START + 20 * MINUTE - 3_000);
-
-    expect(decide(state, START + 20 * MINUTE - 3_000, SETTINGS)).toEqual({
-      action: 'dispatch',
-      reason: 'waited',
     });
   });
 

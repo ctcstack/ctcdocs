@@ -334,6 +334,28 @@ describe('a probe tick', () => {
     ).toHaveLength(1);
   });
 
+  it('counts time from the minute its cron fired, so ticks are five minutes apart however late they run', async () => {
+    const { env } = await environment();
+    const services = fakeServices({
+      files: await inventory(),
+      runStatus: () => 'in_progress',
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    // A tick that ran late in its minute, then one that ran on time.
+    const first = await tick(env, undefined, {
+      fetch: services.fetch,
+      now: () => START + 59_000,
+    });
+    expect(first.seenAt).toBe(START);
+    const second = await tick(env, first, {
+      fetch: services.fetch,
+      now: () => START + 5 * MINUTE + 1_000,
+    });
+
+    expect(second.run?.dispatchedAt).toBe(START + 5 * MINUTE);
+  });
+
   it('keeps its state and logs only a stage when Drive fails', async () => {
     const { env } = await environment();
     const services = fakeServices({ files: [], driveStatus: 403 });

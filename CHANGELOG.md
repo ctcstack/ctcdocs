@@ -13,10 +13,8 @@ All three packages share a version and are released together.
   least thirty minutes after the last one that succeeded, whether or not it
   changed the site, and only once Drive has been still for five minutes
   instead of three; a single edit still goes out at the next still tick. A run
-  that failed or was cancelled is followed by no pause. A tick up to thirty
-  seconds short of the quiet period, the pause or the twenty-minute longest
-  wait counts as reaching it, so drift between ticks no longer adds five
-  minutes.
+  that failed or was cancelled is followed by no pause. Each tick counts
+  time from the minute its cron fired, so ticks are exactly five minutes apart.
 
 ## 0.31.0
 

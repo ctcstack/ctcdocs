@@ -130,10 +130,9 @@ started and the minutes spent this month. It holds no name, path or text.
   hour at most, and a single edit still goes out at the next still tick. A
   run that failed or was cancelled published nothing, so no pause follows
   it.
-- **Ticks drift by seconds.** A cron fires on the minute but not on the
-  millisecond, and a tick reads the time after listing Drive, so the quiet
-  period, the pause and the longest wait each count a tick up to 30 seconds
-  short of them as reaching them.
+- **A tick's time is the minute its cron fired,** whenever in that minute
+  it runs, so ticks are exactly five minutes apart and the quiet period, the
+  pause and the longest wait are plain comparisons.
 - **One run at a time.** While its run is going, it dispatches nothing; when
   the run ends, it dispatches again if Drive changed since it started. A run
   still queued, waiting or going after 6 hours, or one whose own address
