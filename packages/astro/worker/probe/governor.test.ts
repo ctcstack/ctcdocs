@@ -20,8 +20,8 @@ const SETTINGS: ProbeSettings = {
   monthlyMinutes: 600,
 };
 
-/** A probe that has already published fingerprint `a`. */
-function settled(now = START): ProbeState {
+/** A probe that published fingerprint `a` an hour before `START`. */
+function settled(now = START - 60 * MINUTE): ProbeState {
   const started = dispatched(observe(initialState(now), 'a', now), 1, now);
   return observe(
     runEnded(started, { succeeded: true, minutes: 0 }, now),
@@ -38,7 +38,8 @@ describe('the probe governor', () => {
       action: 'wait',
       reason: 'quiet',
     });
-    expect(decide(first, START + 3 * MINUTE, SETTINGS)).toEqual({
+    expect(decide(first, START + 4 * MINUTE, SETTINGS).reason).toBe('quiet');
+    expect(decide(first, START + 5 * MINUTE, SETTINGS)).toEqual({
       action: 'dispatch',
       reason: 'still',
     });
@@ -56,8 +57,8 @@ describe('the probe governor', () => {
     expect(decide(state, START + 3 * MINUTE, SETTINGS).reason).toBe('quiet');
 
     state = observe(state, 'c', START + 3 * MINUTE);
-    expect(decide(state, START + 5 * MINUTE, SETTINGS).reason).toBe('quiet');
-    expect(decide(state, START + 6 * MINUTE, SETTINGS)).toEqual({
+    expect(decide(state, START + 6 * MINUTE, SETTINGS).reason).toBe('quiet');
+    expect(decide(state, START + 8 * MINUTE, SETTINGS)).toEqual({
       action: 'dispatch',
       reason: 'still',
     });
@@ -90,7 +91,33 @@ describe('the probe governor', () => {
     );
     expect(state.run).toBeUndefined();
     expect(state.minutes).toBe(12);
-    expect(decide(state, START + 12 * MINUTE, SETTINGS)).toEqual({
+    // What changed during the run waits out the pause after a publish.
+    expect(decide(state, START + 12 * MINUTE, SETTINGS).reason).toBe(
+      'cooldown',
+    );
+    expect(decide(state, START + 33 * MINUTE, SETTINGS)).toEqual({
+      action: 'dispatch',
+      reason: 'still',
+    });
+  });
+
+  it('pauses thirty minutes after a publish, so a long editing session publishes in batches', () => {
+    let state = observe(settled(), 'b', START);
+    state = dispatched(state, 7, START + 5 * MINUTE);
+    state = runEnded(
+      state,
+      { succeeded: true, minutes: 10 },
+      START + 12 * MINUTE,
+    );
+    for (const minute of [15, 20, 25]) {
+      state = observe(state, `edit-${minute}`, START + minute * MINUTE);
+    }
+
+    // Still, and past the longest wait, yet within the pause.
+    expect(decide(state, START + 34 * MINUTE, SETTINGS).reason).toBe(
+      'cooldown',
+    );
+    expect(decide(state, START + 35 * MINUTE, SETTINGS)).toEqual({
       action: 'dispatch',
       reason: 'still',
     });
@@ -141,7 +168,8 @@ describe('the probe governor', () => {
     expect(state.failures).toBe(3);
     expect(state.failedOn).toBe('b');
     expect(state.minutes).toBe(1);
-    expect(decide(state, START + 14 * MINUTE, SETTINGS)).toEqual({
+    // Nothing was published, so no pause: only the quiet period applies.
+    expect(decide(state, START + 15 * MINUTE, SETTINGS)).toEqual({
       action: 'dispatch',
       reason: 'still',
     });

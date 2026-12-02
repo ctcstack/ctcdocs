@@ -10,6 +10,11 @@
 export interface ProbeSettings {
   /** How long Drive must be still before a dispatch. */
   readonly quietMilliseconds: number;
+  /**
+   * How long after a run that succeeded starts the next may start: a long
+   * editing session then publishes in batches, not at every pause.
+   */
+  readonly cooldownMilliseconds: number;
   /** How long a change may wait while editors keep saving. */
   readonly maxWaitMilliseconds: number;
   /** The quiet period once most of the month's budget is spent. */
@@ -43,7 +48,8 @@ export interface ProbeSettings {
 const MINUTE = 60_000;
 
 export const DEFAULT_PROBE_SETTINGS: Omit<ProbeSettings, 'monthlyMinutes'> = {
-  quietMilliseconds: 3 * MINUTE,
+  quietMilliseconds: 5 * MINUTE,
+  cooldownMilliseconds: 30 * MINUTE,
   maxWaitMilliseconds: 20 * MINUTE,
   busyQuietMilliseconds: 15 * MINUTE,
   busyShare: 0.8,
@@ -73,6 +79,11 @@ export interface ProbeState {
   /** The fingerprint the latest failure was trying to publish. */
   readonly failedOn?: string;
   readonly lastAttemptAt?: number;
+  /**
+   * When the last run that succeeded, or is still running, was dispatched:
+   * the pause runs from it. A run that failed or was cancelled leaves none.
+   */
+  readonly lastDispatchedAt?: number;
   /** The calendar month (UTC, `YYYY-MM`) the minutes count. */
   readonly month: string;
   readonly minutes: number;
@@ -150,20 +161,22 @@ export function runEnded(
   if (outcome.succeeded) {
     return { ...without(counted, 'failedOn'), failures: 0 };
   }
+  // Nothing was published, so nothing to pause after: a fix goes out at once.
+  const unpublished = without(counted, 'lastDispatchedAt');
   if (outcome.cancelled) {
     return {
-      ...without(counted, 'started'),
-      pendingSince: counted.pendingSince ?? now,
+      ...without(unpublished, 'started'),
+      pendingSince: unpublished.pendingSince ?? now,
     };
   }
   // What it started from was not published: it is pending again.
-  const failed = without(counted, 'started', 'failedOn');
-  const failedOn = counted.started ?? counted.seen;
+  const failed = without(unpublished, 'started', 'failedOn');
+  const failedOn = unpublished.started ?? unpublished.seen;
   return {
     ...failed,
     ...(failedOn === undefined ? {} : { failedOn }),
-    failures: counted.failures + 1,
-    pendingSince: counted.pendingSince ?? now,
+    failures: unpublished.failures + 1,
+    pendingSince: unpublished.pendingSince ?? now,
   };
 }
 
@@ -182,6 +195,7 @@ export function dispatched(
     ...(state.seen === undefined ? {} : { started: state.seen }),
     run: { ...(runId === undefined ? {} : { id: runId }), dispatchedAt: now },
     lastAttemptAt: now,
+    lastDispatchedAt: now,
   };
 }
 
@@ -218,7 +232,8 @@ export type Decision =
   | { readonly action: 'dispatch'; readonly reason: 'still' | 'waited' }
   | {
       readonly action: 'wait';
-      readonly reason: 'idle' | 'running' | 'quiet' | 'backoff' | 'budget';
+      readonly reason:
+        'idle' | 'running' | 'quiet' | 'cooldown' | 'backoff' | 'budget';
     };
 
 export function decide(
@@ -244,6 +259,12 @@ export function decide(
     now - state.lastAttemptAt < backoffMilliseconds(state.failures, settings)
   ) {
     return { action: 'wait', reason: 'backoff' };
+  }
+  if (
+    state.lastDispatchedAt !== undefined &&
+    now - state.lastDispatchedAt < settings.cooldownMilliseconds
+  ) {
+    return { action: 'wait', reason: 'cooldown' };
   }
   const quiet =
     minutes >= settings.monthlyMinutes * settings.busyShare

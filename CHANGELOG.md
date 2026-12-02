@@ -23,6 +23,20 @@ All three packages share a version and are released together.
 - **Node.js 22.15 or newer,** below 23: the archive is compressed with the
   zstd of `node:zlib`.
 
+## 0.32.0
+
+### Changed
+
+- **The Drive probe pauses thirty minutes between runs and waits five
+  minutes of quiet** (ADR-057, revised). On its first busy day it started
+  eight runs in four hours, mostly the same few documents republished at each
+  pause an editor took, at about ten Actions minutes each. A run now starts at
+  least thirty minutes after the last one that succeeded, whether or not it
+  changed the site, and only once Drive has been still for five minutes
+  instead of three; a single edit still goes out at the next still tick. A run
+  that failed or was cancelled is followed by no pause. Each tick counts
+  time from the minute its cron fired, so ticks are exactly five minutes apart.
+
 ## 0.31.0
 
 ### Changed

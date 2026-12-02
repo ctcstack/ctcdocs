@@ -313,12 +313,12 @@ describe('a probe tick', () => {
       'https://www.googleapis.com/auth/drive.metadata.readonly',
     );
 
-    now = START + 3 * MINUTE;
+    now = START + 5 * MINUTE;
     state = await tick(env, state, dependencies);
     expect(state.run?.id).toBe(4242);
     expect(state.started).toBe(state.seen);
 
-    now = START + 4 * MINUTE;
+    now = START + 6 * MINUTE;
     state = await tick(env, state, dependencies);
     expect(state.run?.id).toBe(4242);
 
@@ -332,6 +332,28 @@ describe('a probe tick', () => {
         request.url.endsWith('/dispatches'),
       ),
     ).toHaveLength(1);
+  });
+
+  it('counts time from the minute its cron fired, so ticks are five minutes apart however late they run', async () => {
+    const { env } = await environment();
+    const services = fakeServices({
+      files: await inventory(),
+      runStatus: () => 'in_progress',
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    // A tick that ran late in its minute, then one that ran on time.
+    const first = await tick(env, undefined, {
+      fetch: services.fetch,
+      now: () => START + 59_000,
+    });
+    expect(first.seenAt).toBe(START);
+    const second = await tick(env, first, {
+      fetch: services.fetch,
+      now: () => START + 5 * MINUTE + 1_000,
+    });
+
+    expect(second.run?.dispatchedAt).toBe(START + 5 * MINUTE);
   });
 
   it('keeps its state and logs only a stage when Drive fails', async () => {
@@ -371,7 +393,7 @@ describe('a probe tick', () => {
 
     const state = await tick(env, first, {
       ...dependencies,
-      now: () => START + 3 * MINUTE,
+      now: () => START + 5 * MINUTE,
     });
 
     expect(state.failures).toBe(1);

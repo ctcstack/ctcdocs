@@ -297,9 +297,11 @@ Every five minutes it lists the Shared Drive the way the sync does, with a
 token that can read metadata only, and fingerprints what the sync would
 select. When the fingerprint has changed and Drive is still at the next tick,
 or a change has waited twenty minutes, it dispatches the project's sync
-workflow through a GitHub App. It runs one run at a time, adds up the Actions
-minutes each run is billed, and waits longer, then stops, as the month's
-budget runs out. The schedule stays as the backstop.
+workflow through a GitHub App, no sooner than thirty minutes after the last
+run that succeeded, so a long editing session publishes in batches. It runs
+one run at a time, adds up the Actions minutes each run is billed, and waits
+longer, then stops, as the month's budget runs out. The schedule stays as the
+backstop.
 
 It runs in production only. Add to `wrangler.directory.jsonc` a migration for
 its Durable Object and, in the production environment, its cron after the
