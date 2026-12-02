@@ -123,6 +123,15 @@ export async function packContent(root: string): Promise<Uint8Array> {
       throw new ContentStoreError(`${file.path} is not a generated path.`);
     }
   }
+  // A pull restores through the atomic writer, which needs every one of these.
+  const packed = new Set(files.map((file) => file.path));
+  for (const required of GENERATED_FILE_ALLOWLIST) {
+    if (!packed.has(required)) {
+      throw new ContentStoreError(
+        `${required} is missing; a sync writes it before the content is stored.`,
+      );
+    }
+  }
   return zstdCompressSync(packTar(files));
 }
 
@@ -220,11 +229,17 @@ export async function writeContent(
     codeVersion: options.codeVersion,
     time,
   };
-  await transport.put(
-    POINTER_KEY,
-    new TextEncoder().encode(`${JSON.stringify(pointer, null, 2)}\n`),
-    current ? { ifMatch: current.etag } : { ifNoneMatch: true },
-  );
+  try {
+    await transport.put(
+      POINTER_KEY,
+      new TextEncoder().encode(`${JSON.stringify(pointer, null, 2)}\n`),
+      current ? { ifMatch: current.etag } : { ifNoneMatch: true },
+    );
+  } catch (error: unknown) {
+    // Nothing names the new archive, and nothing ever would: remove it.
+    await transport.delete(key).catch(() => undefined);
+    throw error;
+  }
   const stale = current?.pointer.previous;
   if (stale && stale !== key && stale !== current.pointer.archive) {
     await transport.delete(stale);

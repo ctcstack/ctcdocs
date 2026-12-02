@@ -219,6 +219,25 @@ describe('writing and pulling the content', () => {
         at('2026-12-02T11:00:00.000Z'),
       ),
     ).rejects.toBeInstanceOf(ContentStorePreconditionError);
+    // The archive it uploaded is removed: nothing would ever name it.
+    expect(
+      [...objects.keys()].filter((key) => key.startsWith('archives/')),
+    ).toHaveLength(1);
+  });
+
+  it('refuses to store a tree a pull could not restore', async () => {
+    const { transport, objects } = memoryStore();
+    const incomplete: Record<string, string> = { ...CORPUS };
+    delete incomplete['data/title-report.json'];
+
+    await expect(
+      writeContent(
+        await project(incomplete),
+        transport,
+        at('2026-12-02T10:00:00.000Z'),
+      ),
+    ).rejects.toThrow(/data\/title-report\.json/u);
+    expect(objects.size).toBe(0);
   });
 
   it('leaves the working tree as it is when the bucket holds nothing yet', async () => {

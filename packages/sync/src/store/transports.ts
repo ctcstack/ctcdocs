@@ -155,7 +155,8 @@ export function wranglerTransport(
       if (result.code === 0) {
         return { bytes: result.stdout, etag: '' };
       }
-      if (/not found|does not exist|NoSuchKey/iu.test(result.stderr)) {
+      // R2's own answer only: pnpm also says `not found` for a missing command.
+      if (/The specified key does not exist|NoSuchKey/u.test(result.stderr)) {
         return undefined;
       }
       throw new ContentStoreError(

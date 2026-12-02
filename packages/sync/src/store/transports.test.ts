@@ -150,6 +150,18 @@ describe('the Wrangler transport', () => {
     );
     expect(await missing.get('current.json')).toBeUndefined();
 
+    const noWrangler = wranglerTransport('b', '/p', () =>
+      Promise.resolve({
+        code: 1,
+        stdout: new Uint8Array(),
+        stderr:
+          'ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL Command "wrangler" not found',
+      }),
+    );
+    await expect(noWrangler.get('current.json')).rejects.toBeInstanceOf(
+      ContentStoreError,
+    );
+
     const denied = wranglerTransport('b', '/p', () =>
       Promise.resolve({
         code: 1,
