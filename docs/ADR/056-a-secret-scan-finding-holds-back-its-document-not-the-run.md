@@ -127,7 +127,8 @@ document, so its finding is the answer: the scan before the commit stops it.
 ### Follow-up
 
 - ADR-053's publish runs in a Workflow, where no binary runs: it scans with
-  the platform's port of the rules, checked against `gitleaks` in CI, and
-  `scan` digests that port instead of the binary.
+  the platform's port of the rules on a linear-time regular expression
+  engine, checked against `gitleaks` in CI, and `scan` digests that port
+  instead of the binary.
 - Consider a notification for a document held for a secret, with ADR-026's
   follow-up for documents out of date for long.

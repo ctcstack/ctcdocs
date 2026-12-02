@@ -6,9 +6,10 @@
   long editing session publishes in batches.
 - Amended by ADR-053 (revised 2026-12-02), once its publisher lands: the
   probe moves into the publisher and starts its Workflow instead of the sync
-  workflow, and the quiet period, the pause between runs and the Actions
-  budget go, since a publish then costs no Actions minutes and touches only
-  the documents that changed.
+  workflow. The pause between runs and the Actions budget go, since a
+  publish then costs no Actions minutes and touches only the documents that
+  changed; the quiet period and the longest wait stay. The schedule's place
+  as the backstop goes to a daily run the probe starts.
 - Date: 2026-11-30; accepted 2026-12-01
 - Owners: CTCStack
 - Supersedes: ADR-009 in part: the schedule stops being the only unattended
@@ -249,4 +250,5 @@ expensive.
   is meant to span one tick.
 - ADR-053, revised, moves the publish into Cloudflare, one document at a
   time: the probe moves into its publisher and starts that instead of the
-  GitHub workflow, and the pause and the budget go.
+  GitHub workflow, the pause and the budget go, and a daily run replaces the
+  schedule.

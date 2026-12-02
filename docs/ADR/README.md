@@ -97,8 +97,8 @@ Rejected
 - ADR-053: content is kept in one R2 bucket and published one document at a
   time, by a Workflow the Drive probe starts; the Worker serves pages from
   the bucket and AI Search indexes it. Supersedes ADR-002 and ADR-009, and
-  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part, and amends
-  ADR-057, as the slices that build it land.
+  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part; amends ADR-050,
+  ADR-056 and ADR-057; restores ADR-040, as the slices that build it land.
 - ADR-054: content health leaves alone files kept on purpose. Proposed;
   amends ADR-025 and ADR-049.
 - ADR-055: the secret scan reads generated Markdown as plain text too.
