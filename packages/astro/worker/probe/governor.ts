@@ -12,13 +12,16 @@ export interface ProbeSettings {
   readonly quietMilliseconds: number;
   /**
    * How far a tick may fall short of the cadence it fires at: a cron fires
-   * on time to the minute but not to the millisecond, so the next tick may
-   * read a change as a few seconds less than five minutes old.
+   * on time to the minute but not to the millisecond, and each tick reads
+   * the time after listing Drive, so a tick may find a change, a dispatch or
+   * the oldest pending change a few seconds younger than the minutes it is
+   * measured in. The quiet period, the pause and the longest wait all allow
+   * for it.
    */
   readonly tickSlackMilliseconds: number;
   /**
-   * How long after a publish starts the next may start: a long editing
-   * session then publishes in batches, not at every pause.
+   * How long after a run that succeeded starts the next may start: a long
+   * editing session then publishes in batches, not at every pause.
    */
   readonly cooldownMilliseconds: number;
   /** How long a change may wait while editors keep saving. */
@@ -87,8 +90,8 @@ export interface ProbeState {
   readonly failedOn?: string;
   readonly lastAttemptAt?: number;
   /**
-   * When the last run that published, or is publishing, was dispatched: the
-   * pause runs from it. A run that failed or was cancelled leaves none.
+   * When the last run that succeeded, or is still running, was dispatched:
+   * the pause runs from it. A run that failed or was cancelled leaves none.
    */
   readonly lastDispatchedAt?: number;
   /** The calendar month (UTC, `YYYY-MM`) the minutes count. */
@@ -269,7 +272,8 @@ export function decide(
   }
   if (
     state.lastDispatchedAt !== undefined &&
-    now - state.lastDispatchedAt < settings.cooldownMilliseconds
+    now - state.lastDispatchedAt <
+      settings.cooldownMilliseconds - settings.tickSlackMilliseconds
   ) {
     return { action: 'wait', reason: 'cooldown' };
   }
@@ -280,7 +284,10 @@ export function decide(
   if (now - (state.seenAt ?? now) >= quiet - settings.tickSlackMilliseconds) {
     return { action: 'dispatch', reason: 'still' };
   }
-  if (now - (state.pendingSince ?? now) >= settings.maxWaitMilliseconds) {
+  if (
+    now - (state.pendingSince ?? now) >=
+    settings.maxWaitMilliseconds - settings.tickSlackMilliseconds
+  ) {
     return { action: 'dispatch', reason: 'waited' };
   }
   return { action: 'wait', reason: 'quiet' };
