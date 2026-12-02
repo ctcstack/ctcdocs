@@ -2,6 +2,27 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Added
+
+- **The content store (ADR-053).** `ctcdocs-sync content write` stores every
+  generated path as one archive in an R2 bucket, keeps the archive before it,
+  and moves `current.json` to the new one with a conditional write, so a write
+  cut short changes nothing. `ctcdocs-sync content pull` replaces the generated
+  paths in the working tree with the current archive, after checking its
+  digest and validating it; it reads through the project's Wrangler with your
+  own Cloudflare login, from the bucket `deployment.contentBucket` names, or
+  from an `--endpoint`. The archive is a deterministic tar of regular files,
+  and the reader refuses anything outside the generated-path allowlist. A
+  bucket with no content yet leaves the working tree as it is, so content kept
+  in Git stays where a first publish starts.
+
+### Changed
+
+- **Node.js 22.15 or newer,** below 23: the archive is compressed with the
+  zstd of `node:zlib`.
+
 ## 0.32.0
 
 ### Changed

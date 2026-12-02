@@ -78,7 +78,15 @@ It holds:
 - **the previous archive,** as a safeguard against a publish that writes a
   bad state;
 - **`current.json`,** which names the current and previous archives, the
-  platform version, the project's code version and the time.
+  archive's SHA-256, the platform version, the project's code version and
+  the time.
+
+**The archive is the platform's own tar.** It holds regular files only, in
+path order, with no time, owner or mode that differs between machines, so
+the same files make the same bytes, and any `tar` reads it. The reader
+refuses anything else: a path outside the allowlist, a link or a directory
+entry, a path twice, more files or bytes than its limits, and an archive
+whose digest is not the one the pointer records.
 
 **How a publish writes:**
 
@@ -92,10 +100,16 @@ A publish cut short therefore changes nothing.
 is computed from the old and new manifests, and is shown on content health.
 
 **`content pull`** unpacks the current archive for local development, with
-the developer's own Cloudflare login.
+the developer's own Cloudflare login through the project's Wrangler, and
+writes nothing. **`content write`** stores the working tree's content; the
+publisher runs it through its outbound handler. Both replace or read the
+generated paths through the atomic writer, and a pull validates what it
+writes. The bucket is named in `deployment.contentBucket`.
 
 **The Git store exists only to migrate a deployment,** and is removed in the
-next minor release.
+next minor release. A bucket that holds no content yet leaves the working
+tree as it is, so the first publish starts from the content committed to
+Git.
 
 ### The publisher
 

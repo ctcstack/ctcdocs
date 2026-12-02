@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { readFileSync } from 'node:fs';
 import { appendFile, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { loadEnvFile } from 'node:process';
@@ -52,10 +53,21 @@ import { MarkdownNormalizationError } from './markdown/normalize-markdown.js';
 import { readProbeScopeMismatches } from './probe/probe-scope.js';
 import { ManifestError } from './manifest.js';
 import { AtomicWriteError } from './output/atomic-writer.js';
-import { GeneratedOutputValidationError } from './output/validate-generated-output.js';
+import {
+  GeneratedOutputValidationError,
+  validateGeneratedOutput,
+} from './output/validate-generated-output.js';
 import { loadSyncContext } from './project-context.js';
 import { runBasicMarkdownSync, SyncSelectionError } from './run-sync.js';
 import { formatTimings } from './phase-timer.js';
+import {
+  ContentStoreError,
+  ContentStorePreconditionError,
+  pullContent,
+  writeContent,
+} from './store/content-store.js';
+import { UnsafeTarError } from './store/tar.js';
+import { httpTransport, wranglerTransport } from './store/transports.js';
 
 /*
  * The command runs inside the project it acts on, wherever that project keeps
@@ -64,6 +76,13 @@ import { formatTimings } from './phase-timer.js';
  */
 const context = loadSyncContext();
 const { repositoryRoot } = context;
+
+/** This package's version, which the content pointer records (ADR-053). */
+const PLATFORM_VERSION = (
+  JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as { version: string }
+).version;
 
 function loadLocalEnvironment(): void {
   try {
@@ -215,6 +234,41 @@ async function main(): Promise<void> {
     ]) {
       console.log(generatedPath);
     }
+    return;
+  }
+
+  if (options.command === 'content:pull') {
+    const bucket = context.site.deployment.contentBucket;
+    if (!options.endpoint && !bucket) {
+      throw new CliUsageError(
+        'site.config.json names no deployment.contentBucket to pull from.',
+      );
+    }
+    const transport = options.endpoint
+      ? httpTransport(options.endpoint)
+      : wranglerTransport(bucket as string, repositoryRoot);
+    const result = await pullContent(repositoryRoot, transport, {
+      validate: (stagedRoot) => validateGeneratedOutput(stagedRoot, context),
+    });
+    console.log(
+      result.pulled
+        ? `Pulled ${result.pointer.archive}: ${result.files} files, written ${result.pointer.time} by platform ${result.pointer.platformVersion}.`
+        : 'The bucket holds no content yet; the working tree is left as it is.',
+    );
+    return;
+  }
+
+  if (options.command === 'content:write') {
+    const result = await writeContent(
+      repositoryRoot,
+      httpTransport(options.endpoint),
+      { platformVersion: PLATFORM_VERSION, codeVersion: options.codeVersion },
+    );
+    console.log(
+      result.changed
+        ? `Wrote ${result.archive}${result.previous ? `; kept ${result.previous}` : ''}.`
+        : `The bucket already holds this content as ${result.archive}.`,
+    );
     return;
   }
 
@@ -382,6 +436,13 @@ try {
     process.exitCode = 1;
   } else if (error instanceof ManifestError) {
     report(`ERROR [MANIFEST]: ${error.message}`);
+    process.exitCode = 1;
+  } else if (
+    error instanceof ContentStoreError ||
+    error instanceof ContentStorePreconditionError ||
+    error instanceof UnsafeTarError
+  ) {
+    report(`ERROR [CONTENT_STORE]: ${error.message}`);
     process.exitCode = 1;
   } else if (error instanceof AtomicWriteError) {
     report(`ERROR [ATOMIC_WRITE]: ${error.message}`);

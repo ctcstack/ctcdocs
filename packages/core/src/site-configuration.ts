@@ -173,6 +173,11 @@ export interface DeploymentConfiguration {
   /** Cloudflare Worker name; environments deploy as `<name>-<environment>`. */
   readonly workerName: string;
   readonly environments: DeploymentEnvironmentConfigurations;
+  /**
+   * The R2 bucket that keeps the generated content (ADR-053), read by
+   * `ctcdocs-sync content pull`. Absent while the content is kept in Git.
+   */
+  readonly contentBucket?: string;
 }
 
 export interface SyncConfigurationDefaults {
@@ -1057,9 +1062,25 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
 
   const navigationSource = record(root.navigation, 'navigation');
   const homeSource = record(root.home, 'home');
+  const contentBucket = optionalText(
+    deploymentSource,
+    'contentBucket',
+    'deployment.contentBucket',
+  );
+  // R2's own rule for a bucket name.
+  if (
+    contentBucket !== undefined &&
+    !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/u.test(contentBucket)
+  ) {
+    fail(
+      'deployment.contentBucket',
+      'must be an R2 bucket name: 3 to 63 lowercase letters, digits, and hyphens',
+    );
+  }
   const deployment: DeploymentConfiguration = {
     environments: environments(deploymentSource),
     workerName,
+    ...(contentBucket ? { contentBucket } : {}),
   };
 
   const feedback = optionalFeedback(root.feedback);
