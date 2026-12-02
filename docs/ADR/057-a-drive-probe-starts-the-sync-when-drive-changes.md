@@ -1,6 +1,8 @@
 # ADR-057: A Drive probe starts the sync when Drive changes
 
-- Status: Accepted
+- Status: Accepted. Revised 2026-12-02: Drive must be still for 5 minutes,
+  not 3, and a publish starts at least 30 minutes after the last one, so a
+  long editing session publishes in batches.
 - Date: 2026-11-30; accepted 2026-12-01
 - Owners: CTCStack
 - Supersedes: ADR-009 in part: the schedule stops being the only unattended
@@ -114,10 +116,18 @@ ticks:
 fingerprint seen, the one the last dispatch started from, the run it
 started and the minutes spent this month. It holds no name, path or text.
 
-- **A quiet period.** A dispatch waits until Drive has been still for 3
-  minutes, which at this cadence means unchanged at the next tick, or until a
-  change has waited 20 minutes, so that a long editing session still
-  publishes.
+- **A quiet period.** A dispatch waits until Drive has been still for 5
+  minutes, which at this cadence means unchanged at the next tick (a tick up
+  to 30 seconds early still counts, since a cron fires on the minute but not
+  on the millisecond), or until a change has waited 20 minutes, so that a
+  long editing session still publishes.
+- **A pause between publishes.** A dispatch starts at least 30 minutes after
+  the last one that published. On its first day the probe started eight
+  publishes in four hours, most of them the same few documents republished
+  at each pause an editor took, at about ten Actions minutes each; with the
+  pause, a long editing session publishes every half hour at most, and a
+  single edit still goes out at the next still tick. A run that failed or
+  was cancelled published nothing, so no pause follows it.
 - **One run at a time.** While its run is going, it dispatches nothing; when
   the run ends, it dispatches again if Drive changed since it started. A run
   still queued, waiting or going after 6 hours, or one whose own address
@@ -183,7 +193,8 @@ expensive.
 
 - An edit reaches the site in about 15 to 20 minutes instead of hours: up
   to five minutes until a tick sees it, five more until the next tick finds
-  Drive still, and about 8.5 for the run. Nothing changes in the sync, the
+  Drive still, and about 8.5 for the run. An edit made within half an hour
+  of the last publish waits for the pause to end. Nothing changes in the sync, the
   gate, the build or where content is kept.
 - The probe reads only metadata. Its token cannot download a document.
 - The probe and its budget are the same whether content later stays in Git

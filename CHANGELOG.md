@@ -2,6 +2,19 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Changed
+
+- **The Drive probe pauses thirty minutes between publishes and waits five
+  minutes of quiet** (ADR-057, revised). On its first busy day it started
+  eight publishes in four hours, mostly the same few documents republished at
+  each pause an editor took, at about ten Actions minutes each. A publish now
+  starts at least thirty minutes after the last one that published, and only
+  once Drive has been still for five minutes instead of three; a single edit
+  still goes out at the next still tick. A run that failed or was cancelled is
+  followed by no pause.
+
 ## 0.31.0
 
 ### Changed

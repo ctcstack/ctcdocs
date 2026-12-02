@@ -313,12 +313,12 @@ describe('a probe tick', () => {
       'https://www.googleapis.com/auth/drive.metadata.readonly',
     );
 
-    now = START + 3 * MINUTE;
+    now = START + 5 * MINUTE;
     state = await tick(env, state, dependencies);
     expect(state.run?.id).toBe(4242);
     expect(state.started).toBe(state.seen);
 
-    now = START + 4 * MINUTE;
+    now = START + 6 * MINUTE;
     state = await tick(env, state, dependencies);
     expect(state.run?.id).toBe(4242);
 
@@ -371,7 +371,7 @@ describe('a probe tick', () => {
 
     const state = await tick(env, first, {
       ...dependencies,
-      now: () => START + 3 * MINUTE,
+      now: () => START + 5 * MINUTE,
     });
 
     expect(state.failures).toBe(1);
