@@ -4,12 +4,17 @@
   not 3, and a run starts at least 30 minutes after the last one that
   succeeded, so a
   long editing session publishes in batches.
+- Amended by ADR-053 (revised 2026-12-02), once its publisher lands: the
+  probe moves into the publisher and starts its Workflow instead of the sync
+  workflow, and the quiet period, the pause between runs and the Actions
+  budget go, since a publish then costs no Actions minutes and touches only
+  the documents that changed.
 - Date: 2026-11-30; accepted 2026-12-01
 - Owners: CTCStack
 - Supersedes: ADR-009 in part: the schedule stops being the only unattended
   trigger. It stays, as the backstop. Takes over the trigger ADR-053
-  proposed; ADR-053 is to be revised so that the probe starts its publisher.
-  Amends ADR-040: the directory Worker gains a second job.
+  proposed. Amends ADR-040: the directory Worker gains a second job, until
+  ADR-053's publisher takes the probe.
 
 ## Context
 
@@ -163,8 +168,8 @@ App's JWT, asks for an installation token limited to that repository and
 that permission, and calls `workflow_dispatch` on the configured workflow
 and branch. The App's private key lives only in the directory Worker's
 secret `PROBE_GITHUB_KEY`. When the publish moves into Cloudflare
-(ADR-053), the probe starts it without the App; the App stays, to start the
-GitHub workflow kept as the fallback.
+(ADR-053), the probe starts it without the App, and the App is removed once
+a deployment has moved: no GitHub workflow is kept to publish instead.
 
 **The schedule stays.** ADR-009's runs go on as the backstop: for a
 converter upgrade, which Drive does not report, for a probe that is down,
@@ -242,5 +247,6 @@ expensive.
 - Revisit the cadence and the budget after a month of the probe's own
   numbers. The cadence is the cron in `PLATFORM_WORKERS`; the quiet period
   is meant to span one tick.
-- ADR-053, revised, moves the publish into Cloudflare: the probe then starts
-  that instead of the GitHub workflow, which stays as the fallback.
+- ADR-053, revised, moves the publish into Cloudflare, one document at a
+  time: the probe moves into its publisher and starts that instead of the
+  GitHub workflow, and the pause and the budget go.

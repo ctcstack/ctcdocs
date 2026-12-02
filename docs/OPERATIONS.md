@@ -202,7 +202,7 @@ print the JSON inventory or document bodies into production Actions logs.
 ### Pulling the content from R2
 
 A project whose content is kept in R2
-([ADR-053](ADR/053-generated-content-is-kept-in-r2-and-published-by-a-container.md))
+([ADR-053](ADR/053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md))
 names the bucket in `deployment.contentBucket`. To work on the real content
 locally, pull it:
 

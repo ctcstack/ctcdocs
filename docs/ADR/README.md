@@ -94,9 +94,11 @@ Rejected
 - ADR-051: content health shows what people and assistants could not find.
 - ADR-052: the brand icons are served before sign-in. Proposed; supersedes
   ADR-038 in part once accepted.
-- ADR-053: generated content is kept in R2 and published by a container,
-  which the Drive probe starts. Supersedes ADR-002 and ADR-009, and ADR-003
-  in part, and amends ADR-057, as the slices that build it land.
+- ADR-053: content is kept in one R2 bucket and published one document at a
+  time, by a Workflow the Drive probe starts; the Worker serves pages from
+  the bucket and AI Search indexes it. Supersedes ADR-002 and ADR-009, and
+  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part, and amends
+  ADR-057, as the slices that build it land.
 - ADR-054: content health leaves alone files kept on purpose. Proposed;
   amends ADR-025 and ADR-049.
 - ADR-055: the secret scan reads generated Markdown as plain text too.
@@ -104,6 +106,6 @@ Rejected
 - ADR-056: a secret scan finding holds back its document, not the run.
   Supersedes ADR-018 in part.
 - ADR-057: a Drive probe starts the sync when Drive changes. Supersedes
-  ADR-009 in part and amends ADR-040.
+  ADR-009 in part and amends ADR-040; amended by ADR-053.
 
 Create a new ADR by copying `000-template.md`.
