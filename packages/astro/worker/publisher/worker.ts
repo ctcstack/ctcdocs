@@ -1,0 +1,201 @@
+/**
+ * The publisher (ADR-053): a Worker whose Workflow publishes a store-mode
+ * project from its Shared Drive into the content bucket, one step per
+ * document. A project in Git mode never deploys it.
+ *
+ * Its Drive is passed in, so a test runs the same Worker over a synthetic
+ * Drive. A step returns identifiers, counts and codes, which is all the
+ * Workflow keeps; a failure is turned into a code before the Workflow records
+ * it, and logged by step and code only, so no message quotes a document.
+ */
+import {
+  type AccessConfiguration,
+  parseSiteConfiguration,
+} from '@ctcstack/ctcdocs-core';
+import {
+  type PublisherDrive,
+  type PublisherSettings,
+  type PublishSteps,
+  PublishStepError,
+  runPublish,
+} from '@ctcstack/ctcdocs-sync/publisher';
+import { type R2BucketLike, r2StoreBucket } from '@ctcstack/ctcdocs-sync/store';
+import {
+  type WorkflowEvent,
+  WorkflowEntrypoint,
+  type WorkflowStep,
+} from 'cloudflare:workers';
+import { z } from 'zod';
+
+interface WorkflowInstanceLike {
+  readonly id: string;
+  status(): Promise<unknown>;
+}
+
+interface WorkflowLike {
+  create(options?: { id?: string }): Promise<WorkflowInstanceLike>;
+  get(id: string): Promise<WorkflowInstanceLike>;
+}
+
+export interface PublisherEnv {
+  readonly CONTENT?: R2BucketLike;
+  readonly PUBLISH?: WorkflowLike;
+  readonly GOOGLE_DRIVE_ID?: string;
+  readonly GOOGLE_ROOT_FOLDER_ID?: string;
+  readonly GOOGLE_IGNORED_FOLDER_IDS?: string;
+}
+
+const driveIdentifier = z.string().regex(/^[A-Za-z0-9_-]+$/u);
+
+/** The publisher's variables. A missing or malformed one stops it, by name. */
+const publisherEnvironmentSchema = z.object({
+  GOOGLE_DRIVE_ID: driveIdentifier,
+  GOOGLE_ROOT_FOLDER_ID: driveIdentifier,
+  GOOGLE_IGNORED_FOLDER_IDS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(driveIdentifier)),
+});
+
+/**
+ * What a publish reads of the project: its configuration, which must be in
+ * store mode, and the Drive its variables name.
+ */
+export function publisherSettings(
+  configuration: unknown,
+  env: PublisherEnv,
+): PublisherSettings {
+  const parsed = publisherEnvironmentSchema.safeParse(env);
+  if (!parsed.success) {
+    // Names the variables, never their values.
+    const names = [
+      ...new Set(parsed.error.issues.map((issue) => String(issue.path[0]))),
+    ].sort();
+    throw new Error(
+      `The publisher's variables are invalid: ${names.join(', ')}.`,
+    );
+  }
+  const site = parseSiteConfiguration(configuration);
+  if (site.content.mode !== 'store') {
+    throw new Error('The publisher runs only for content.mode "store".');
+  }
+  const access: AccessConfiguration | undefined = site.access;
+  return {
+    driveId: parsed.data.GOOGLE_DRIVE_ID,
+    rootFolderId: parsed.data.GOOGLE_ROOT_FOLDER_ID,
+    ignoredFolderIds: parsed.data.GOOGLE_IGNORED_FOLDER_IDS,
+    access,
+    navigation: {
+      addresses: site.navigation.addresses,
+      sectionIndexPages: site.navigation.sectionIndexPages,
+      nameScripts: site.navigation.nameScripts,
+    },
+    siteOrigins: [
+      ...new Set(
+        Object.values(site.deployment.environments).map(
+          (environment) => environment.url,
+        ),
+      ),
+    ],
+  };
+}
+
+/** A failure as a code: its own code, Google's category, or its kind. */
+export function failureCode(error: unknown): string {
+  if (error instanceof PublishStepError) {
+    return error.code;
+  }
+  if (error instanceof Error) {
+    const { category } = error as { category?: unknown };
+    if (error.name === 'GoogleApiError' && typeof category === 'string') {
+      return `google-${category}`;
+    }
+    return /^[A-Za-z]{1,64}$/u.test(error.name) ? error.name : 'Error';
+  }
+  return 'unknown';
+}
+
+/** A Workflow's steps, each failure recorded and logged as a code. */
+function codedSteps(step: WorkflowStep): PublishSteps {
+  return {
+    do: (name, run) =>
+      step.do(name, async () => {
+        try {
+          return await run();
+        } catch (error: unknown) {
+          const code = failureCode(error);
+          console.error(
+            JSON.stringify({ event: 'publish-step-failed', step: name, code }),
+          );
+          throw new PublishStepError(code);
+        }
+      }),
+  };
+}
+
+export interface PublisherOptions {
+  /** The configuration the Worker is bundled with. */
+  readonly configuration: unknown;
+  /** Drive, as the Worker's identity reads it. */
+  readonly drive: (
+    env: PublisherEnv,
+    settings: PublisherSettings,
+  ) => PublisherDrive;
+}
+
+/** The publisher Worker: its Workflow class and its fetch handler. */
+export function publisherWorker(options: PublisherOptions) {
+  class Publish extends WorkflowEntrypoint<PublisherEnv, unknown> {
+    async run(event: WorkflowEvent<unknown>, step: WorkflowStep) {
+      const settings = publisherSettings(options.configuration, this.env);
+      if (!this.env.CONTENT) {
+        throw new Error("The publisher's CONTENT bucket binding is missing.");
+      }
+      const result = await runPublish(codedSteps(step), {
+        bucket: r2StoreBucket(this.env.CONTENT),
+        drive: options.drive(this.env, settings),
+        settings,
+        runId: event.instanceId,
+        now: () => new Date(),
+      });
+      console.log(JSON.stringify({ event: 'publish', ...result }));
+      return result;
+    }
+  }
+
+  /**
+   * `POST /publish` starts a run and answers its ID; `GET /publish?id=`
+   * answers its status. The Worker has no route: only a binding or local
+   * development reaches it.
+   */
+  async function fetch(request: Request, env: PublisherEnv): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname !== '/publish') {
+      return new Response(null, { status: 404 });
+    }
+    if (!env.PUBLISH) {
+      return new Response(null, { status: 503 });
+    }
+    if (request.method === 'POST') {
+      const instance = await env.PUBLISH.create();
+      return Response.json({ id: instance.id }, { status: 202 });
+    }
+    if (request.method === 'GET') {
+      const id = url.searchParams.get('id') ?? '';
+      if (!/^[\w-]{1,64}$/u.test(id)) {
+        return new Response(null, { status: 400 });
+      }
+      const instance = await env.PUBLISH.get(id);
+      return Response.json(await instance.status());
+    }
+    return new Response(null, { status: 405, headers: { allow: 'GET, POST' } });
+  }
+
+  return { Publish, handler: { fetch } };
+}

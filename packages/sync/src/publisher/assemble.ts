@@ -78,6 +78,15 @@ export interface AssembleInput {
   readonly scanSetup: string | undefined;
   /** A `text/` object's bytes, or `undefined` when the bucket lacks it. */
   readonly readText: (key: string) => Promise<Uint8Array | undefined>;
+  /**
+   * How the bucket's `md/` objects differ from the current manifest, as the
+   * run's store check found them: by short ID, the stale ones, written again,
+   * and the extra ones, deleted.
+   */
+  readonly bucketMd?: {
+    readonly stale: readonly string[];
+    readonly extra: readonly string[];
+  };
 }
 
 export interface AssembledPublish {
@@ -379,6 +388,7 @@ async function projectMd(
       .map((planned) => planned.selected.item.id),
   );
   const reprojectAll = previous?.versions.renderer !== RENDERER_VERSION;
+  const staleInBucket = new Set(input.bucketMd?.stale ?? []);
 
   const stale = Object.entries(documents).filter(([fileId, document]) => {
     const was = previous?.documents[fileId];
@@ -386,7 +396,8 @@ async function projectMd(
       reprojectAll ||
       before === undefined ||
       was === undefined ||
-      exported.has(fileId)
+      exported.has(fileId) ||
+      staleInBucket.has(document.shortId)
     ) {
       return true;
     }
@@ -441,7 +452,10 @@ async function projectMd(
       ...document,
       objects: { ...document.objects, md: hash },
     };
-    if (previousMd[document.shortId] !== hash) {
+    if (
+      previousMd[document.shortId] !== hash ||
+      staleInBucket.has(document.shortId)
+    ) {
       put.push({
         bytes: text,
         metadata: {
@@ -459,7 +473,12 @@ async function projectMd(
   const kept = new Set(Object.values(documents).map((d) => d.shortId));
   return {
     put,
-    delete: Object.keys(previousMd)
+    delete: [
+      ...new Set([
+        ...Object.keys(previousMd),
+        ...(input.bucketMd?.extra ?? []),
+      ]),
+    ]
       .filter((shortId) => !kept.has(shortId))
       .sort(ascending),
   };

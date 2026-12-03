@@ -1,0 +1,13 @@
+// The publisher's bindings for its workerd test: a local R2 bucket and a
+// local Workflow, which Wrangler's development server simulates.
+{
+  "name": "publisher-test",
+  "main": "./test-support.worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "publisher-test" }],
+  "workflows": [
+    { "name": "publisher-test", "binding": "PUBLISH", "class_name": "Publish" },
+  ],
+  "vars": { "GOOGLE_DRIVE_ID": "drive", "GOOGLE_ROOT_FOLDER_ID": "root" },
+}

@@ -31,6 +31,22 @@ export {
   type StoredDocument,
   type StoredPrevious,
 } from './document.js';
+export { googlePublisherDrive } from './drive.js';
+export {
+  finishPublish,
+  type Holds,
+  MAX_ROUNDS,
+  planPublish,
+  type PlannedExport,
+  publishDocument,
+  type PublisherDrive,
+  type PublisherSettings,
+  type PublishSteps,
+  PublishStepError,
+  confirmPublish,
+  runPublish,
+  writePublish,
+} from './run.js';
 export {
   documentFailure,
   type DocumentSources,

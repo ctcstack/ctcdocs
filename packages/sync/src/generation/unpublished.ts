@@ -34,6 +34,8 @@ export type UnpublishedStatus = 'not-published' | 'out-of-date' | 'incomplete';
 
 export type UnpublishedReasonCode =
   | 'name-script'
+  /** The publisher only: renamed or moved while a run published it. */
+  | 'changed-during-run'
   | 'export-too-large'
   | 'download-restricted'
   | 'content-rejected'

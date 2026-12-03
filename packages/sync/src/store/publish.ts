@@ -52,6 +52,12 @@ export interface PublishPlan {
     bytes: Uint8Array | (() => Promise<Uint8Array>);
     contentType?: string;
   }[];
+  /**
+   * Content objects earlier steps of the run already wrote, as a Workflow's
+   * document steps do. Each is checked to be in the bucket before anything
+   * is written, and none is written again.
+   */
+  written?: readonly string[];
   md: {
     put: readonly { bytes: Uint8Array; metadata: MdMetadata }[];
     delete: readonly string[];
@@ -156,6 +162,24 @@ async function checkPlan(
       throw new StoreStateError('A content object has no hashed name.');
     }
     written.add(object.key);
+  }
+  if (plan.written !== undefined && plan.written.length > 0) {
+    const stored = new Set<string>();
+    for (const prefix of ['text/', 'html/', 'files/']) {
+      if (plan.written.some((key) => key.startsWith(prefix))) {
+        for (const object of await bucket.list(prefix)) {
+          stored.add(object.key);
+        }
+      }
+    }
+    for (const key of plan.written) {
+      if (hashOfContentKey(key) === undefined || !stored.has(key)) {
+        throw new StoreStateError(
+          'A content object the run wrote is not in the bucket.',
+        );
+      }
+      written.add(key);
+    }
   }
   const kept = new Set(held.objects);
   if (!index.objects.every((key) => written.has(key) || kept.has(key))) {
