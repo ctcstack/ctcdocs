@@ -530,4 +530,22 @@ describe('HTML archive conversion', () => {
     expect(body(3).startsWith(two)).toBe(true);
     expect(body(400)).toBe(two + each.repeat(398));
   });
+
+  it('removes a template with its content, which a browser never shows', () => {
+    const result = convertHtmlArchive(
+      [
+        {
+          path: 'document.html',
+          bytes: Buffer.from(
+            '<html><body><p>Shown</p><template><p onclick="run()">Inert</p>' +
+              '<a href="javascript:run()">link</a></template></body></html>',
+          ),
+        },
+      ],
+      options,
+    );
+    expect(result.sanitizedHtml).toBe('<p>Shown</p>');
+    expect(result.body).toBe('Shown\n');
+    expect(result.warnings).toContain('removed_unsupported_html');
+  });
 });

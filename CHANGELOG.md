@@ -48,6 +48,9 @@ All three packages share a version and are released together.
   block wherever the platform parses Markdown (`linearAutolinkLiterals` in
   `@ctcstack/ctcdocs-core`). An export of 4 MB of HTML converts in about
   5 seconds in Node, down from about 30.
+- **A `<template>` in an export is removed with its content,** which a
+  browser never shows, and the sanitizer checks every node under the body,
+  a template's content included. Such an export used to fail conversion.
 
 ## 0.32.0
 

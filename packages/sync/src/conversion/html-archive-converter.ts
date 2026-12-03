@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { createDocument } from '@mixmark-io/domino';
 import * as cheerio from 'cheerio';
-import { type AnyNode, Element } from 'domhandler';
+import { type AnyNode, Element, hasChildren } from 'domhandler';
 import TurndownService from 'turndown';
 
 import type { ExtractedZipEntry } from '../archive/safe-zip.js';
@@ -54,6 +54,8 @@ const HTML_REMOVE_WITH_CONTENT = new Set([
   'object',
   'script',
   'style',
+  // Inert: a browser never shows it, so there is nothing to publish.
+  'template',
 ]);
 
 interface ConvertedArchiveAsset {
@@ -405,7 +407,9 @@ function bodyNodes($: ReturnType<typeof cheerio.load>): AnyNode[] {
   while (pending.length > 0) {
     const current = pending.pop() as AnyNode;
     nodes.push(current);
-    if (current instanceof Element) {
+    // Into every node that has children: a template's content is a document
+    // fragment, not an element, and nothing under the body goes unchecked.
+    if (hasChildren(current)) {
       for (let index = current.children.length - 1; index >= 0; index -= 1) {
         pending.push(current.children[index] as AnyNode);
       }
