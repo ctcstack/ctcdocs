@@ -501,4 +501,33 @@ describe('HTML archive conversion', () => {
     );
     expect(conversion.body).toContain('https://example.invalid/plain');
   });
+
+  /*
+   * A body of many children is given to Turndown in sections, which must not
+   * change a byte: `n` copies of a unit convert to the first copy followed by
+   * `n - 1` times what each further copy adds in a short body.
+   */
+  it.each([
+    ['paragraphs', '<p>Paragraph</p>'],
+    ['adjacent tables', '<table><tr><td>Cell</td></tr></table>'],
+    ['list items directly in the body', 'Text<li>One</li><li>Two</li>'],
+    ['headings and rules', '<h2>Heading</h2><hr><pre>code</pre>'],
+  ])('converts a long body of %s as a short one', (_, unit) => {
+    const body = (copies: number): string =>
+      convertHtmlArchive(
+        [
+          {
+            path: 'document.html',
+            bytes: Buffer.from(
+              `<html><body>${unit.repeat(copies)}</body></html>`,
+            ),
+          },
+        ],
+        options,
+      ).body;
+    const two = body(2);
+    const each = body(3).slice(two.length);
+    expect(body(3).startsWith(two)).toBe(true);
+    expect(body(400)).toBe(two + each.repeat(398));
+  });
 });

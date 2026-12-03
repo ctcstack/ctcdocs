@@ -5,6 +5,7 @@ import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 
+import { linearAutolinkLiterals } from './linear-autolinks.js';
 import {
   markdownProjectionPath,
   resolvePermanentLink,
@@ -17,6 +18,7 @@ import {
 const processor = unified()
   .use(remarkParse)
   .use(remarkGfm, { tablePipeAlign: false })
+  .use(linearAutolinkLiterals)
   .use(remarkStringify, {
     bullet: '-',
     emphasis: '*',

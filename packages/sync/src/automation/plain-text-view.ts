@@ -1,5 +1,6 @@
 import { Parser } from 'htmlparser2';
 import type { Nodes } from 'mdast';
+import { linearAutolinkLiterals } from '@ctcstack/ctcdocs-core';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
@@ -121,7 +122,13 @@ export function plainTextView(markdown: string): string {
     });
     writeLinkUrl();
   };
-  visit(unified().use(remarkParse).use(remarkGfm).parse(markdown));
+  visit(
+    unified()
+      .use(remarkParse)
+      .use(remarkGfm)
+      .use(linearAutolinkLiterals)
+      .parse(markdown),
+  );
 
   return lines.map((line) => line.trimEnd()).join('\n');
 }

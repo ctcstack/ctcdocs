@@ -4,6 +4,8 @@ import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 
+import { linearAutolinkLiterals } from '@ctcstack/ctcdocs-core';
+
 import { parseOrderedLabel } from '../ordered-label.js';
 import { plural } from '../plural.js';
 import { restoreCodeFences, restoreInlineCode } from './restore-code.js';
@@ -11,6 +13,7 @@ import { restoreCodeFences, restoreInlineCode } from './restore-code.js';
 const markdownProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm)
+  .use(linearAutolinkLiterals)
   .use(remarkStringify, {
     bullet: '-',
     emphasis: '*',
