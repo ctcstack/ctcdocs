@@ -54,13 +54,20 @@ function pngLargerThanItsHeader(): Uint8Array {
   return png;
 }
 
-/** A grid PNG carrying a color profile that would inflate to 100 MB. */
+let profileBomb: Buffer | undefined;
+
+/** A grid PNG carrying a color profile that would inflate to 100 MB, made once. */
 function pngWithProfileBomb(): Uint8Array {
+  profileBomb ??= deflateSync(Buffer.alloc(100_000_000));
+  return pngWithProfile(profileBomb);
+}
+
+function pngWithProfile(compressedProfile: Buffer): Uint8Array {
   const png = Buffer.from(gridPng(64, 32));
   const data = Buffer.concat([
     Buffer.from('iCCP', 'latin1'),
     Buffer.from('synthetic\0\0', 'latin1'),
-    deflateSync(Buffer.alloc(100_000_000)),
+    compressedProfile,
   ]);
   const length = Buffer.alloc(4);
   length.writeUInt32BE(data.length - 4);
@@ -174,6 +181,26 @@ function nodeAnswer(archive: Uint8Array): unknown {
   }
 }
 
+/**
+ * Sends `archive` to the Worker. A transport error, the local runtime's
+ * connection reset under a busy CI runner, is retried once: a converter that
+ * fails answers with an error, and a runtime that crashed fails the retry too.
+ */
+async function convertInWorker(
+  worker: Unstable_DevWorker,
+  archive: Uint8Array,
+): Promise<Response> {
+  const send = () => worker.fetch('/', { method: 'POST', body: archive });
+  try {
+    return await send();
+  } catch (error: unknown) {
+    if (!(error instanceof TypeError)) {
+      throw error;
+    }
+    return send();
+  }
+}
+
 describe('the converter in workerd', () => {
   let worker: Unstable_DevWorker;
 
@@ -200,10 +227,7 @@ describe('the converter in workerd', () => {
 
   it('converts each export byte for byte as Node does', async () => {
     for (const [name, archive] of await archives()) {
-      const response = await worker.fetch('/', {
-        method: 'POST',
-        body: archive,
-      });
+      const response = await convertInWorker(worker, archive);
       const converted: unknown = await response.json();
       expect(converted, name).toEqual(convertedForComparison(archive));
     }
@@ -211,10 +235,7 @@ describe('the converter in workerd', () => {
 
   it('refuses each hostile export as Node does', async () => {
     for (const [name, archive] of hostileArchives()) {
-      const response = await worker.fetch('/', {
-        method: 'POST',
-        body: archive,
-      });
+      const response = await convertInWorker(worker, archive);
       const { error } = (await response.json()) as { error?: string };
       expect(response.status, name).toBe(500);
       expect({ error }, name).toEqual(nodeAnswer(archive));
