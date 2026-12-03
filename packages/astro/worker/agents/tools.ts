@@ -320,16 +320,29 @@ function browsed(
   );
 }
 
-function registerFetch(mcp: McpServer, context: ToolContext): void {
+function registerFetch(
+  mcp: McpServer,
+  context: ToolContext,
+  fetchOnly: boolean,
+): void {
   const { log } = context;
   const site = context.map.site.title;
+  // A delegated server has no search, browse or recent to point to.
+  const byId = fetchOnly
+    ? 'by its id'
+    : 'by the id search, browse or recent returned';
+  const notFound = fetchOnly
+    ? 'No document with that id for this person.'
+    : 'No document with that id for this person. Find a document’s id with search, browse or recent.';
   mcp.registerTool(
     'fetch',
     {
       title: `Read a document from ${site}`,
-      description: `Read one ${site} document by the id search, browse or recent returned: its link to cite; in its metadata the day it last changed, the folders it sits in, the Google Doc, PDF, spreadsheet, video or audio file it is published from (format, and a PDF's pages), its length in characters and whether the text was cut; then its whole Markdown text.`,
+      description: `Read one ${site} document ${byId}: its link to cite; in its metadata the day it last changed, the folders it sits in, the Google Doc, PDF, spreadsheet, video or audio file it is published from (format, and a PDF's pages), its length in characters and whether the text was cut; then its whole Markdown text.`,
       inputSchema: z.object({
-        id: z.string().describe('A document id from search'),
+        id: z
+          .string()
+          .describe(fetchOnly ? 'A document id' : 'A document id from search'),
       }),
       outputSchema: FETCH_OUTPUT,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -348,9 +361,7 @@ function registerFetch(mcp: McpServer, context: ToolContext): void {
           { tool: 'fetch', results: 0, documents: [] },
           undefined,
         );
-        throw new Error(
-          'No document with that id for this person. Find a document’s id with search, browse or recent.',
-        );
+        throw new Error(notFound);
       }
       return recordCall(
         context,
@@ -402,7 +413,7 @@ function server(
   );
 
   if (fetchOnly) {
-    registerFetch(mcp, context);
+    registerFetch(mcp, context, true);
     return mcp;
   }
 
@@ -469,7 +480,7 @@ function server(
     },
   );
 
-  registerFetch(mcp, context);
+  registerFetch(mcp, context, false);
 
   mcp.registerTool(
     'browse',

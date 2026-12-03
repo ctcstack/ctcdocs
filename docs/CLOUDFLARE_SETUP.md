@@ -571,11 +571,12 @@ key only in the calling service's secret bindings.
 The operator writes `delegated-mcp-actors` to the staging `KB_STATE`
 namespace as a JSON object. Its keys are immutable platform user UUIDs
 and its values are the verified Google subjects active in that site's
-directory. To revoke a mapping, remove the entry from this object. Allow
-for Workers KV propagation and confirm denial from staging. To disable
-delegation across code rollback, clear the mapping before removing the
-Worker secret. A new Google group membership or departure follows the
-directory refresh. Measure both intervals before widening access.
+directory. A mapped person's administrator groups are not applied:
+delegated reads see only what folder rules grant. To revoke a mapping,
+remove the entry from this object. Allow for Workers KV propagation
+and confirm denial from staging. To disable delegation across code
+rollback, clear the mapping before removing the Worker secret. A new
+Google group membership or departure follows the directory refresh. Measure both intervals before widening access.
 
 The service sends the raw token as an `Authorization: Bearer` credential.
 In `X-User-Context` it sends a compact JWS with an ES256 header containing
@@ -583,7 +584,8 @@ In `X-User-Context` it sends a compact JWS with an ES256 header containing
 (the platform UUID), `aud`, `iat` and `exp` in integer epoch seconds,
 `jti` (a fresh UUID), `method` (`POST`) and `digest` (unpadded
 base64url of the SHA-256 of the exact request bytes). The server accepts
-request bodies up to 16 KiB and assertions for at most 30 seconds. Sign
-again on retry or reconnect. The stateless server responds to an
-optional standalone SSE GET with 405. Authorization errors contain no
+request bodies up to 16 KiB and assertions for at most 30 seconds, with
+`iat` at most 5 seconds ahead of the Worker's clock. Sign again on retry
+or reconnect. The stateless server responds to an optional standalone
+SSE GET with 405. Authorization errors contain no
 document metadata.

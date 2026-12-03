@@ -50,6 +50,7 @@ const oauth = vi.fn(() => {
 });
 const snapshotRead = vi.fn(async () => snapshot);
 const actorRead = vi.fn(async () => actors);
+const logged = vi.fn();
 
 beforeAll(async () => {
   const keys = await crypto.subtle.generateKey(keyAlgorithm, true, [
@@ -87,7 +88,10 @@ function activeSnapshot(): DirectorySnapshot {
     schemaVersion: 1,
     takenAt: new Date(clock - 60_000).toISOString(),
     users: { reader: true, manager: true },
-    groups: { 'admins@example.com': { id: 'group', members: ['manager'] } },
+    groups: {
+      'admins@example.com': { id: 'admins', members: ['manager'] },
+      'team@example.com': { id: 'team', members: ['manager'] },
+    },
   };
 }
 
@@ -106,7 +110,7 @@ function context(map = stagingMap): WorkerContext {
     fetch,
     now: () => clock,
     googleKeys: new GoogleKeys(fetch, () => clock),
-    log: () => undefined,
+    log: logged,
     agents: {
       oauth,
       store: publishedStore(),
@@ -131,11 +135,13 @@ async function signedRequest({
   claims = {},
   signer = key,
   kid = 'active',
+  url = endpoint,
 }: {
   body?: string;
   claims?: object;
   signer?: CryptoKey;
   kid?: string;
+  url?: string;
 } = {}) {
   const signedBody = base64url(
     await crypto.subtle.digest('SHA-256', encoder.encode(body)),
@@ -143,7 +149,7 @@ async function signedRequest({
   const assertion = {
     iss: 'example-platform',
     sub: actor,
-    aud: endpoint,
+    aud: url,
     iat: issued,
     exp: issued + 30,
     jti: crypto.randomUUID(),
@@ -159,7 +165,7 @@ async function signedRequest({
     signer,
     encoder.encode(input),
   );
-  return new Request(endpoint, {
+  return new Request(url, {
     method: 'POST',
     headers: {
       Authorization: 'Bearer ' + serviceToken,
@@ -215,14 +221,33 @@ describe('delegated MCP', () => {
       const overview = await answer(await signedRequest({ claims: { sub } }));
       expect(overview.structuredContent.id).toBe('aaaaaa');
     }
-    const body = document('cccccc');
+    const body = document('bbbbbb');
     const denied = await answer(await signedRequest({ body }));
     expect(denied.isError).toBe(true);
-    expect(JSON.stringify(denied)).not.toContain('Unruled notes');
+    expect(JSON.stringify(denied)).not.toContain('Team plan');
     const allowed = await answer(
       await signedRequest({ body, claims: { sub: administrator } }),
     );
-    expect(allowed.structuredContent.id).toBe('cccccc');
+    expect(allowed.structuredContent.id).toBe('bbbbbb');
+  });
+
+  it('never gives a delegated read administrator rights', async () => {
+    const refused = await answer(
+      await signedRequest({
+        body: document('cccccc'),
+        claims: { sub: administrator },
+      }),
+    );
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused)).not.toContain('Unruled notes');
+    expect(JSON.stringify(refused)).not.toContain('search');
+  });
+
+  it('accepts a service clock a few seconds ahead', async () => {
+    const ahead = await signedRequest({
+      claims: { iat: issued + 5, exp: issued + 30 },
+    });
+    expect((await answer(ahead)).structuredContent.id).toBe('aaaaaa');
   });
 
   it.each([
@@ -230,7 +255,7 @@ describe('delegated MCP', () => {
     ['audience', { aud: ORIGIN + '/mcp' }],
     ['expiry', { iat: issued - 30, exp: issued }],
     ['lifetime', { exp: issued + 31 }],
-    ['issue time', { iat: issued + 1 }],
+    ['issue time', { iat: issued + 6 }],
     ['method', { method: 'GET' }],
     ['role claims', { role: 'admin' }],
   ])(
@@ -271,9 +296,9 @@ describe('delegated MCP', () => {
   });
 
   it('checks mapping and group removals again even with the same assertion', async () => {
-    const body = document('cccccc');
+    const body = document('bbbbbb');
     const read = await signedRequest({ body, claims: { sub: administrator } });
-    expect((await answer(read.clone())).structuredContent.id).toBe('cccccc');
+    expect((await answer(read.clone())).structuredContent.id).toBe('bbbbbb');
     snapshot = { ...activeSnapshot(), groups: {} };
     expect((await answer(read.clone())).isError).toBe(true);
     actors = { [actor]: 'reader' };
@@ -296,7 +321,7 @@ describe('delegated MCP', () => {
     const production = ORIGIN + DELEGATED_MCP_PATH;
     config = publishedConfig.replace(endpoint, production);
     const response = await handle(
-      new Request(production, { method: 'POST' }),
+      await signedRequest({ url: production }),
       context(),
     );
     expect(response.status).toBe(405);
@@ -312,5 +337,25 @@ describe('delegated MCP', () => {
     config = undefined;
     expect((await handle(await signedRequest(), context())).status).toBe(405);
     expect(actorRead).not.toHaveBeenCalled();
+  });
+
+  it('logs a refusal by its status alone', async () => {
+    const forged = await signedRequest({ signer: foreignKey });
+    expect((await handle(forged, context())).status).toBe(401);
+    actors = {};
+    expect((await handle(await signedRequest(), context())).status).toBe(403);
+    expect(logged).toHaveBeenCalledWith({
+      event: 'refused',
+      reader: 'delegated',
+      status: 401,
+    });
+    expect(logged).toHaveBeenCalledWith({
+      event: 'refused',
+      reader: 'delegated',
+      status: 403,
+    });
+    for (const [entry] of logged.mock.calls) {
+      expect(Object.keys(entry).sort()).toEqual(['event', 'reader', 'status']);
+    }
   });
 });

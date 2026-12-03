@@ -8,6 +8,8 @@ export const DELEGATED_ACTORS_KEY = 'delegated-mcp-actors';
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_CONTEXT_LENGTH = 2048;
 const MAX_AGE_SECONDS = 30;
+/** How far ahead of the Worker's clock the service's clock may run. */
+const CLOCK_SKEW_SECONDS = 5;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const keyAlgorithm = { name: 'ECDSA', namedCurve: 'P-256' };
@@ -97,7 +99,7 @@ async function verifiedClaims(
     if (
       claims.iss !== config.issuer ||
       claims.aud !== config.audience ||
-      claims.iat > issued ||
+      claims.iat > issued + CLOCK_SKEW_SECONDS ||
       claims.exp <= issued ||
       claims.exp - claims.iat > MAX_AGE_SECONDS
     ) {

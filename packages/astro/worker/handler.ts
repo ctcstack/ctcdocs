@@ -439,25 +439,43 @@ async function serveDelegated(
   agents: AgentContext & { delegation: Delegation },
 ): Promise<Response> {
   const { map, now } = context;
+  // Only the status is logged: never the service, the actor or the person.
+  const refused = (response: Response) => {
+    context.log({
+      event: 'refused',
+      reader: 'delegated',
+      status: response.status,
+    });
+    return response;
+  };
   const admitted = await authorizeDelegation(request, {
     origin,
     delegation: agents.delegation,
     now,
   });
   if (admitted instanceof Response) {
-    return admitted;
+    return refused(admitted);
   }
   const snapshot = await context.snapshot().catch(() => undefined);
   if (!snapshot || isStale(snapshot, now())) {
-    return new Response(null, { status: 503 });
+    return refused(new Response(null, { status: 503 }));
   }
   if (admitted.expiresAt <= now()) {
-    return new Response(null, { status: 401 });
+    return refused(new Response(null, { status: 401 }));
   }
-  const reader = personFrom(snapshot, admitted.sub);
-  if (typeof reader === 'string') {
-    return new Response(null, { status: 403 });
+  const person = personFrom(snapshot, admitted.sub);
+  if (typeof person === 'string') {
+    return refused(new Response(null, { status: 403 }));
   }
+  /*
+   * Like a machine key, a delegated read never carries administrator
+   * rights (ADR-058): a service holding both credentials reads only what a
+   * folder rule gives the person, never a folder without one.
+   */
+  const reader = {
+    ...person,
+    groups: person.groups.filter((group) => !map.admins.includes(group)),
+  };
   return serveMcp(
     admitted.request,
     {
