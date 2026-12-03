@@ -16,10 +16,6 @@ export default {
         {
           error:
             error instanceof Error ? `${error.name}: ${error.message}` : '',
-          cause:
-            error instanceof Error && error.cause instanceof Error
-              ? `${error.cause.name}: ${error.cause.message}`
-              : '',
         },
         { status: 500 },
       );

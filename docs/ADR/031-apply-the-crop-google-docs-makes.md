@@ -5,6 +5,9 @@
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-030 in part: a cropped image is published cropped, not
   whole, and is a note only when the site cannot crop it
+- Amended 2026-12-03 by ADR-053's first slice: the limits fit a Worker's
+  128 MB, 2048 × 2048 pixels and image data of an 8-bit RGBA image of that
+  size, and the decoder is given only the chunks that draw the pixels
 
 ## Context
 
@@ -60,9 +63,11 @@ transparency one entry out of place; the sync never writes a palette.
 
 **A crop the site cannot apply publishes the image as it is, and is a
 note:** a file other than a PNG, an image also rotated, a frame whose sizes
-are not in pixels, grayscale packed below eight bits, a file above 4096 × 4096
-pixels, image data that inflates beyond what its header describes, or a file
-that does not decode or encode. Leaving the image out would lose what the
+are not in pixels, grayscale packed below eight bits, a file above 2048 × 2048
+pixels or whose image data would inflate beyond that of an 8-bit RGBA image
+of that size, image data that inflates beyond what its header describes, or a
+file that does not decode or encode. The decoder is given only the chunks that
+draw the pixels, so an embedded color profile is copied, never inflated. Leaving the image out would lose what the
 editor meant to show; the note says where the part cropped away is still
 shown. The note kind `image-crop-not-applied`, "A cropped image is shown
 whole", comes first among the notes and replaces `image-cropped`: a crop

@@ -6,7 +6,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, deflateSync } from 'node:zlib';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unstable_dev, type Unstable_DevWorker } from 'wrangler';
@@ -54,6 +54,28 @@ function pngLargerThanItsHeader(): Uint8Array {
   return png;
 }
 
+/** A grid PNG carrying a color profile that would inflate to 100 MB. */
+function pngWithProfileBomb(): Uint8Array {
+  const png = Buffer.from(gridPng(64, 32));
+  const data = Buffer.concat([
+    Buffer.from('iCCP', 'latin1'),
+    Buffer.from('synthetic\0\0', 'latin1'),
+    deflateSync(Buffer.alloc(100_000_000)),
+  ]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length - 4);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(data));
+  // After the signature and the IHDR chunk.
+  return Buffer.concat([
+    png.subarray(0, 33),
+    length,
+    data,
+    crc,
+    png.subarray(33),
+  ]);
+}
+
 /** Archives Node refuses, which workerd must refuse the same way. */
 function hostileArchives(): [string, Uint8Array][] {
   const html = documentOfSize(70_000);
@@ -62,6 +84,20 @@ function hostileArchives(): [string, Uint8Array][] {
       'an entry larger than it declares',
       createStoredZipFixture(
         [{ path: 'document.html', bytes: html, declaredBytes: 69_000 }],
+        { deflate: true },
+      ),
+    ],
+    [
+      // Declares 1,000 bytes; holds 5 MB, which a ratio check cannot see.
+      'an entry that inflates far beyond what it declares',
+      createStoredZipFixture(
+        [
+          {
+            path: 'document.html',
+            bytes: Buffer.alloc(5_000_000, 0x20),
+            declaredBytes: 1_000,
+          },
+        ],
         { deflate: true },
       ),
     ],
@@ -97,6 +133,17 @@ async function archives(): Promise<[string, Uint8Array][]> {
           { path: 'document.html', bytes: crop },
           // 100 rows of 1 + 175 × 4 bytes inflate to 70,100 bytes.
           { path: 'images/image1.png', bytes: gridPng(175, 100) },
+          { path: 'images/image2.gif', bytes: Buffer.from('GIF89a synthetic') },
+        ],
+        { deflate: true },
+      ),
+    ],
+    [
+      'an image with a color profile that would inflate to 100 MB',
+      createStoredZipFixture(
+        [
+          { path: 'document.html', bytes: crop },
+          { path: 'images/image1.png', bytes: pngWithProfileBomb() },
           { path: 'images/image2.gif', bytes: Buffer.from('GIF89a synthetic') },
         ],
         { deflate: true },
