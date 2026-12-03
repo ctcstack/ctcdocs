@@ -1,15 +1,18 @@
 /**
  * Keeping the store true to its pointer (ADR-053): what every run checks and
  * repairs, and what it may delete. Each prefix is listed once; no object is
- * fetched to learn whether it exists. Web-standard only.
+ * fetched to learn whether it exists. Runs are serialized by the probe: a
+ * repair or a collection racing a publish could only hide a document until
+ * the next run, never open one. Web-standard only.
  */
 import type { ListedObject, StoreBucket } from './bucket.js';
-import { mdKey, POINTER_KEY, shortIdOfMdKey } from './layout.js';
+import { isStoreKey, mdKey, POINTER_KEY, shortIdOfMdKey } from './layout.js';
+import { isMdObject, type MdMetadata } from './publish.js';
 import {
   readManifest,
+  readPointer,
   type StoreIndex,
-  type StorePointer,
-  type StoreState,
+  StoreStateError,
 } from './state.js';
 
 export interface StoreCheck {
@@ -21,9 +24,6 @@ export interface StoreCheck {
   extraMd: string[];
 }
 
-const keysUnder = async (bucket: StoreBucket, prefix: string) =>
-  new Set((await bucket.list(prefix)).map((object) => object.key));
-
 /** How the bucket differs from what `index` names. */
 export async function checkStore(
   bucket: StoreBucket,
@@ -31,8 +31,8 @@ export async function checkStore(
 ): Promise<StoreCheck> {
   const held = new Set<string>();
   for (const prefix of ['text/', 'html/', 'files/']) {
-    for (const key of await keysUnder(bucket, prefix)) {
-      held.add(key);
+    for (const object of await bucket.list(prefix)) {
+      held.add(object.key);
     }
   }
   const md = new Map<string, string | undefined>();
@@ -43,32 +43,41 @@ export async function checkStore(
     }
   }
   return {
-    missing: index.objects.filter((key) => !held.has(key)).sort(),
+    missing: index.objects.filter((key) => !held.has(key)),
     staleMd: Object.entries(index.md)
       .filter(([shortId, hash]) => md.get(shortId) !== hash)
       .map(([shortId]) => shortId)
       .sort(),
-    extraMd: [...md.keys()].filter((shortId) => !(shortId in index.md)).sort(),
+    extraMd: [...md.keys()]
+      .filter((shortId) => !Object.hasOwn(index.md, shortId))
+      .sort(),
   };
 }
 
 /**
- * Rewrites every stale `md/` object with what `project` derives for it, from
- * the document's own text, and deletes every extra one. Returns how many it
- * wrote and deleted.
+ * Rewrites every stale `md/` object with what `project` derives for it from
+ * the document's own text, and deletes every extra one. A projection whose
+ * hash is not the one `index` expects is refused, as a publish refuses it.
  */
 export async function repairMd(
   bucket: StoreBucket,
   check: StoreCheck,
-  project: (shortId: string) => Promise<{
-    bytes: Uint8Array;
-    metadata: Readonly<Record<string, string>>;
-  }>,
+  index: StoreIndex,
+  project: (
+    shortId: string,
+  ) => Promise<{ bytes: Uint8Array; metadata: MdMetadata }>,
 ): Promise<{ written: number; deleted: number }> {
   for (const shortId of check.staleMd) {
     const { bytes, metadata } = await project(shortId);
+    if (
+      metadata.short_id !== shortId ||
+      index.md[shortId] !== metadata.hash ||
+      !(await isMdObject(bytes, metadata))
+    ) {
+      throw new StoreStateError('A repaired md/ object does not match.');
+    }
     await bucket.put(mdKey(shortId), bytes, {
-      metadata,
+      metadata: { ...metadata },
       contentType: 'text/markdown; charset=utf-8',
     });
   }
@@ -78,103 +87,68 @@ export async function repairMd(
   return { written: check.staleMd.length, deleted: check.extraMd.length };
 }
 
-/** How long what the pointer no longer needs is kept. */
+/** How long what the pointer no longer names is kept, from its upload. */
 export const RETENTION = Object.freeze({
-  /** An unnamed content object or run file, from its upload. */
+  /** An unnamed content object or run file. */
   contentMilliseconds: 24 * 60 * 60 * 1000,
-  /**
-   * The content of a manifest that stopped being current, from when the next
-   * one was written: an isolate keeps a map for at most minutes.
-   */
-  retiredMilliseconds: 60 * 60 * 1000,
-  /** A manifest or map, from its upload. */
+  /** A manifest or map. */
   stateMilliseconds: 90 * 24 * 60 * 60 * 1000,
 });
 
-const age = (object: ListedObject, now: Date) =>
-  now.getTime() - object.uploaded.getTime();
+const older = (object: ListedObject, now: Date, milliseconds: number) =>
+  now.getTime() - object.uploaded.getTime() > milliseconds;
 
 /**
- * The manifests whose content must stay: the pointer's two, and every one
- * that was current within `RETENTION.retiredMilliseconds`, which stopped
- * being current when the next manifest was written.
- */
-function keptManifests(
-  manifests: readonly ListedObject[],
-  pointer: StorePointer,
-  now: Date,
-): string[] {
-  const ordered = [...manifests].sort(
-    (left, right) =>
-      left.uploaded.getTime() - right.uploaded.getTime() ||
-      (left.key < right.key ? -1 : 1),
-  );
-  const kept = new Set(
-    [pointer.current, pointer.previous]
-      .filter((state): state is StoreState => state !== null)
-      .map((state) => state.manifest),
-  );
-  ordered.forEach((manifest, position) => {
-    const next = ordered[position + 1];
-    if (!next || age(next, now) <= RETENTION.retiredMilliseconds) {
-      kept.add(manifest.key);
-    }
-  });
-  return [...kept].sort();
-}
-
-/**
- * Deletes what the pointer no longer needs, after a publish has committed:
+ * Deletes what the pointer no longer needs, by the publisher's clock `now`:
  *
  * - `text/`, `html/` and `files/` objects, and `runs/` files, uploaded more
- *   than a day ago and named by no manifest that is kept or was current
- *   within the last hour;
- * - manifests and maps other than the pointer's, once 90 days old.
+ *   than a day ago and named by none of the pointer's states: the current,
+ *   the previous, and those it remembers as current within the hour;
+ * - manifests and maps the pointer does not name, once 90 days old.
  *
- * Never the pointer, and never anything the pointer names.
+ * Never the pointer, and never anything it names. A key outside the layout,
+ * which only a hand could have put there, is left alone and counted.
  */
 export async function collectGarbage(
   bucket: StoreBucket,
-  pointer: StorePointer,
   now: Date,
-): Promise<{ deleted: number }> {
-  const state = await bucket.list('state/');
-  const named = new Set<string>([POINTER_KEY]);
-  for (const kept of [pointer.current, pointer.previous]) {
-    if (kept) {
-      named.add(kept.manifest);
-      named.add(kept.map);
-    }
+): Promise<{ deleted: number; foreign: number }> {
+  const found = await readPointer(bucket);
+  if (!found) {
+    return { deleted: 0, foreign: 0 };
   }
-  const manifests = state.filter((object) =>
-    object.key.startsWith('state/manifest-'),
+  const { pointer } = found;
+  const states = [pointer.current, pointer.previous, ...pointer.retired].filter(
+    (state) => state !== null,
   );
-  for (const key of keptManifests(manifests, pointer, now)) {
-    for (const object of (await readManifest(bucket, key)).index.objects) {
-      named.add(object);
+  const named = new Set<string>([POINTER_KEY]);
+  for (const state of states) {
+    named.add(state.manifest);
+    named.add(state.map);
+    for (const key of (await readManifest(bucket, state.manifest)).index
+      .objects) {
+      named.add(key);
     }
   }
   const doomed: string[] = [];
-  for (const prefix of ['text/', 'html/', 'files/', 'runs/']) {
-    for (const object of await bucket.list(prefix)) {
-      if (
-        !named.has(object.key) &&
-        age(object, now) > RETENTION.contentMilliseconds
-      ) {
-        doomed.push(object.key);
-      }
-    }
-  }
-  for (const object of state) {
-    if (
-      !named.has(object.key) &&
-      age(object, now) > RETENTION.stateMilliseconds
-    ) {
+  let foreign = 0;
+  const consider = (object: ListedObject, milliseconds: number) => {
+    if (!isStoreKey(object.key)) {
+      foreign += 1;
+    } else if (!named.has(object.key) && older(object, now, milliseconds)) {
       doomed.push(object.key);
     }
+  };
+  for (const prefix of ['text/', 'html/', 'files/', 'runs/']) {
+    for (const object of await bucket.list(prefix)) {
+      consider(object, RETENTION.contentMilliseconds);
+    }
+  }
+  for (const object of await bucket.list('state/')) {
+    consider(object, RETENTION.stateMilliseconds);
   }
   if (doomed.length > 0) {
     await bucket.delete(doomed);
   }
-  return { deleted: doomed.length };
+  return { deleted: doomed.length, foreign };
 }

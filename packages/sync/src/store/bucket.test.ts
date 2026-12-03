@@ -84,7 +84,7 @@ function fakeR2() {
         objects.delete(key);
       }
     },
-    async list({ prefix, cursor }) {
+    async list({ prefix, cursor, include }) {
       const keys = [...objects.keys()]
         .filter((key) => key.startsWith(prefix))
         .sort();
@@ -95,7 +95,10 @@ function fakeR2() {
         objects: page.map((key) => ({
           key,
           uploaded: new Date(0),
-          customMetadata: objects.get(key)?.customMetadata ?? {},
+          // R2 returns metadata only when the listing asks for it.
+          ...(include?.includes('customMetadata')
+            ? { customMetadata: objects.get(key)?.customMetadata ?? {} }
+            : {}),
         })),
         truncated,
         ...(truncated ? { cursor: String(start + 2) } : {}),

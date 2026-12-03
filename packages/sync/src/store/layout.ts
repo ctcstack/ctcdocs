@@ -20,8 +20,10 @@ export const STORE_PREFIXES = Object.freeze([
 /** The pointer to the current and the previous manifest and map. */
 export const POINTER_KEY = 'state/current.json';
 
-const HASH = /^[0-9a-f]{64}$/u;
-const SHORT_ID = /^[0-9a-z]{1,32}$/u;
+/** A SHA-256 in lowercase hexadecimal, as every hashed name holds it. */
+export const HASH = /^[0-9a-f]{64}$/u;
+/** A document's short ID (ADR-022). */
+export const SHORT_ID = /^[0-9a-z]{1,32}$/u;
 const FILE_ID = /^[\w-]{1,128}$/u;
 const EXTENSION = /^[0-9a-z]{1,10}$/u;
 const NAME = /^[\w-][\w.-]{0,127}$/u;
@@ -94,6 +96,19 @@ export const runKey = (runId: string, name: string) =>
 /** A report content health reads. */
 export const reportKey = (name: string) =>
   `reports/${part(name, NAME, 'report name')}`;
+
+/** A `text/`, `html/` or `files/` key, whose name is its bytes' hash. */
+const CONTENT_KEY =
+  /^(?:text|html|files)\/(?:.*\/)?([0-9a-f]{64})\.[0-9a-z]+$/u;
+
+/** A manifest's key and a map's key. */
+export const MANIFEST_KEY = /^state\/manifest-[0-9a-f]{64}\.json$/u;
+export const MAP_KEY = /^state\/map-[0-9a-f]{64}\.json$/u;
+
+/** The hash a content key is named by, or `undefined` for any other key. */
+export function hashOfContentKey(key: string): string | undefined {
+  return isStoreKey(key) ? CONTENT_KEY.exec(key)?.[1] : undefined;
+}
 
 /** The short ID an `md/` key names, or `undefined` for any other key. */
 export function shortIdOfMdKey(key: string): string | undefined {

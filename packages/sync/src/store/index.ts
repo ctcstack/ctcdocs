@@ -15,7 +15,7 @@ export {
   type StoreBucket,
   type StoredObject,
 } from './bucket.js';
-export { canonicalJson, sha256Hex } from './canonical.js';
+export { CanonicalJsonError, canonicalJson, sha256Hex } from './canonical.js';
 export {
   checkedStoreKey,
   fileKey,
@@ -40,8 +40,10 @@ export {
   type StoreCheck,
 } from './maintain.js';
 export {
+  isMdObject,
   mdHash,
   publish,
+  RETIRED_MILLISECONDS,
   type MdMetadata,
   type PublishPlan,
   type PublishResult,
@@ -52,6 +54,7 @@ export {
   readPointer,
   storeIndexOf,
   StoreStateError,
+  type RetiredState,
   type StoreIndex,
   type StoreManifest,
   type StorePointer,

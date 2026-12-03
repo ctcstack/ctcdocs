@@ -8,18 +8,23 @@
  *
  * A publish cut short before the pointer moves leaves the store as readers
  * see it: what it wrote is unnamed, or carries a hash the current map does
- * not give, and the next run writes it again. Web-standard only.
+ * not give, and the next run writes it again. The plan is checked whole
+ * before the first write. Runs are serialized by the probe; the conditional
+ * pointer write catches one that is not. Web-standard only.
  */
 import type { StoreBucket } from './bucket.js';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import {
-  checkedStoreKey,
+  hashOfContentKey,
   manifestKey,
   mapKey,
   mdKey,
   POINTER_KEY,
+  SHORT_ID,
 } from './layout.js';
 import {
+  readManifest,
+  type RetiredState,
   type StoreManifest,
   type StorePointer,
   storeIndexOf,
@@ -57,6 +62,9 @@ export interface PublishResult {
   committed: boolean;
 }
 
+/** How long the pointer remembers a state that stopped being current. */
+export const RETIRED_MILLISECONDS = 60 * 60 * 1000;
+
 /**
  * The hash an `md/` object is known by: its bytes with the metadata AI Search
  * filters and shows it by, so a rename, a move or a new projection each
@@ -76,52 +84,115 @@ export async function mdHash(
   );
 }
 
-/** Content objects are named by the hash of their bytes. */
-const HASHED = /\/([0-9a-f]{64})\.[0-9a-z]+$/u;
+/** Whether `metadata` is what an `md/` object of `bytes` must carry. */
+export async function isMdObject(
+  bytes: Uint8Array,
+  metadata: MdMetadata,
+): Promise<boolean> {
+  return (
+    SHORT_ID.test(metadata.short_id) &&
+    metadata.hash ===
+      (await mdHash(bytes, {
+        class: metadata.class,
+        title: metadata.title,
+        shortId: metadata.short_id,
+      }))
+  );
+}
 
-async function checkPlan(plan: PublishPlan): Promise<void> {
+async function checkPlan(
+  bucket: StoreBucket,
+  plan: PublishPlan,
+): Promise<void> {
   const index = storeIndexOf(plan.manifest);
+  const held = plan.from
+    ? (await readManifest(bucket, plan.from.pointer.current.manifest)).index
+    : { objects: [], md: {} as Readonly<Record<string, string>> };
+
+  const written = new Set<string>();
   for (const object of plan.objects) {
-    const key = checkedStoreKey(object.key);
-    const hash = HASHED.exec(key)?.[1];
-    if (!/^(?:text|html|files)\//u.test(key) || hash === undefined) {
+    const hash = hashOfContentKey(object.key);
+    if (hash === undefined) {
       throw new StoreStateError('A content object has no hashed name.');
     }
     if ((await sha256Hex(object.bytes)) !== hash) {
       throw new StoreStateError('A content object does not match its name.');
     }
+    written.add(object.key);
   }
+  const kept = new Set(held.objects);
+  if (!index.objects.every((key) => written.has(key) || kept.has(key))) {
+    throw new StoreStateError(
+      'The manifest names content the plan neither writes nor already holds.',
+    );
+  }
+
+  const put = new Set<string>();
   for (const { bytes, metadata } of plan.md.put) {
-    const hash = await mdHash(bytes, {
-      class: metadata.class,
-      title: metadata.title,
-      shortId: metadata.short_id,
-    });
-    if (metadata.hash !== hash) {
+    if (!(await isMdObject(bytes, metadata))) {
       throw new StoreStateError('An md/ object does not match its hash.');
+    }
+    if (put.has(metadata.short_id)) {
+      throw new StoreStateError('A document is projected twice.');
     }
     if (index.md[metadata.short_id] !== metadata.hash) {
       throw new StoreStateError(
         'An md/ object carries a hash its manifest does not expect.',
       );
     }
+    put.add(metadata.short_id);
+  }
+  for (const [shortId, hash] of Object.entries(index.md)) {
+    if (!put.has(shortId) && held.md[shortId] !== hash) {
+      throw new StoreStateError(
+        'The manifest expects an md/ object the plan neither writes nor holds.',
+      );
+    }
   }
   for (const shortId of plan.md.delete) {
-    if (shortId in index.md) {
+    if (!SHORT_ID.test(shortId) || Object.hasOwn(index.md, shortId)) {
       throw new StoreStateError('A document the manifest keeps is deleted.');
     }
   }
 }
 
+/** The pointer after `state` becomes current at `now`. */
+function nextPointer(
+  from: StorePointer | undefined,
+  state: { manifest: string; map: string },
+  now: Date,
+): StorePointer {
+  const retired: RetiredState[] = [...(from?.retired ?? [])];
+  if (from?.previous) {
+    // It stopped being current when the current state took its place.
+    retired.push({
+      manifest: from.previous.manifest,
+      map: from.previous.map,
+      until: from.current.since,
+    });
+  }
+  return {
+    schemaVersion: 1,
+    current: { ...state, since: now.toISOString() },
+    previous: from?.current ?? null,
+    retired: retired.filter(
+      (entry) =>
+        now.getTime() - Date.parse(entry.until) <= RETIRED_MILLISECONDS,
+    ),
+  };
+}
+
 /**
- * Writes `plan` in the store's order and moves the pointer. Throws
- * `StorePreconditionError` if another publish moved it since `plan.from`.
+ * Writes `plan` in the store's order and moves the pointer, at `now` by the
+ * publisher's clock. Throws `StorePreconditionError` if another publish moved
+ * it since `plan.from`.
  */
 export async function publish(
   bucket: StoreBucket,
   plan: PublishPlan,
+  now: Date,
 ): Promise<PublishResult> {
-  await checkPlan(plan);
+  await checkPlan(bucket, plan);
 
   for (const object of plan.objects) {
     await bucket.put(object.key, object.bytes, {
@@ -145,7 +216,6 @@ export async function publish(
     map: mapKey(await sha256Hex(mapBytes)),
   };
   const from = plan.from;
-  const current = from?.pointer.current;
   if (
     from &&
     from.pointer.current.manifest === state.manifest &&
@@ -158,14 +228,10 @@ export async function publish(
   });
   await bucket.put(state.map, mapBytes, { contentType: 'application/json' });
 
-  const pointer: StorePointer = {
-    schemaVersion: 1,
-    current: state,
-    previous: current ?? null,
-  };
+  const pointer = nextPointer(from?.pointer, state, now);
   await bucket.put(POINTER_KEY, canonicalJson(pointer), {
     contentType: 'application/json',
-    ...(plan.from ? { ifMatch: plan.from.etag } : { ifAbsent: true }),
+    ...(from ? { ifMatch: from.etag } : { ifAbsent: true }),
   });
   return { pointer, committed: true };
 }

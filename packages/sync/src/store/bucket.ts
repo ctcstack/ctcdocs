@@ -191,10 +191,10 @@ export function memoryStoreBucket(
     },
     async put(key, bytes, options = {}) {
       const existing = objects.get(checkedStoreKey(key));
-      if (options.ifMatch !== undefined && existing?.etag !== options.ifMatch) {
-        throw new StorePreconditionError('A conditional write was refused.');
-      }
-      if (options.ifAbsent && existing) {
+      if (
+        (options.ifMatch !== undefined && existing?.etag !== options.ifMatch) ||
+        (options.ifAbsent && existing)
+      ) {
         throw new StorePreconditionError('A conditional write was refused.');
       }
       version += 1;
@@ -208,8 +208,9 @@ export function memoryStoreBucket(
       return etag;
     },
     async delete(keys) {
-      for (const key of keys) {
-        objects.delete(checkedStoreKey(key));
+      // Every key is checked before any is deleted, as R2's adapter does.
+      for (const key of keys.map(checkedStoreKey)) {
+        objects.delete(key);
       }
     },
     async list(prefix) {
