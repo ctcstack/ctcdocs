@@ -313,6 +313,17 @@ own first job. Either caller passes `candidate_verified: true` with
 without a SHA, and any other reason for verification to be skipped still stops
 the deployment.
 
+A merge and a sync can each start a deployment within minutes of the other,
+from different workflows. Their **Deploy immutable static assets** jobs share
+one concurrency group per Wrangler environment, so they run one at a time in
+the order they reached it, and the job's first step drops a commit the branch
+has strictly moved past: the newer commit is deployed by its own run, and
+deploying the older one after it would put the older site back. Such a run
+passes, with a notice and a summary naming the commit that superseded it.
+GitHub keeps one job waiting per group: should a third deployment arrive while
+one runs and another waits, the waiting one is cancelled and its workflow
+fails. Re-run **Production deployment** on `main` then.
+
 For a manual re-deployment of the current `main` revision:
 
 1. Open **GitHub → Actions → Production deployment**.

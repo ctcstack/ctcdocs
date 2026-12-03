@@ -1,7 +1,14 @@
-import { ACCESS_CLASSES_ROUTE } from '@ctcstack/ctcdocs-core';
+import {
+  ACCESS_CLASSES_ROUTE,
+  SEARCH_RANKING as CORE_SEARCH_RANKING,
+} from '@ctcstack/ctcdocs-core';
 import { describe, expect, it } from 'vitest';
 
-import { CLASSES_ROUTE, readableBundles } from './search-bundles';
+import {
+  CLASSES_ROUTE,
+  readableBundles,
+  SEARCH_RANKING,
+} from './search-bundles';
 
 const answering = (status: number, body: unknown) =>
   (async () =>
@@ -10,6 +17,10 @@ const answering = (status: number, body: unknown) =>
 describe('readableBundles', () => {
   it('asks the route the core names', () => {
     expect(CLASSES_ROUTE).toBe(ACCESS_CLASSES_ROUTE);
+  });
+
+  it('ranks as the core says every search ranks', () => {
+    expect(SEARCH_RANKING).toEqual(CORE_SEARCH_RANKING);
   });
 
   it('keeps only bundle paths of the expected shape, once each', async () => {

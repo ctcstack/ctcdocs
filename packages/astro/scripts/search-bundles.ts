@@ -14,8 +14,9 @@ export const CLASSES_ROUTE = '/_kb/classes';
 const BUNDLE_PATH = /^\/pagefind-[0-9a-z]{1,64}\/$/u;
 
 /**
- * Starlight's default ranking, which its configuration would otherwise hand
- * the search interface (schemas/pagefind.ts in @astrojs/starlight 0.41.5).
+ * How every search of the site ranks its results, restated from the core's
+ * `SEARCH_RANKING`; a test keeps the two equal. Every index a search merges
+ * must be ranked with it too, or a small class bundle's pages sink (ADR-039).
  */
 export const SEARCH_RANKING = {
   pageLength: 0.1,
