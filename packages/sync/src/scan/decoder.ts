@@ -211,7 +211,7 @@ const MULTI_ESCAPE = compile(
 );
 
 /**
- * Unicode code points ("U+0074 U+006F") or escapes ("to"). The
+ * Unicode code points ("U+0074 U+006F") or escapes ("\u0074\u006F"). The
  * decoder only ever hands it one of those runs, so gitleaks' fallback for
  * single forms never runs and is left out.
  */

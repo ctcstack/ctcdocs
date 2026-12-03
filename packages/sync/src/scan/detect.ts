@@ -117,6 +117,18 @@ function entropy(text: string): number {
   return sum;
 }
 
+/**
+ * Lowercase as Go's `strings.ToLower` does. JavaScript alone turns U+0130
+ * into "i" and a combining dot, and a word's last Σ into ς; Go gives "i" and
+ * σ, so a keyword or stopword gitleaks sees would be missed.
+ */
+function goLowerCase(text: string): string {
+  return text
+    .replaceAll('\u0130', 'i')
+    .replaceAll('\u03a3', '\u03c3')
+    .toLowerCase();
+}
+
 function pathAllowed(allowlist: Allowlist, path: string): boolean {
   return (
     path !== '' && allowlist.paths !== undefined && test(allowlist.paths, path)
@@ -155,7 +167,7 @@ function findingAllowed(
       target !== '' &&
       allowlist.regexes !== undefined &&
       test(allowlist.regexes, target);
-    const secret = finding.secret.toLowerCase();
+    const secret = goLowerCase(finding.secret);
     const stopword =
       secret !== '' &&
       allowlist.stopwords.some((word) => secret.includes(word));
@@ -385,22 +397,22 @@ export function detectFragment(
   let current = fragment.text;
   let segments: readonly Segment[] = [];
   for (let depth = 0; ;) {
-    const lowered = current.toLowerCase();
+    const lowered = goLowerCase(current);
     for (const rule of configuration.rules.values()) {
       if (
         rule.keywords.length === 0 ||
         rule.keywords.some((keyword) => lowered.includes(keyword))
       ) {
-        findings.push(
-          ...detectRule(
-            configuration,
-            fragment,
-            current,
-            rule,
-            segments,
-            newlines,
-          ),
-        );
+        for (const finding of detectRule(
+          configuration,
+          fragment,
+          current,
+          rule,
+          segments,
+          newlines,
+        )) {
+          findings.push(finding);
+        }
       }
     }
     depth += 1;
