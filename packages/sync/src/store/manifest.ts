@@ -31,6 +31,11 @@ import {
   sortedList,
   storeKey,
 } from './schema-parts.js';
+import {
+  mediaFactsSchema,
+  pdfFactsSchema,
+  sheetFactsSchema,
+} from './page-facts.js';
 import { type StoreIndex } from './state.js';
 
 /** The manifest schema this code writes. */
@@ -113,6 +118,13 @@ const documentSchema = z
     imageVersion: z.number().int().positive().optional(),
     warnings: sortedList(z.string().min(1)),
     /**
+     * What its page says of a PDF, a spreadsheet or a recording, as a
+     * generated page's frontmatter did (ADR-027, ADR-046, ADR-047).
+     */
+    pdf: pdfFactsSchema.optional(),
+    sheet: sheetFactsSchema.optional(),
+    media: mediaFactsSchema.optional(),
+    /**
      * The readers it was last published with (ADR-039) and the folder chain
      * it was published from; `held` is the chain it moved to, and the rules
      * on it then, while a move that would widen them waits.
@@ -155,7 +167,16 @@ const documentSchema = z
       })
       .strict(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (document) =>
+      (document.format === 'pdf') === (document.pdf !== undefined) &&
+      (document.format === 'sheet') === (document.sheet !== undefined) &&
+      (document.media === undefined
+        ? document.format !== 'video' && document.format !== 'audio'
+        : document.media.kind === document.format),
+    { message: 'A document records the facts its format has, and no others.' },
+  );
 
 const folderSchema = z
   .object({

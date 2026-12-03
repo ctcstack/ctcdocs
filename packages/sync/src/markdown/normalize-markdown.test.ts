@@ -134,4 +134,30 @@ describe('Markdown normalization', () => {
       }),
     ).toThrow(MarkdownNormalizationError);
   });
+
+  it('permits an image named by its key in the store, and no look-alike', () => {
+    const key = `files/document/${'a'.repeat(64)}.png`;
+    expect(
+      normalizeMarkdown(`![safe](${key})\n`, 'Title', { allowImages: true })
+        .body,
+    ).toContain(key);
+    for (const unsafe of [
+      `/files/document/${'a'.repeat(64)}.png`,
+      `files/document/${'a'.repeat(63)}.png`,
+      `files/document/${'a'.repeat(64)}.html`,
+      `files/../text/${'a'.repeat(64)}.png`,
+      `text/${'a'.repeat(64)}.png`,
+    ]) {
+      expect(
+        () =>
+          normalizeMarkdown(`![unsafe](${unsafe})\n`, 'Title', {
+            allowImages: true,
+          }),
+        unsafe,
+      ).toThrow(MarkdownNormalizationError);
+    }
+    expect(() => normalizeMarkdown(`![safe](${key})\n`, 'Title')).toThrow(
+      MarkdownNormalizationError,
+    );
+  });
 });

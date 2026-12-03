@@ -117,9 +117,18 @@ export function isSafeUrl(value: string): boolean {
   }
 }
 
+/**
+ * Whether an image names a file the converter wrote: by its path beside the
+ * generated page, or by its key in the publisher's store (ADR-053).
+ */
 function isGeneratedAssetUrl(value: string): boolean {
-  return /^(\.\.\/){3}assets\/generated\/[A-Za-z0-9_-]+\/image-\d{3}\.(?:gif|jpg|png|svg|webp)$/u.test(
-    value,
+  return (
+    /^(\.\.\/){3}assets\/generated\/[A-Za-z0-9_-]+\/image-\d{3}\.(?:gif|jpg|png|svg|webp)$/u.test(
+      value,
+    ) ||
+    /^files\/[A-Za-z0-9_-]+\/[0-9a-f]{64}\.(?:gif|jpg|png|svg|webp)$/u.test(
+      value,
+    )
   );
 }
 

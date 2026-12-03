@@ -112,7 +112,9 @@ the Workers' names are. The bucket holds:
 
 - **`text/` is the canonical text,** without front matter: the facts front
   matter held live in the manifest. Links to other documents are stored as
-  their permanent links.
+  their permanent links, and an image as its key in the store,
+  `files/<file ID>/<hash>.<ext>`, which the renderer maps to the address
+  it serves the file at.
 - **`md/` is derived from `text/`** by the projection ADR-010, ADR-042 and
   ADR-046 define, without front matter. AI Search indexes it with `class`,
   `title`, `short_id` and `hash` as metadata, where `hash` digests the
@@ -699,9 +701,16 @@ These lines of `AGENTS.md` change as the slices land:
         sync and the publisher share, each giving it the facts it reads, and
         the confirm step; the quiet period per document follows once the
         check before slice 3 is done;
-     3. the publisher Worker and its Workflow, a bucket name per environment,
-        and the probe moved from the directory Worker, which starts the
-        GitHub sync as well until slice 6;
+     3. the publisher, in four parts of its own:
+        1. one document's conversion, from Drive's export to its text,
+           files and facts, which the sync and the publisher share, with
+           its layout in the store, tested in `workerd`;
+        2. the publisher Worker and its Workflow, and a bucket name per
+           environment;
+        3. the probe moved from the directory Worker, which starts the
+           GitHub sync as well until slice 6;
+        4. the platform's port of the secret scan rules, in the Workflow's
+           step that publishes a document, before the bucket is indexed;
      4. MCP and AI Search on the bucket, and the site Worker's copy to R2
         removed.
 
