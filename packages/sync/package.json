@@ -41,6 +41,10 @@
       "types": "./dist/publisher/index.d.ts",
       "default": "./dist/publisher/index.js"
     },
+    "./scan": {
+      "types": "./dist/scan/index.d.ts",
+      "default": "./dist/scan/index.js"
+    },
     "./store": {
       "types": "./dist/store/index.d.ts",
       "default": "./dist/store/index.js"
@@ -71,6 +75,7 @@
     "htmlparser2": "10.1.0",
     "jsonc-parser": "3.3.1",
     "numfmt": "3.2.6",
+    "re2js": "2.10.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "remark-stringify": "11.0.0",

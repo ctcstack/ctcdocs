@@ -3,8 +3,11 @@
  * whole publish in `workerd` with local R2 and Workflows. The project is
  * the fixture's, switched to store mode. `GET /inspect` reports what the
  * bucket holds, by counts and keys, so the test can check the publish.
+ * `GET /scan-check` runs the gitleaks port over a made-up page, so the test
+ * knows the scan runs in `workerd` as it does in Node.
  */
 import { fingerprintInventory } from '@ctcstack/ctcdocs-sync/probe';
+import { gitleaksScanner } from '@ctcstack/ctcdocs-sync/scan';
 import {
   checkStore,
   r2StoreBucket,
@@ -110,11 +113,33 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
   });
 }
 
+/** The default rules and one made up, over a page with a BOM and base64. */
+function scanCheck(): Response {
+  const scanner = gitleaksScanner({
+    configuration: [
+      '[extend]',
+      'useDefault = true',
+      '[[rules]]',
+      'id = "zebra"',
+      "regex = '''zebra-[a-z0-9]{8}'''",
+      'keywords = ["zebra"]',
+    ].join('\n'),
+  });
+  const page = `\uFEFFzebra-a1b2c3d4\nplain\n${btoa('zebra-e5f6g7h8')}\n`;
+  return Response.json(
+    scanner.scan('docs/page.md', new TextEncoder().encode(page)),
+  );
+}
+
 export default {
   scheduled: worker.handler.scheduled,
   fetch(request: Request, env: PublisherEnv): Promise<Response> {
-    if (new URL(request.url).pathname === '/inspect' && env.CONTENT) {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/inspect' && env.CONTENT) {
       return inspect(env.CONTENT);
+    }
+    if (pathname === '/scan-check') {
+      return Promise.resolve(scanCheck());
     }
     return worker.handler.fetch(request, env);
   },
