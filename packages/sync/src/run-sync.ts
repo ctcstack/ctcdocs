@@ -8,7 +8,6 @@ import {
   folderChain,
   nextPublishedReaders,
   parseCorpusStructure,
-  permanentLinkPath,
   PLATFORM_ROUTES,
   PROJECT_LAYOUT,
   widensReaders,
@@ -41,7 +40,6 @@ import {
 } from './generation/ai-index.js';
 import {
   generateSectionIndexDocument,
-  sectionIndexPath,
   type SectionIndexEntry,
 } from './generation/section-index.js';
 import { createSidebar, serializeSidebar } from './generation/sidebar.js';
@@ -87,9 +85,7 @@ import {
 import { GoogleApiError } from './google/google-api-error.js';
 import {
   InventoryGraphError,
-  withDocumentsHeldBack,
   type InventorySelection,
-  type RecordedPlacement,
   type SelectedInventoryItem,
 } from './inventory/inventory-graph.js';
 import {
@@ -119,10 +115,7 @@ import {
   MarkdownNormalizationError,
   normalizeMarkdown,
 } from './markdown/normalize-markdown.js';
-import {
-  rewriteInternalGoogleLinks,
-  type InternalLinkTargets,
-} from './links/rewrite-internal-links.js';
+import { rewriteInternalGoogleLinks } from './links/rewrite-internal-links.js';
 import {
   CONVERTER_VERSION,
   documentFormat,
@@ -132,7 +125,6 @@ import {
   serializeManifest,
   type ManifestHeldDocument,
   type SyncedDocumentRecord,
-  type SyncedFolderRecord,
   type SyncManifest,
 } from './manifest.js';
 import { compareNavigationSiblings } from './navigation-order.js';
@@ -148,11 +140,10 @@ import {
   readPdfText,
 } from './pdf/read-pdf.js';
 import { validateGeneratedOutput } from './output/validate-generated-output.js';
-import { mediaChecksum, mediaPage } from './media/media-page.js';
+import { mediaPage } from './media/media-page.js';
 import { readDelimited } from './sheet/read-delimited.js';
 import { readXlsx } from './sheet/read-xlsx.js';
 import { SHEET_VERSION, workbookToMarkdown } from './sheet/sheet-markdown.js';
-import { keepPreviousAddresses } from './redirect-history.js';
 import {
   createTitleReport,
   outdatedTitleFacts,
@@ -160,13 +151,15 @@ import {
   serializeTitleReport,
 } from './titles/title-report.js';
 import { documentLinks } from './links/document-links.js';
-import { PhaseTimer, type SyncTimings } from './phase-timer.js';
-import { allocateShortIds } from './short-id.js';
 import {
-  allocateReseededSlug,
-  allocateStableSlugs,
-  slugifySegment,
-} from './slug.js';
+  checkRunSelection,
+  compareText,
+  type ExistingDocumentFacts,
+  planRun,
+  SyncSelectionError,
+} from './planning/plan-run.js';
+import { PhaseTimer, type SyncTimings } from './phase-timer.js';
+import { slugifySegment } from './slug.js';
 
 const MANIFEST_PATH = PROJECT_LAYOUT.manifestFile;
 const SIDEBAR_PATH = `${PROJECT_LAYOUT.generatedSourceDirectory}/sidebar.ts`;
@@ -186,6 +179,8 @@ interface DocumentInspector {
 interface FileDownloader {
   downloadFile(fileId: string, maxBytes: number): Promise<Uint8Array>;
 }
+
+export { SyncSelectionError } from './planning/plan-run.js';
 
 export interface RunSyncOptions {
   dryRun: boolean;
@@ -244,10 +239,6 @@ export interface SyncRunResult {
   timings: SyncTimings;
 }
 
-export class SyncSelectionError extends Error {
-  override readonly name = 'SyncSelectionError';
-}
-
 interface PlannedDocument {
   selected: SelectedInventoryItem;
   stableSlug: string;
@@ -264,10 +255,6 @@ interface PlannedDocument {
 interface ExistingAsset {
   bytes: Uint8Array;
   repositoryPath: string;
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 async function readExistingGeneratedDocument(
@@ -552,152 +539,12 @@ async function mapWithConcurrency<TInput, TOutput>(
   return output;
 }
 
-/**
- * The part of the folder tree a document's own output depends on: the labels
- * that build its folder path and slug, and where each folder hangs. The order
- * prefix is deliberately excluded — renumbering a folder rearranges navigation
- * and must not re-export the corpus.
- */
-/** The labels of the folders between the root and a document, as its page names them. */
-function documentFolderPath(selected: SelectedInventoryItem): string[] {
-  return selected.path
-    .slice(1, -1)
-    .map((segment) => parseOrderedLabel(segment).label);
-}
-
-function sameFolderPath(
-  recorded: readonly string[] | undefined,
-  current: readonly string[],
-): boolean {
-  return (
-    recorded !== undefined &&
-    recorded.length === current.length &&
-    recorded.every((label, index) => label === current[index])
-  );
-}
-
-/**
- * Which of a published page's links this run's change to the corpus reaches.
- * A link names an item by its permanent link once the item is published, or
- * by its Google address or site address until it is (ADR-022): so a page
- * changes when an item it links to starts or stops being published, or when
- * an address it names starts or stops naming an item, and not when an item
- * it links to is renamed or moved.
- */
-function corpusChangeReach(
-  existing: SyncManifest,
-  targets: InternalLinkTargets,
-): (body: string) => boolean {
-  const publishedBefore = new Map<string, string>();
-  for (const record of Object.values(existing.documents)) {
-    if (record.shortId) {
-      publishedBefore.set(record.googleFileId, record.shortId);
-    }
-  }
-  for (const record of Object.values(existing.folders)) {
-    if (record.shortId) {
-      publishedBefore.set(record.googleFolderId, record.shortId);
-    }
-  }
-  const changedItems = new Set<string>();
-  for (const [itemId, shortId] of publishedBefore) {
-    if (targets.shortIds.get(itemId) !== shortId) {
-      changedItems.add(itemId);
-    }
-  }
-  for (const [itemId, shortId] of targets.shortIds) {
-    if (publishedBefore.get(itemId) !== shortId) {
-      changedItems.add(itemId);
-    }
-  }
-  const publishedShortIds = new Set(targets.shortIds.values());
-
-  const ownersBefore = new Map<string, string>([
-    ...Object.entries(existing.redirects).map(
-      ([source, redirect]) => [source, redirect.googleFileId] as const,
-    ),
-    ...Object.values(existing.folders).flatMap((record) =>
-      record.stableSlug
-        ? [[record.stableSlug, record.googleFolderId] as const]
-        : [],
-    ),
-    ...Object.values(existing.documents).map(
-      (record) => [record.stableSlug, record.googleFileId] as const,
-    ),
-  ]);
-  const changedAddresses = new Set<string>();
-  for (const path of new Set([
-    ...ownersBefore.keys(),
-    ...targets.addressOwners.keys(),
-  ])) {
-    if (ownersBefore.get(path) !== targets.addressOwners.get(path)) {
-      changedAddresses.add(path);
-    }
-  }
-
-  if (changedItems.size === 0 && changedAddresses.size === 0) {
-    return () => false;
-  }
-  return (body) =>
-    documentLinks(body, targets.siteOrigins).some((link) => {
-      switch (link.kind) {
-        case 'google':
-          return changedItems.has(link.fileId);
-        case 'permanent':
-          return !publishedShortIds.has(link.shortId);
-        case 'address':
-          return changedAddresses.has(link.path);
-        // The sync leaves a download address as it is, whatever its file.
-        case 'download':
-          return false;
-      }
-    });
-}
-
 /** Holds a run records, so the next one need not export them again. */
 const RECORDED_HOLDS: ReadonlySet<string> = new Set([
   'export-too-large',
   'download-restricted',
   'content-rejected',
 ]);
-
-/**
- * The documents an earlier run held that Drive still reports at the version
- * they failed at (ADR-053). They are held again without being exported. One
- * held for a secret scan finding is held again only under the same scan
- * setup, so an allowlist entry or a new scanner tries it again (ADR-056).
- */
-function unchangedHolds(
-  manifest: SyncManifest,
-  selection: InventorySelection,
-  held: ReadonlyMap<string, HeldDocument>,
-  scanSetup: string | undefined,
-): Map<string, HeldDocument> {
-  const modifiedTimes = new Map(
-    selection.documents.map((document) => [
-      document.item.id,
-      document.item.modifiedTime,
-    ]),
-  );
-  return new Map(
-    Object.entries(manifest.held ?? {}).flatMap(([fileId, recorded]) =>
-      !held.has(fileId) &&
-      modifiedTimes.get(fileId) === recorded.googleModifiedTime &&
-      (recorded.reason !== 'secret-found' ||
-        (scanSetup !== undefined && recorded.scan === scanSetup))
-        ? [
-            [
-              fileId,
-              {
-                reason: recorded.reason,
-                ...(recorded.detail ? { detail: recorded.detail } : {}),
-              },
-            ] as const,
-          ]
-        : [],
-    ),
-  );
-}
 
 /**
  * What the manifest records of the documents this run held: why, and at
@@ -1279,202 +1126,6 @@ async function synchronize(
     configuration.GOOGLE_ROOT_FOLDER_ID,
     runTimestamp,
   );
-  const versionChanged =
-    existingManifest.converterVersion !== CONVERTER_VERSION ||
-    existingManifest.normalizerVersion !== NORMALIZER_VERSION;
-  const forceFullExport = options.full || versionChanged;
-  const targetedFileId = options.fileId ?? options.reseedSlugFileId;
-  /*
-   * A document an earlier run held stays held while Drive reports the version
-   * it failed at, without another export. A full run, or a new converter,
-   * tries every one again (ADR-053).
-   */
-  const held: ReadonlyMap<string, HeldDocument> =
-    forceFullExport || targetedFileId
-      ? heldBefore
-      : new Map([
-          ...heldBefore,
-          ...unchangedHolds(
-            existingManifest,
-            inventory.selection,
-            heldBefore,
-            run.scanSetup,
-          ),
-        ]);
-  if (
-    targetedFileId &&
-    versionChanged &&
-    Object.keys(existingManifest.documents).length > 0
-  ) {
-    throw new SyncSelectionError(
-      'A converter version change requires a full-corpus sync before targeted export.',
-    );
-  }
-  if (
-    targetedFileId &&
-    !inventory.selection.documents.some(
-      (document) => document.item.id === targetedFileId,
-    )
-  ) {
-    throw new SyncSelectionError(
-      'The requested Google file ID is not a document in the selected corpus.',
-    );
-  }
-  const replacements = new Map<string, RecordedPlacement>();
-  const removals = new Set<string>();
-  for (const fileId of held.keys()) {
-    const record = existingManifest.documents[fileId];
-    if (record?.googleParentId) {
-      replacements.set(fileId, {
-        name: record.googleName,
-        parentId: record.googleParentId,
-        modifiedTime: record.googleModifiedTime,
-      });
-    } else {
-      removals.add(fileId);
-    }
-  }
-  const heldBack = withDocumentsHeldBack(
-    inventory.selection,
-    replacements,
-    removals,
-  );
-  const { selection } = heldBack;
-  /** Held-back documents whose published version stays on the site. */
-  const kept = new Map(
-    [...heldBack.replaced].flatMap((fileId) => {
-      const record = existingManifest.documents[fileId];
-      return record ? [[fileId, record] as const] : [];
-    }),
-  );
-  /*
-   * A redirect leaves with its target (ADR-021). Only a run over the whole
-   * corpus knows what left; a targeted run keeps every redirect it found.
-   */
-  const currentItemIds = new Set([
-    ...selection.folders.map((folder) => folder.item.id),
-    ...selection.documents.map((document) => document.item.id),
-  ]);
-  let redirects = Object.fromEntries(
-    Object.entries(existingManifest.redirects)
-      .filter(
-        ([, redirect]) =>
-          targetedFileId !== undefined ||
-          currentItemIds.has(redirect.googleFileId),
-      )
-      .map(([slug, redirect]) => [slug, { ...redirect }]),
-  );
-  /*
-   * A targeted run sees one document, so it cannot tell a rename from a
-   * collision elsewhere in the corpus: it keeps every address where it is.
-   */
-  const addressPolicy = targetedFileId ? 'stable' : site.navigation.addresses;
-  const slugAllocation = allocateStableSlugs(
-    selection.folders,
-    selection.documents,
-    { ...existingManifest, redirects },
-    addressPolicy,
-    new Set(kept.keys()),
-  );
-  const stableSlugs = slugAllocation.documents;
-  const folderSlugs = slugAllocation.folders;
-  if (addressPolicy === 'follow-names') {
-    redirects = keepPreviousAddresses(
-      redirects,
-      slugAllocation.moves,
-      new Map([...stableSlugs, ...folderSlugs]),
-      runTimestamp,
-    );
-  }
-  const shortIds = allocateShortIds(
-    selection.folders,
-    selection.documents,
-    existingManifest,
-    selection.rootFolderId,
-  );
-  let slugChange: SyncRunResult['slugChange'];
-  if (options.reseedSlugFileId) {
-    const existingRecord = existingManifest.documents[options.reseedSlugFileId];
-    const selected = selection.documents.find(
-      (document) => document.item.id === options.reseedSlugFileId,
-    );
-    if (!existingRecord || !selected) {
-      throw new SyncSelectionError(
-        'Slug reseeding requires an existing manifest document.',
-      );
-    }
-    const newSlug = allocateReseededSlug(selected, existingManifest);
-    if (newSlug === existingRecord.stableSlug) {
-      throw new SyncSelectionError(
-        'The requested document already uses its current path-based slug.',
-      );
-    }
-    stableSlugs.set(options.reseedSlugFileId, newSlug);
-    for (const redirect of Object.values(redirects)) {
-      if (redirect.targetSlug === existingRecord.stableSlug) {
-        redirect.targetSlug = newSlug;
-      }
-    }
-    redirects[existingRecord.stableSlug] = {
-      googleFileId: options.reseedSlugFileId,
-      targetSlug: newSlug,
-      createdAt: runTimestamp,
-    };
-    slugChange = { oldSlug: existingRecord.stableSlug, newSlug };
-  }
-  const selectedForPlan = selection.documents.filter(
-    (document) =>
-      !targetedFileId ||
-      document.item.id === targetedFileId ||
-      existingManifest.documents[document.item.id] !== undefined,
-  );
-  /*
-   * The targets a link may name. A targeted run rewrites one document against
-   * the whole published corpus, including documents the inventory no longer
-   * lists but the run preserves.
-   */
-  const recordedShortIds = targetedFileId
-    ? [
-        ...Object.values(existingManifest.documents).map(
-          (record) => [record.googleFileId, record.shortId] as const,
-        ),
-        ...Object.values(existingManifest.folders).map(
-          (record) => [record.googleFolderId, record.shortId] as const,
-        ),
-      ].flatMap(([itemId, shortId]) =>
-        shortId === undefined ? [] : [[itemId, shortId] as const],
-      )
-    : [];
-  const recordedAddresses = targetedFileId
-    ? Object.values(existingManifest.documents).map(
-        (record) => [record.stableSlug, record.googleFileId] as const,
-      )
-    : [];
-  const linkTargets: InternalLinkTargets = {
-    shortIds: new Map([...recordedShortIds, ...shortIds]),
-    addressOwners: new Map([
-      ...recordedAddresses,
-      ...Object.entries(redirects).map(
-        ([source, redirect]) => [source, redirect.googleFileId] as const,
-      ),
-      ...[...folderSlugs, ...stableSlugs].map(
-        ([itemId, slug]) => [slug, itemId] as const,
-      ),
-    ]),
-    siteOrigins: [
-      ...new Set([
-        new URL(configuration.SYNC_SITE_BASE_URL).origin,
-        ...Object.values(site.deployment.environments).map(
-          (environment) => environment.url,
-        ),
-      ]),
-    ],
-  };
-  const publishedPermanentLinks = new Set(
-    [...linkTargets.shortIds.values()].map(permanentLinkPath),
-  );
-  const linksReachedByChange = corpusChangeReach(existingManifest, linkTargets);
-  const sectionIndexPages = site.navigation.sectionIndexPages;
   /*
    * The title report, read once: its facts are reused for documents this run
    * does not export, and a document whose facts an earlier shape recorded is
@@ -1485,130 +1136,103 @@ async function synchronize(
       resolve(repositoryRoot, PROJECT_LAYOUT.titleReportFile),
     ),
   );
-  const outdatedFacts = outdatedTitleFacts(recordedTitles);
-  const folders: Record<string, SyncedFolderRecord> = Object.fromEntries(
-    selection.folders
-      .map((folder) => {
-        const orderedLabel = parseOrderedLabel(folder.item.name);
-        const stableSlug = folderSlugs.get(folder.item.id);
-        const shortId = stableSlug ? shortIds.get(folder.item.id) : undefined;
-        return [
-          folder.item.id,
-          {
-            googleFolderId: folder.item.id,
-            googleParentId:
-              folder.item.id === selection.rootFolderId
-                ? null
-                : folder.parentId,
-            googleName: folder.item.name,
-            displayLabel: orderedLabel.label,
-            sortOrder: orderedLabel.order,
-            ...(stableSlug ? { stableSlug } : {}),
-            ...(stableSlug && sectionIndexPages
-              ? { generatedMarkdownPath: sectionIndexPath(folder.item.id) }
-              : {}),
-            // After the fields above: the manifest schema's own key order,
-            // which is how an unchanged manifest is recognized.
-            ...(shortId ? { shortId } : {}),
-          },
-        ] as const;
-      })
-      .sort(([left], [right]) => compareText(left, right)),
+  const siteOrigins = [
+    ...new Set([
+      new URL(configuration.SYNC_SITE_BASE_URL).origin,
+      ...Object.values(site.deployment.environments).map(
+        (environment) => environment.url,
+      ),
+    ]),
+  ];
+  checkRunSelection({
+    manifest: existingManifest,
+    options,
+    selection: inventory.selection,
+  });
+  /*
+   * What each published page says of itself: the folders it names, its
+   * links and whether it is what the manifest recorded. Read before the
+   * plan, which decides from these facts alone.
+   */
+  const publishedPages = new Map<
+    string,
+    {
+      content: string | undefined;
+      assets: ExistingAsset[];
+      facts: ExistingDocumentFacts;
+    }
+  >();
+  const selectedIds = new Set(
+    inventory.selection.documents.map((document) => document.item.id),
   );
-
-  const plannedDocuments = await Promise.all(
-    [...selectedForPlan]
-      .sort((left, right) => compareText(left.item.id, right.item.id))
-      .map(async (selected): Promise<PlannedDocument> => {
-        const existingRecord = existingManifest.documents[selected.item.id];
-        const existingContent = existingRecord
-          ? await readExistingGeneratedDocument(repositoryRoot, existingRecord)
+  await Promise.all(
+    Object.values(existingManifest.documents)
+      .filter((record) => selectedIds.has(record.googleFileId))
+      .map(async (record) => {
+        const content = await readExistingGeneratedDocument(
+          repositoryRoot,
+          record,
+        );
+        const assets = await readExistingAssets(repositoryRoot, record);
+        const body = content
+          ? extractGeneratedDocumentBody(content, markdownHeader)
           : undefined;
-        const existingAssets = existingRecord
-          ? await readExistingAssets(repositoryRoot, existingRecord)
-          : [];
-        /*
-         * A page names the folders above it, so a renamed or moved folder
-         * reaches the documents inside it and no others.
-         */
-        const folderPathChanged =
-          existingContent !== undefined &&
-          !sameFolderPath(
-            extractGeneratedFolderPath(existingContent),
-            documentFolderPath(selected),
-          );
-        const metadataChanged =
-          existingRecord !== undefined &&
-          (existingRecord.googleModifiedTime !== selected.item.modifiedTime ||
-            existingRecord.googleName !== selected.item.name ||
-            existingRecord.googleParentId !== selected.parentId ||
-            folderPathChanged);
-        const existingBody = existingContent
-          ? extractGeneratedDocumentBody(existingContent, markdownHeader)
-          : undefined;
-        const existingOutputInvalid =
-          existingRecord !== undefined &&
-          (existingContent === undefined ||
-            existingBody === undefined ||
-            sha256(existingContent) !== existingRecord.outputHash ||
-            computeGeneratedContentHash(existingBody, existingAssets) !==
-              existingRecord.contentHash);
-
-        return {
-          selected,
-          stableSlug:
-            stableSlugs.get(selected.item.id) ??
-            (() => {
-              throw new Error('Stable slug allocation is incomplete.');
-            })(),
-          shortId:
-            shortIds.get(selected.item.id) ??
-            (() => {
-              throw new Error('Short ID allocation is incomplete.');
-            })(),
-          ...(existingRecord ? { existingRecord } : {}),
-          ...(existingContent !== undefined ? { existingContent } : {}),
-          existingAssets,
-          existingOutputInvalid,
-          metadataChanged,
-          // A held-back document keeps what it has; it is retried next run.
-          needsExport: kept.has(selected.item.id)
-            ? false
-            : targetedFileId
-              ? selected.item.id === targetedFileId
-              : forceFullExport ||
-                (existingBody !== undefined &&
-                  linksReachedByChange(existingBody)) ||
-                existingRecord === undefined ||
-                existingRecord.stableSlug !==
-                  stableSlugs.get(selected.item.id) ||
-                existingRecord.shortId !== shortIds.get(selected.item.id) ||
-                metadataChanged ||
-                existingOutputInvalid ||
-                // A PDF read by an earlier text extraction is read again.
-                (selected.item.mimeType === GOOGLE_DRIVE_PDF_MIME_TYPE &&
-                  existingRecord.pdfTextVersion !== PDF_TEXT_VERSION) ||
-                // A spreadsheet written by an earlier conversion (ADR-046).
-                (spreadsheetFormat(selected.item.mimeType) !== undefined &&
-                  existingRecord.sheetVersion !== SHEET_VERSION) ||
-                // A recording whose page would come out differently (ADR-047).
-                (mediaKind(selected.item.mimeType) !== undefined &&
-                  existingRecord.sourceChecksum !==
-                    mediaChecksum(selected.item)) ||
-                // Images converted before they were counted, or cropped
-                // before crops were applied (ADR-031).
-                (existingRecord.exportMode === 'hybrid' &&
-                  existingAssets.length > 0 &&
-                  (existingRecord.undescribedImages === undefined ||
-                    existingRecord.croppedImages === undefined ||
-                    ((existingRecord.croppedImages ?? 0) > 0 &&
-                      existingRecord.imageVersion !== IMAGE_VERSION))) ||
-                // Source facts an earlier shape recorded (ADR-034).
-                outdatedFacts.has(selected.item.id),
-          added: existingRecord === undefined,
-        };
+        publishedPages.set(record.googleFileId, {
+          content,
+          assets,
+          facts: {
+            published: content !== undefined,
+            folderPath:
+              content === undefined
+                ? undefined
+                : extractGeneratedFolderPath(content),
+            links:
+              body === undefined
+                ? undefined
+                : () => documentLinks(body, siteOrigins),
+            outputInvalid:
+              content === undefined ||
+              body === undefined ||
+              sha256(content) !== record.outputHash ||
+              computeGeneratedContentHash(body, assets) !== record.contentHash,
+            hasAssets: assets.length > 0,
+          },
+        });
       }),
   );
+  const plan = planRun({
+    manifest: existingManifest,
+    selection: inventory.selection,
+    heldBefore,
+    scanSetup: run.scanSetup,
+    options,
+    navigation: site.navigation,
+    runTimestamp,
+    siteOrigins,
+    outdatedFacts: outdatedTitleFacts(recordedTitles),
+    existing: (fileId) => publishedPages.get(fileId)?.facts,
+  });
+  const {
+    versionChanged,
+    targetedFileId,
+    held,
+    selection,
+    kept,
+    redirects,
+    slugAllocation,
+    slugChange,
+    linkTargets,
+    publishedPermanentLinks,
+    folders,
+  } = plan;
+  const plannedDocuments: PlannedDocument[] = plan.documents.map((planned) => {
+    const read = publishedPages.get(planned.selected.item.id);
+    return {
+      ...planned,
+      ...(read?.content !== undefined ? { existingContent: read.content } : {}),
+      existingAssets: read?.assets ?? [],
+    };
+  });
 
   /** A Google Doc's body and images, from its Markdown or HTML export. */
   const convertGoogleDocument = async (

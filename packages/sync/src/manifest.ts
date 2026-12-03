@@ -161,6 +161,41 @@ export type SyncedFolderRecord = z.infer<typeof manifestFolderSchema>;
 export type ManifestRedirect = z.infer<typeof manifestRedirectSchema>;
 export type ManifestHeldDocument = z.infer<typeof manifestHeldSchema>;
 
+/**
+ * What planning a run reads of a manifest (`planning/plan-run.ts`): the
+ * manifest in Git has it, and the publisher's store manifest is read as it.
+ */
+export type PlanDocumentRecord = Pick<
+  SyncedDocumentRecord,
+  | 'croppedImages'
+  | 'exportMode'
+  | 'googleFileId'
+  | 'googleModifiedTime'
+  | 'googleName'
+  | 'googleParentId'
+  | 'imageVersion'
+  | 'pdfTextVersion'
+  | 'sheetVersion'
+  | 'shortId'
+  | 'sourceChecksum'
+  | 'stableSlug'
+  | 'undescribedImages'
+>;
+export type PlanFolderRecord = Pick<
+  SyncedFolderRecord,
+  'googleFolderId' | 'googleName' | 'googleParentId' | 'shortId' | 'stableSlug'
+>;
+export interface PlanManifest<
+  TDocument extends PlanDocumentRecord = PlanDocumentRecord,
+> {
+  readonly converterVersion: string;
+  readonly normalizerVersion: string;
+  readonly documents: Readonly<Record<string, TDocument>>;
+  readonly folders: Readonly<Record<string, PlanFolderRecord>>;
+  readonly redirects: Readonly<Record<string, ManifestRedirect>>;
+  readonly held?: Readonly<Record<string, ManifestHeldDocument>> | undefined;
+}
+
 /** What a record's page publishes, from how its file was converted. */
 export function documentFormat(record: SyncedDocumentRecord): DocumentFormat {
   switch (record.exportMode) {

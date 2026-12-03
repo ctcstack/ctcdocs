@@ -131,8 +131,21 @@ const documentSchema = z
       })
       .strict(),
     class: z.string().regex(CLASS_ID),
-    /** The short IDs of the documents it links to, sorted. */
-    links: sortedList(z.string().regex(PUBLISHED_SHORT_ID)),
+    /** The folder labels its page names, from the root down (ADR-042). */
+    folderPath: z.array(z.string().min(1)),
+    /**
+     * What its links point at, as the corpus could tell when it was
+     * converted: published items by short ID, Drive files not published
+     * then by ID, and site paths that named no item then. A run reads them
+     * to tell which documents a change to the corpus reaches.
+     */
+    links: z
+      .object({
+        permanent: sortedList(z.string().regex(PUBLISHED_SHORT_ID)),
+        google: sortedList(z.string().regex(DRIVE_ID)),
+        addresses: sortedList(z.string().min(1)),
+      })
+      .strict(),
     objects: z
       .object({
         text: storeKey('text/'),
@@ -146,7 +159,8 @@ const documentSchema = z
 
 const folderSchema = z
   .object({
-    googleParentId: z.string().regex(DRIVE_ID),
+    /** `null` for the root, which is in the record too. */
+    googleParentId: z.string().regex(DRIVE_ID).nullable(),
     googleName: z.string(),
     label: z.string().min(1),
     order: z.number().int().nonnegative().nullable(),
@@ -259,6 +273,13 @@ export function parsePublishedManifest(value: unknown): PublishedManifest {
     }
     shortIds.add(document.shortId);
     addresses.add(document.address);
+  }
+  for (const [id, folder] of Object.entries(manifest.folders)) {
+    if ((folder.googleParentId === null) !== (id === manifest.rootFolderId)) {
+      throw new PublishedManifestError(
+        'A folder other than the root has no parent, or the root has one.',
+      );
+    }
   }
   if (!sameIndex(manifest.store, storeIndexOfDocuments(manifest.documents))) {
     throw new PublishedManifestError(

@@ -695,7 +695,10 @@ These lines of `AGENTS.md` change as the slices land:
      1. the manifest's and the map's schemas, classes named by rules, the
         readers the deployed configuration gives them, and the check step;
      2. the plan and its reconciliation with Drive, off the file system, so
-        the Workflow runs them against the store;
+        the Workflow runs them against the store: one planning function the
+        sync and the publisher share, each giving it the facts it reads, and
+        the confirm step; the quiet period per document follows once the
+        check before slice 3 is done;
      3. the publisher Worker and its Workflow, a bucket name per environment,
         and the probe moved from the directory Worker, which starts the
         GitHub sync as well until slice 6;

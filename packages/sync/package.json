@@ -37,6 +37,10 @@
       "types": "./dist/probe/index.d.ts",
       "default": "./dist/probe/index.js"
     },
+    "./publisher": {
+      "types": "./dist/publisher/index.d.ts",
+      "default": "./dist/publisher/index.js"
+    },
     "./store": {
       "types": "./dist/store/index.d.ts",
       "default": "./dist/store/index.js"

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import type { SelectedInventoryItem } from './inventory/inventory-graph.js';
-import type { SyncManifest } from './manifest.js';
+import type { PlanManifest } from './manifest.js';
 
 /** Six hexadecimal characters: sixteen million values for a few hundred items. */
 const SHORT_ID_LENGTH = 6;
@@ -31,7 +31,7 @@ function hashOf(itemId: string): string {
 export function allocateShortIds(
   folders: readonly SelectedInventoryItem[],
   documents: readonly SelectedInventoryItem[],
-  existingManifest: SyncManifest,
+  existingManifest: PlanManifest,
   rootFolderId: string,
 ): Map<string, string> {
   const recorded = new Map<string, string>();

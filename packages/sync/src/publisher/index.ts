@@ -1,0 +1,19 @@
+/**
+ * `@ctcstack/ctcdocs-sync/publisher`: what the publisher Worker runs
+ * (ADR-053). It is Cloudflare-specific, as the publisher is, and may use the
+ * `node:` modules `workerd` provides under `nodejs_compat`; the store it
+ * writes stays web-standard.
+ */
+export { changedSincePlan } from '../planning/confirm-plan.js';
+export {
+  type ExistingDocumentFacts,
+  planRun,
+  type PlannedItem,
+  type PlanRunInput,
+  SyncSelectionError,
+} from '../planning/plan-run.js';
+export {
+  planFromStore,
+  type StorePlanInput,
+  type StorePlanRecord,
+} from '../planning/store-plan.js';

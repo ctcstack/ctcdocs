@@ -4,7 +4,7 @@ import { RESERVED_SLUGS, type AddressPolicy } from '@ctcstack/ctcdocs-core';
 
 import { documentName } from './google/drive-types.js';
 import type { SelectedInventoryItem } from './inventory/inventory-graph.js';
-import type { SyncManifest } from './manifest.js';
+import type { PlanManifest } from './manifest.js';
 import { parseOrderedLabel } from './ordered-label.js';
 
 function compareText(left: string, right: string): number {
@@ -141,7 +141,7 @@ function allocateRemaining(
 export function allocateStableSlugs(
   folders: readonly SelectedInventoryItem[],
   documents: readonly SelectedInventoryItem[],
-  existingManifest: SyncManifest,
+  existingManifest: PlanManifest,
   policy: AddressPolicy = 'stable',
   /**
    * Documents that keep their recorded address whatever their path yields:
@@ -225,7 +225,7 @@ interface RecordedItem {
 function allocateFollowingNames(
   folders: readonly SelectedInventoryItem[],
   documents: readonly SelectedInventoryItem[],
-  existingManifest: SyncManifest,
+  existingManifest: PlanManifest,
   pinnedDocumentIds: ReadonlySet<string>,
 ): StableSlugAllocation {
   const recordedDocuments = new Map(
@@ -307,7 +307,7 @@ function allocateFollowingNames(
 
 export function allocateReseededSlug(
   document: SelectedInventoryItem,
-  existingManifest: SyncManifest,
+  existingManifest: PlanManifest,
 ): string {
   const allocatedSlugs = new Set([
     ...Object.keys(existingManifest.redirects),
