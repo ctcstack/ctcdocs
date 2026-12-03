@@ -15,7 +15,11 @@
       "entry": ["src/index.ts", "src/published-markdown.ts"]
     },
     "packages/sync": {
-      "entry": ["src/{index,cli,main}.ts", "src/probe/index.ts"]
+      "entry": [
+        "src/{index,cli,main}.ts",
+        "src/probe/index.ts",
+        "src/store/index.ts"
+      ]
     },
     "fixtures/project": {}
   }

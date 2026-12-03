@@ -859,30 +859,3 @@ describe('ownership markers', () => {
     );
   });
 });
-
-describe('the content bucket (ADR-053)', () => {
-  const withBucket = (contentBucket: unknown) => {
-    const raw = validConfiguration();
-    (raw.deployment as Record<string, unknown>).contentBucket = contentBucket;
-    return raw;
-  };
-
-  it('is read when given, and absent otherwise', () => {
-    expect(
-      parseSiteConfiguration(withBucket('example-docs-content')).deployment
-        .contentBucket,
-    ).toBe('example-docs-content');
-    expect(
-      parseSiteConfiguration(validConfiguration()).deployment.contentBucket,
-    ).toBeUndefined();
-  });
-
-  it.each(['Example', 'ab', 'bucket_name', '-bucket', 'a'.repeat(64)])(
-    'refuses %s, which R2 does not accept',
-    (name) => {
-      expect(() => parseSiteConfiguration(withBucket(name))).toThrow(
-        /deployment\.contentBucket/u,
-      );
-    },
-  );
-});

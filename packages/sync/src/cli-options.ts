@@ -36,16 +36,6 @@ interface TitlesCliOptions {
   list: boolean;
 }
 
-/**
- * Moves the generated content between the working tree and its R2 bucket
- * (ADR-053). A pull reads through Wrangler and the developer's login unless an
- * endpoint is given; a write needs the publisher's endpoint and the code
- * version of what produced the content.
- */
-type ContentCliOptions =
-  | { command: 'content:pull'; endpoint?: string }
-  | { command: 'content:write'; endpoint: string; codeVersion: string };
-
 interface SyncCliOptions {
   command: 'sync';
   dryRun: boolean;
@@ -64,47 +54,10 @@ export type CliOptions =
   | SyncSummaryCliOptions
   | ValidateCliOptions
   | TitlesCliOptions
-  | ContentCliOptions
   | SyncCliOptions;
 
 export class CliUsageError extends Error {
   override readonly name = 'CliUsageError';
-}
-
-function parseContentOptions(flags: readonly string[]): ContentCliOptions {
-  const [action, ...rest] = flags;
-  const values = new Map<string, string>();
-  for (let index = 0; index < rest.length; index += 2) {
-    const flag = rest[index] ?? '';
-    const value = rest[index + 1];
-    if (flag !== '--endpoint' && flag !== '--code-version') {
-      throw new CliUsageError(`Unknown content option: ${flag}`);
-    }
-    if (!value || value.startsWith('--')) {
-      throw new CliUsageError(`${flag} requires a value.`);
-    }
-    if (values.has(flag)) {
-      throw new CliUsageError(`${flag} may only be provided once.`);
-    }
-    values.set(flag, value);
-  }
-  const endpoint = values.get('--endpoint');
-  const codeVersion = values.get('--code-version');
-  if (action === 'pull') {
-    if (codeVersion !== undefined) {
-      throw new CliUsageError('content pull does not accept --code-version.');
-    }
-    return { command: 'content:pull', ...(endpoint ? { endpoint } : {}) };
-  }
-  if (action === 'write') {
-    if (!endpoint || !codeVersion) {
-      throw new CliUsageError(
-        'content write requires --endpoint and --code-version.',
-      );
-    }
-    return { command: 'content:write', endpoint, codeVersion };
-  }
-  throw new CliUsageError('Usage: ctcdocs-sync content <pull | write> ...');
 }
 
 export function parseCliOptions(arguments_: readonly string[]): CliOptions {
@@ -138,10 +91,6 @@ export function parseCliOptions(arguments_: readonly string[]): CliOptions {
       );
     }
     return { command };
-  }
-
-  if (command === 'content') {
-    return parseContentOptions(flags);
   }
 
   if (command === 'sync') {
@@ -217,6 +166,6 @@ export function parseCliOptions(arguments_: readonly string[]): CliOptions {
   }
 
   throw new CliUsageError(
-    'Usage: ctcdocs-sync <sync [--dry-run] [--inventory-only] [--full] [--file <id>] [--reseed-slug <id>] [--json] | content pull [--endpoint <url>] | content write --endpoint <url> --code-version <version> | validate | validate:generated-diff | scan:generated-diff | write:sync-summary | notify:failure | generated-paths>',
+    'Usage: ctcdocs-sync <sync [--dry-run] [--inventory-only] [--full] [--file <id>] [--reseed-slug <id>] [--json] | validate | validate:generated-diff | scan:generated-diff | write:sync-summary | notify:failure | generated-paths>',
   );
 }

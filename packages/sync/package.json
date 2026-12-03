@@ -36,6 +36,10 @@
     "./probe": {
       "types": "./dist/probe/index.d.ts",
       "default": "./dist/probe/index.js"
+    },
+    "./store": {
+      "types": "./dist/store/index.d.ts",
+      "default": "./dist/store/index.js"
     }
   },
   "files": [
@@ -46,7 +50,7 @@
     "!src/test-support"
   ],
   "engines": {
-    "node": ">=22.15.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
