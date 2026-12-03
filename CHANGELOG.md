@@ -2,6 +2,21 @@
 
 All three packages share a version and are released together.
 
+## 0.32.2
+
+### Fixed
+
+- **An older commit no longer replaces a newer deployment.** A merge and a
+  sync start their deployments from different workflows, which ran side by
+  side: a merge's deployment of the commit before a sync's content commit
+  finished a minute and a half after the sync's own and put back the site
+  without the new document. The deployment job now shares one concurrency
+  group per Wrangler environment, and its first step drops a commit the branch
+  has strictly moved past, since that newer commit is deployed by its own run.
+  Such a run passes with a notice naming the newer commit.
+
+Upgrade: bump the packages and the workflow pins. Nothing else changes.
+
 ## 0.32.1
 
 ### Fixed
