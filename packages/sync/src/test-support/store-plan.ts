@@ -19,13 +19,18 @@ export interface SyntheticDocument {
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
+/** A plan whose objects hold their bytes, as the tests read them. */
+export type SyntheticPlan = PublishPlan & {
+  objects: { key: string; bytes: Uint8Array }[];
+};
+
 /** A plan that publishes `documents` and keeps nothing else. */
 export async function planFor(
   bucket: StoreBucket,
   documents: readonly SyntheticDocument[],
   { remove = [] as readonly string[] } = {},
-): Promise<PublishPlan> {
-  const objects: PublishPlan['objects'][number][] = [];
+): Promise<SyntheticPlan> {
+  const objects: { key: string; bytes: Uint8Array }[] = [];
   const md: PublishPlan['md']['put'][number][] = [];
   const index: { objects: string[]; md: Record<string, string> } = {
     objects: [],

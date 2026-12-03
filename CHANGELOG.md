@@ -14,13 +14,15 @@ All three packages share a version and are released together.
   manifest and the map behind one pointer, `state/current.json`. A publish
   writes content first, then `md/`, then the manifest and the map, and moves
   the pointer with one conditional write, so a publish cut short at any write
-  changes nothing readers see and the next run completes it. Every run can
+  opens nothing to anyone, may hide a changed projection until the next run,
+  and is completed by it; a retry that finds its own state in place counts
+  as committed. Every run can
   check the bucket against the manifest by listing each prefix once, rewrite
   stale `md/` objects, and delete what the pointer no longer names: the
   pointer remembers for an hour the states that stopped being current, so an
   isolate still holding one finds its pages. Keys outside a fixed layout are
-  refused, and the site Worker reaches the bucket through a wrapper that only
-  reads.
+  refused, and the site Worker will reach the bucket through a wrapper that
+  only reads.
 
 ## 0.32.0
 

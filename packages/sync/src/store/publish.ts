@@ -8,11 +8,13 @@
  *
  * A publish cut short before the pointer moves leaves the store as readers
  * see it: what it wrote is unnamed, or carries a hash the current map does
- * not give, and the next run writes it again. The plan is checked whole
- * before the first write. Runs are serialized by the probe; the conditional
- * pointer write catches one that is not. Web-standard only.
+ * not give, and the next run writes it again. The plan's shape is checked
+ * whole before the first write, and each object's bytes against its name as
+ * it is written, so a plan need not hold every object in memory at once.
+ * Runs are serialized by the probe; the conditional pointer write catches
+ * one that is not. Web-standard only.
  */
-import type { StoreBucket } from './bucket.js';
+import { type StoreBucket, StorePreconditionError } from './bucket.js';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import {
   hashOfContentKey,
@@ -24,6 +26,7 @@ import {
 } from './layout.js';
 import {
   readManifest,
+  readPointer,
   type RetiredState,
   type StoreManifest,
   type StorePointer,
@@ -40,10 +43,13 @@ export interface MdMetadata {
 }
 
 export interface PublishPlan {
-  /** New `text/`, `html/` and `files/` objects. */
+  /**
+   * New `text/`, `html/` and `files/` objects. Their bytes may be read only
+   * when each is written, so a large plan holds one object at a time.
+   */
   objects: readonly {
     key: string;
-    bytes: Uint8Array;
+    bytes: Uint8Array | (() => Promise<Uint8Array>);
     contentType?: string;
   }[];
   md: {
@@ -60,6 +66,35 @@ export interface PublishResult {
   pointer: StorePointer;
   /** Whether the pointer moved; a plan for the state in place moves nothing. */
   committed: boolean;
+}
+
+/** How many objects a publish writes at once. */
+const WRITES_AT_ONCE = 8;
+
+/** Runs `task` on every item, at most `limit` at a time. */
+async function eachAtMost<T>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    // After a failure the others take nothing more, so the run stops soon.
+    while (!failed && next < items.length) {
+      const item = items[next] as T;
+      next += 1;
+      try {
+        await task(item);
+      } catch (error: unknown) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
 }
 
 /** How long the pointer remembers a state that stopped being current. */
@@ -111,12 +146,8 @@ async function checkPlan(
 
   const written = new Set<string>();
   for (const object of plan.objects) {
-    const hash = hashOfContentKey(object.key);
-    if (hash === undefined) {
+    if (hashOfContentKey(object.key) === undefined) {
       throw new StoreStateError('A content object has no hashed name.');
-    }
-    if ((await sha256Hex(object.bytes)) !== hash) {
-      throw new StoreStateError('A content object does not match its name.');
     }
     written.add(object.key);
   }
@@ -194,21 +225,6 @@ export async function publish(
 ): Promise<PublishResult> {
   await checkPlan(bucket, plan);
 
-  for (const object of plan.objects) {
-    await bucket.put(object.key, object.bytes, {
-      ...(object.contentType ? { contentType: object.contentType } : {}),
-    });
-  }
-  for (const { bytes, metadata } of plan.md.put) {
-    await bucket.put(mdKey(metadata.short_id), bytes, {
-      metadata: { ...metadata },
-      contentType: 'text/markdown; charset=utf-8',
-    });
-  }
-  if (plan.md.delete.length > 0) {
-    await bucket.delete(plan.md.delete.map(mdKey));
-  }
-
   const manifestBytes = canonicalJson(plan.manifest);
   const mapBytes = canonicalJson(plan.map);
   const state = {
@@ -216,12 +232,31 @@ export async function publish(
     map: mapKey(await sha256Hex(mapBytes)),
   };
   const from = plan.from;
-  if (
-    from &&
-    from.pointer.current.manifest === state.manifest &&
-    from.pointer.current.map === state.map
-  ) {
+  const isState = (pointer: StorePointer) =>
+    pointer.current.manifest === state.manifest &&
+    pointer.current.map === state.map;
+  if (from && isState(from.pointer)) {
     return { pointer: from.pointer, committed: false };
+  }
+
+  await eachAtMost(plan.objects, WRITES_AT_ONCE, async (object) => {
+    const bytes =
+      typeof object.bytes === 'function' ? await object.bytes() : object.bytes;
+    if ((await sha256Hex(bytes)) !== hashOfContentKey(object.key)) {
+      throw new StoreStateError('A content object does not match its name.');
+    }
+    await bucket.put(object.key, bytes, {
+      ...(object.contentType ? { contentType: object.contentType } : {}),
+    });
+  });
+  await eachAtMost(plan.md.put, WRITES_AT_ONCE, async ({ bytes, metadata }) => {
+    await bucket.put(mdKey(metadata.short_id), bytes, {
+      metadata: { ...metadata },
+      contentType: 'text/markdown; charset=utf-8',
+    });
+  });
+  if (plan.md.delete.length > 0) {
+    await bucket.delete(plan.md.delete.map(mdKey));
   }
   await bucket.put(state.manifest, manifestBytes, {
     contentType: 'application/json',
@@ -229,9 +264,22 @@ export async function publish(
   await bucket.put(state.map, mapBytes, { contentType: 'application/json' });
 
   const pointer = nextPointer(from?.pointer, state, now);
-  await bucket.put(POINTER_KEY, canonicalJson(pointer), {
-    contentType: 'application/json',
-    ...(from ? { ifMatch: from.etag } : { ifAbsent: true }),
-  });
+  try {
+    await bucket.put(POINTER_KEY, canonicalJson(pointer), {
+      contentType: 'application/json',
+      ...(from ? { ifMatch: from.etag } : { ifAbsent: true }),
+    });
+  } catch (error: unknown) {
+    // A retry of a publish whose pointer write landed, unanswered, finds its
+    // own state in place: that is its commit, not a rival's.
+    const found =
+      error instanceof StorePreconditionError
+        ? await readPointer(bucket)
+        : undefined;
+    if (found && isState(found.pointer)) {
+      return { pointer: found.pointer, committed: true };
+    }
+    throw error;
+  }
   return { pointer, committed: true };
 }

@@ -36,7 +36,7 @@ export async function checkStore(
     }
   }
   const md = new Map<string, string | undefined>();
-  for (const object of await bucket.list('md/')) {
+  for (const object of await bucket.list('md/', { metadata: true })) {
     const shortId = shortIdOfMdKey(object.key);
     if (shortId !== undefined) {
       md.set(shortId, object.metadata.hash);

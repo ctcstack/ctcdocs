@@ -4,7 +4,7 @@
  * Every key is checked against the store's layout before it is used.
  * Web-standard only.
  */
-import { checkedStoreKey } from './layout.js';
+import { checkedStoreKey, STORE_PREFIXES, StoreKeyError } from './layout.js';
 
 export interface StoredObject {
   bytes: Uint8Array;
@@ -32,8 +32,15 @@ export interface StoreBucket {
   /** Throws `StorePreconditionError` when a condition fails. */
   put(key: string, bytes: Uint8Array, options?: PutOptions): Promise<string>;
   delete(keys: readonly string[]): Promise<void>;
-  /** Every object under `prefix`, with its custom metadata. */
-  list(prefix: string): Promise<ListedObject[]>;
+  /**
+   * Every object under `prefix`, one of the store's prefixes or a path within
+   * one. Custom metadata comes only when asked for: R2 lists fewer objects a
+   * page with it.
+   */
+  list(
+    prefix: string,
+    options?: { metadata?: boolean },
+  ): Promise<ListedObject[]>;
 }
 
 export class StorePreconditionError extends Error {
@@ -74,6 +81,17 @@ export interface R2BucketLike {
     truncated: boolean;
     cursor?: string;
   }>;
+}
+
+/** `prefix`, or a `StoreKeyError` if it is not within the store's layout. */
+export function checkedStorePrefix(prefix: string): string {
+  if (
+    !STORE_PREFIXES.some((allowed) => prefix.startsWith(allowed)) ||
+    prefix.includes('..')
+  ) {
+    throw new StoreKeyError('A listing is outside the store layout.');
+  }
+  return prefix;
 }
 
 /** R2 deletes at most this many keys in one call. */
@@ -120,13 +138,13 @@ export function r2StoreBucket(binding: R2BucketLike): StoreBucket {
         await binding.delete(checked.slice(start, start + DELETE_BATCH));
       }
     },
-    async list(prefix) {
+    async list(prefix, options = {}) {
       const objects: ListedObject[] = [];
       let cursor: string | undefined;
       do {
         const page = await binding.list({
-          prefix,
-          include: ['customMetadata'],
+          prefix: checkedStorePrefix(prefix),
+          ...(options.metadata ? { include: ['customMetadata' as const] } : {}),
           ...(cursor ? { cursor } : {}),
         });
         for (const object of page.objects) {
@@ -154,7 +172,8 @@ export function readOnlyStoreBucket(bucket: StoreBucket): StoreBucket {
     Promise.reject(new StoreReadOnlyError('This bucket is read-only.'));
   return {
     get: (key) => bucket.get(key),
-    list: (prefix) => bucket.list(prefix),
+    list: async (prefix, options) =>
+      bucket.list(checkedStorePrefix(prefix), options),
     put: refuse,
     delete: refuse,
   };
@@ -213,14 +232,16 @@ export function memoryStoreBucket(
         objects.delete(key);
       }
     },
-    async list(prefix) {
+    async list(prefix, options = {}) {
+      checkedStorePrefix(prefix);
       return [...objects.entries()]
         .filter(([key]) => key.startsWith(prefix))
         .sort(([left], [right]) => (left < right ? -1 : 1))
         .map(([key, object]) => ({
           key,
           uploaded: object.uploaded,
-          metadata: { ...object.metadata },
+          // As R2 does, metadata only when the listing asks for it.
+          metadata: options.metadata ? { ...object.metadata } : {},
         }));
     },
   };

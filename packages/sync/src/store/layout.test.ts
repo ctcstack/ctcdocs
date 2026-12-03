@@ -86,7 +86,13 @@ describe('the store module', () => {
     expect(sources.length).toBeGreaterThan(0);
     for (const name of sources) {
       const source = await readFile(new URL(name, directory), 'utf8');
-      expect(source, name).not.toMatch(/from 'node:|require\(/u);
+      const specifiers = [
+        ...source.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/gu),
+      ].map((match) => match[1]);
+      for (const specifier of specifiers) {
+        expect(specifier, name).toMatch(/^\.\/[\w-]+\.js$/u);
+      }
+      expect(source, name).not.toMatch(/\bBuffer\b|\brequire\(|\bprocess\./u);
     }
   });
 });

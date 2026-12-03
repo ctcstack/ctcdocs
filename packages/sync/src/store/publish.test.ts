@@ -132,6 +132,68 @@ describe('publish', () => {
     expect((await bucket.get(POINTER_KEY))?.etag).toBe(before?.etag);
   });
 
+  it('writes nothing at all for the state in place', async () => {
+    const bucket = memoryStoreBucket();
+    await publish(bucket, await planFor(bucket, documents), at(0));
+    let writes = 0;
+    const counting: StoreBucket = {
+      ...bucket,
+      put: async (key, bytes, options) => {
+        writes += 1;
+        return bucket.put(key, bytes, options);
+      },
+    };
+    await publish(counting, await planFor(bucket, documents), at(5));
+    expect(writes).toBe(0);
+  });
+
+  it('reads the bytes of each object only when it writes it', async () => {
+    const bucket = memoryStoreBucket();
+    const plan = await planFor(bucket, documents);
+    const read: string[] = [];
+    const lazy = {
+      ...plan,
+      objects: plan.objects.map((object) => ({
+        key: object.key,
+        bytes: async () => {
+          read.push(object.key);
+          return object.bytes as Uint8Array;
+        },
+      })),
+    };
+    await publish(bucket, lazy, at(0));
+    expect(read.sort()).toEqual(
+      plan.objects.map((object) => object.key).sort(),
+    );
+    const wrong = {
+      ...lazy,
+      from: await readPointer(bucket),
+      manifest: { ...plan.manifest, revision: 2 },
+      objects: [
+        {
+          key: defined(plan.objects[0]).key,
+          bytes: async () => new Uint8Array([9]),
+        },
+      ],
+    };
+    await expect(publish(bucket, wrong, at(1))).rejects.toBeInstanceOf(
+      StoreStateError,
+    );
+  });
+
+  it('counts its own pointer write as committed when retried', async () => {
+    const bucket = memoryStoreBucket();
+    await publish(bucket, await planFor(bucket, documents), at(0));
+    const plan = await planFor(bucket, [{ shortId: 'a1', text: 'Again' }], {
+      remove: ['b2'],
+    });
+    const first = await publish(bucket, plan, at(1));
+    // The same plan once more, as a retried step sends it.
+    const retried = await publish(bucket, plan, at(1));
+    expect(retried.committed).toBe(true);
+    expect(retried.pointer).toEqual(first.pointer);
+  });
+
   it('names a state by its content, whatever order it was built in', async () => {
     const left = memoryStoreBucket();
     const right = memoryStoreBucket();

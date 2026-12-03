@@ -130,7 +130,12 @@ describe('the R2 bucket', () => {
         metadata: { hash: shortId },
       });
     }
-    const listed = await bucket.list('md/');
+    expect(
+      (await bucket.list('md/')).every(
+        (object) => Object.keys(object.metadata).length === 0,
+      ),
+    ).toBe(true);
+    const listed = await bucket.list('md/', { metadata: true });
     expect(listed.map((object) => object.metadata.hash)).toEqual([
       'a1',
       'a2',
@@ -143,6 +148,22 @@ describe('the R2 bucket', () => {
     expect(calls.delete.map((batch) => batch.length)).toEqual([
       1000, 1000, 500,
     ]);
+  });
+});
+
+describe('listings', () => {
+  it('refuse a prefix outside the layout, in every bucket', async () => {
+    const memory = memoryStoreBucket();
+    for (const bucket of [
+      memory,
+      readOnlyStoreBucket(memory),
+      r2StoreBucket(fakeR2().binding),
+    ]) {
+      await expect(bucket.list('docs/')).rejects.toBeInstanceOf(StoreKeyError);
+      await expect(bucket.list('md/../state/')).rejects.toBeInstanceOf(
+        StoreKeyError,
+      );
+    }
   });
 });
 

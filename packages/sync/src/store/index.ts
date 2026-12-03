@@ -4,6 +4,7 @@
  * only; it must never import from Node.
  */
 export {
+  checkedStorePrefix,
   memoryStoreBucket,
   r2StoreBucket,
   readOnlyStoreBucket,
