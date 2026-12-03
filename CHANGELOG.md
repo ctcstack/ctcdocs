@@ -2,6 +2,21 @@
 
 All three packages share a version and are released together.
 
+## 0.32.1
+
+### Fixed
+
+- **A search finds a restricted document where its title puts it** (ADR-039).
+  The search check and the missing-page suggestions merged a class's search
+  bundle with Pagefind's default ranking, while the search interface ranks
+  with Starlight's. Pagefind weighs a word by its rarity within one index, so
+  a class of one page made every word in it common: a deployment's first
+  admins-only document sank below members pages that merely mention its
+  title's words, and the sync failed on a ranking no reader sees. Every merged
+  search now ranks as the search interface does.
+
+Upgrade: bump the packages and the workflow pins. Nothing else changes.
+
 ## 0.32.0
 
 ### Changed
