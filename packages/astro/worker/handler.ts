@@ -32,6 +32,11 @@ import {
   type AuthorizeContext,
   type GrantProps,
 } from './agents/authorize.js';
+import {
+  authorizeDelegation,
+  DELEGATED_MCP_PATH,
+  type Delegation,
+} from './agents/delegation.js';
 import type { DocumentIndex, DocumentStore } from './agents/documents.js';
 import { serveMcp } from './agents/tools.js';
 import { insightsAnswer } from './insights/route.js';
@@ -104,6 +109,7 @@ export interface AgentContext {
   readonly oauth: (origin: string) => AgentOAuth;
   readonly store: DocumentStore;
   readonly index: DocumentIndex;
+  readonly delegation?: Delegation | undefined;
 }
 
 /**
@@ -426,6 +432,48 @@ async function serveAgent(
   });
 }
 
+async function serveDelegated(
+  request: Request,
+  context: WorkerContext,
+  origin: string,
+  agents: AgentContext & { delegation: Delegation },
+): Promise<Response> {
+  const { map, now } = context;
+  const admitted = await authorizeDelegation(request, {
+    origin,
+    delegation: agents.delegation,
+    now,
+  });
+  if (admitted instanceof Response) {
+    return admitted;
+  }
+  const snapshot = await context.snapshot().catch(() => undefined);
+  if (!snapshot || isStale(snapshot, now())) {
+    return new Response(null, { status: 503 });
+  }
+  if (admitted.expiresAt <= now()) {
+    return new Response(null, { status: 401 });
+  }
+  const reader = personFrom(snapshot, admitted.sub);
+  if (typeof reader === 'string') {
+    return new Response(null, { status: 403 });
+  }
+  return serveMcp(
+    admitted.request,
+    {
+      map,
+      reader,
+      stale: false,
+      origin,
+      store: agents.store,
+      index: agents.index,
+      log: context.log,
+      now,
+    },
+    'delegated',
+  );
+}
+
 async function agentRoute(
   gate: Gate,
   agents: AgentContext,
@@ -567,6 +615,20 @@ async function route(
   const noStore = (response: Response) =>
     withPolicy(response, { path: url.pathname, policy: 'no-store', map });
 
+  const agents = map.site.mcp === true ? context.agents : undefined;
+  if (
+    url.pathname === DELEGATED_MCP_PATH &&
+    environment !== map.site.environments.production &&
+    agents?.delegation
+  ) {
+    return noStore(
+      await serveDelegated(request, context, environment.origin, {
+        ...agents,
+        delegation: agents.delegation,
+      }),
+    );
+  }
+
   /*
    * The brand icons are the one exception to sign-in (ADR-052): an
    * assistant's connector list fetches them without a session. Each is
@@ -579,7 +641,6 @@ async function route(
     return serveFile(context, environment.origin, request, url.pathname);
   }
 
-  const agents = map.site.mcp === true ? context.agents : undefined;
   const agentMethods = agents ? AGENT_ROUTES[url.pathname] : undefined;
   const isSignOut = url.pathname === '/auth/sign-out';
   const isSearchReport = url.pathname === INSIGHTS_SEARCH_ROUTE;

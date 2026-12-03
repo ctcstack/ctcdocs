@@ -550,3 +550,40 @@ In the Cloudflare dashboard, also verify:
 - [Workers authorization and bindings](https://developers.cloudflare.com/workers/authorization/workers/)
 - [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
 - [Workers Preview URLs](https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/)
+
+## Delegated MCP staging setup
+
+Use an isolated private staging Worker with MCP enabled and separate
+staging bindings. Choose its exact HTTPS URL ending in `/mcp/delegated`.
+The site serves this route when the Worker has the `KB_MCP_DELEGATION`
+secret. The production environment ignores this setting. The existing
+`/mcp` reader OAuth route uses its own credentials.
+
+Set `KB_MCP_DELEGATION` to a JSON object with `audience` (the exact URL),
+`issuer` (the service's configured issuer), `serviceTokenHash` (unpadded
+base64url of SHA-256 over the full service token) and `keys` (an object
+indexed by signing key ID). Each key is a public JWK with `kty: EC`,
+`crv: P-256`, and the base64url coordinates `x` and `y`. Generate the
+service token as `kbd_` followed by 32 cryptographically random bytes
+encoded as unpadded base64url. Store the token and the private signing
+key only in the calling service's secret bindings.
+
+The operator writes `delegated-mcp-actors` to the staging `KB_STATE`
+namespace as a JSON object. Its keys are immutable platform user UUIDs
+and its values are the verified Google subjects active in that site's
+directory. To revoke a mapping, remove the entry from this object. Allow
+for Workers KV propagation and confirm denial from staging. To disable
+delegation across code rollback, clear the mapping before removing the
+Worker secret. A new Google group membership or departure follows the
+directory refresh. Measure both intervals before widening access.
+
+The service sends the raw token as an `Authorization: Bearer` credential.
+In `X-User-Context` it sends a compact JWS with an ES256 header containing
+`kid` and an optional `typ` of `JWT`. The claims are `iss`, `sub`
+(the platform UUID), `aud`, `iat` and `exp` in integer epoch seconds,
+`jti` (a fresh UUID), `method` (`POST`) and `digest` (unpadded
+base64url of the SHA-256 of the exact request bytes). The server accepts
+request bodies up to 16 KiB and assertions for at most 30 seconds. Sign
+again on retry or reconnect. The stateless server responds to an
+optional standalone SSE GET with 405. Authorization errors contain no
+document metadata.

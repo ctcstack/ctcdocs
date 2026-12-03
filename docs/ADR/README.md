@@ -109,5 +109,6 @@ Rejected
   Supersedes ADR-018 in part; amended by ADR-053.
 - ADR-057: a Drive probe starts the sync when Drive changes. Supersedes
   ADR-009 in part and amends ADR-040; amended by ADR-053.
+- ADR-058: a trusted service can read as a mapped person on staging.
 
 Create a new ADR by copying `000-template.md`.

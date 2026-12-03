@@ -14,6 +14,7 @@ import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
+import { DELEGATED_ACTORS_KEY } from './agents/delegation.js';
 import type { DocumentIndex, DocumentStore } from './agents/documents.js';
 import { searchFilter, type SearchFilter } from './agents/search-filter.js';
 import { publishDocuments } from './agents/publish.js';
@@ -57,6 +58,7 @@ interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
   readonly KB_STATE: { get(key: string, type: 'json'): Promise<unknown> };
   readonly OAUTH_KV?: unknown;
+  readonly KB_MCP_DELEGATION?: string;
   readonly KB_DOCUMENTS?: DocumentStore;
   readonly KB_SEARCH?: AiSearch;
   readonly KB_STATE_DB?: StateDatabase;
@@ -136,6 +138,11 @@ function documentIndex(search: AiSearch): DocumentIndex {
   };
 }
 
+/** Cloudflare's constant-time comparison for fixed-length credential hashes. */
+const subtle: SubtleCrypto & {
+  timingSafeEqual?(left: Uint8Array, right: Uint8Array): boolean;
+} = crypto.subtle;
+
 function agentsFor(
   env: Env,
   ctx: ExecutionContextLike,
@@ -155,6 +162,14 @@ function agentsFor(
       }),
     store: KB_DOCUMENTS,
     index: documentIndex(KB_SEARCH),
+    delegation: env.KB_MCP_DELEGATION
+      ? {
+          config: env.KB_MCP_DELEGATION,
+          actors: () => env.KB_STATE.get(DELEGATED_ACTORS_KEY, 'json'),
+          sameDigest: (left, right) =>
+            subtle.timingSafeEqual?.(left, right) === true,
+        }
+      : undefined,
   };
 }
 
