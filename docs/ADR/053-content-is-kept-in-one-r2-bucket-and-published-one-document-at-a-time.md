@@ -17,8 +17,10 @@
   - ADR-039 in part: the access map is kept by the publish, not bundled into
     the Worker; a class names the rules its readers come from, not a set of
     readers; search is no longer split into Pagefind bundles per class;
-    navigation and listings are drawn for the reader, so the check of body
-    text across classes goes;
+    navigation and listings are drawn for the reader, so titles of closed
+    documents stop being shown and the check of body text across classes
+    goes; a closed document answers as an unknown address, so the refusal
+    page that names its groups goes;
   - ADR-041 in part: the site Worker no longer copies documents to R2;
   - ADR-042 in part: the objects AI Search indexes are written by the publish.
 - Amends, once the publisher lands:
@@ -129,16 +131,23 @@ name per environment, as the Workers' names are. The bucket holds:
   short IDs, each document's class and object names, the navigation tree and
   the facts its listings show.
 
-**A class names where its readers come from, never the groups.** A class is
-the set of rules that give a document its readers, by the rules' folders,
-and, for a move that waits for a rule (ADR-039), the readers the document
-had. The site Worker turns rules into groups from the configuration it was
-deployed with, and drops a group that configuration does not name: that
-group admits no one, and nothing else changes. So the map can place a
-document in a class but cannot invent readers; a change to a rule's groups
-takes effect when the site deploys, as ADR-039 says, without touching
-`md/` or the index; and only a new or removed rule, which changes which
-documents it covers, waits for a publish.
+**A class names the rules its readers come from.** A class is the set of
+rules that give a document its readers, by the rules' folders, and, for a
+move that waits for a rule (ADR-039), the groups the document had, which
+only ever narrow it. The site Worker turns rules into groups from the
+configuration it was deployed with:
+
+- **a group the configuration does not name admits no one,** and nothing
+  else changes;
+- **a document whose class does not match its place admits admins only:**
+  the map carries the folder tree, and the Worker compares the rules its
+  configuration places on the document's folders with the rules its class
+  names. A rule added, removed or moved at a deploy therefore narrows at
+  once, in either order of deploys, and the next publish settles the class.
+
+So the map can place a document in a class but cannot invent readers, and a
+change to a rule's groups takes effect when the site deploys, as ADR-039
+says, without touching `md/` or the index.
 
 **Every view is judged by the map.** A page's parts, a file, the projection,
 `fetch` and every search passage are served only while the object is the one
@@ -147,7 +156,7 @@ passage needs that and its own `class` metadata to be readable, as MCP checks
 today. An object or an index entry that lags a publish therefore hides a
 document for a while, and never opens one.
 
-**How a publish writes:**
+**How a publish writes,** in what the Workflow below calls its write step:
 
 1. `text/`, `html/` and `files/` objects, written again even if they exist.
 2. The `md/` objects of changed documents, and the deletion of removed ones.
@@ -157,7 +166,7 @@ document for a while, and never opens one.
 5. The deletion of `runs/<run ID>/`, then garbage collection against the
    pointer just written.
 
-A publish cut short before step 3 leaves the map where it was: what it wrote
+A publish cut short before write 3 leaves the map where it was: what it wrote
 is either unnamed or refused by its hash, and the next run, which still sees
 the change in Drive, does the work again. A publish over unchanged Drive
 writes nothing.
@@ -165,7 +174,7 @@ writes nothing.
 **Every run checks the store against the current manifest.** Every object
 the manifest names must exist, and a missing one makes its document changed.
 `md/` is listed with its metadata, and every object whose hash differs is
-rewritten from `text/` or deleted. A run that died between steps 2 and 3,
+rewritten from `text/` or deleted. A run that died between writes 2 and 3,
 or a pointer set back by hand, is repaired by the next run.
 
 **What is kept:**
@@ -221,12 +230,18 @@ only what changed. It also starts a run:
 - **from "Sync now"** on content health, through a service binding, at most
   once a minute.
 
-**The quiet period applies to each document.** In any run, a document edited
-in the last five minutes keeps its previous version, unless its change has
-waited twenty. Every title a publish sees becomes an address and a redirect
-for good, so a rename typed over several minutes must not be caught halfway,
-whatever started the run; and an editor's long session no longer holds back
-other documents.
+**The quiet period applies to each document and folder.** In any run, a
+document or folder changed in the last five minutes keeps its previous
+version, unless its change has waited twenty. Every title and folder name a
+publish sees becomes an address and a redirect for good, so a rename typed
+over several minutes must not be caught halfway, whatever started the run;
+and an editor's long session no longer holds back other documents.
+
+- **A held document never stays wider than its new place:** it takes the
+  narrower of its previous and its current class at once.
+- **A held change is not forgotten:** the run returns when its earliest held
+  change becomes due, and the probe starts a run at the first tick after
+  that, whether or not Drive changed again.
 
 **A publish is a Workflow:**
 
@@ -244,17 +259,19 @@ other documents.
    time; after a failure of the isolate, the documents it held are published
    one at a time, and only one that fails alone is held back.
 3. **Confirm the plan.** List Drive once more, and hold back every exported
-   document whose folder, name or modification time has changed since the
-   plan: it keeps its previous version, and the next run publishes it under
-   its new place.
+   document whose folder or name has changed since the plan, or that is no
+   longer in the selection: it keeps its previous version, narrowed as
+   above, and the next run publishes it under its new place. The documents
+   that link to a held one are rendered again from `text/` against what it
+   keeps. An edit alone changes no address or class, so it is not held.
 4. **Assemble** the manifest and the map: classes from the project's access
    rules and the readers history, the navigation tree, outbound links,
    versions.
 5. **Check** them before they count, with the Worker's own decision code and
    apart from the code that assembled them: every key under an allowlisted
    prefix, a compile-time constant; every document and file placed by the
-   map; no document readable by a group that neither its folder's rules nor
-   its readers history allow.
+   map; every group that can read a document allowed by its folders' rules
+   and, while a move waits, also by its readers history.
 6. **Write** as above.
 7. **Record** one row per changed document in D1: its short ID, when it was
    edited in Drive and when it was published. This is a kind of record
@@ -273,10 +290,12 @@ Content goes to the bucket inside the step that produced it.
 **The renderer is the site's own Markdown pipeline:** Astro's Markdown
 processor with the platform's remark plugins and Starlight's asides and
 heading links, run per document in the Workflow on `text/`. Expressive
-Code's frames for code blocks are ported to it. A link to a document that
-not every reader of the linking one may read is rendered as its permanent
-link, so the address does not name it; the text the author wrote stays, as
-part of the linking document.
+Code's frames for code blocks are ported to it. A link shows the target's
+address only when the target's rules are among the linking document's and
+no move of the target waits, which holds whatever groups the rules carry;
+any other link is rendered as the target's permanent link, so the address
+does not name it. The text the author wrote stays, as part of the linking
+document.
 
 **The secret scan is the platform's own port of the rules** the project
 scans with, since no binary runs in a Worker. It runs on a linear-time
@@ -306,10 +325,12 @@ the hand-authored pages; and the styles, scripts and fonts. They are the
 site Worker's static assets. Content is never part of a deploy.
 
 **Versions overlap by one.** The map and the parts carry a schema version.
-The site Worker accepts the current one and the one before it. A release
-deploys the site first and the publisher after it; a rollback, the
-publisher first. The directory Worker reads no map and deploys in either
-order.
+The site Worker accepts the current one and the one before it, and the
+publisher reads a manifest one version newer than its own. A release
+deploys the site first and the publisher after it. A rollback deploys the
+publisher first, and the site only once that publisher has committed a map
+in the older version. The directory Worker reads no map and deploys in
+either order.
 
 **The site Worker assembles each page:**
 
@@ -336,7 +357,8 @@ a document the reader cannot open:
 - its title appears in no list;
 - a folder appears only when it holds something the reader may read;
 - its address, a redirect or a short link to it answers as an unknown
-  address does;
+  address does, so no page names the groups that may read it; a reader who
+  needs it asks an admin, as for access in Drive;
 - a link to it from a document the reader may read is its permanent link.
 
 What its author wrote in a document the reader may read, the reader reads.
@@ -372,8 +394,8 @@ for a sync that was not started.
   Worker serving it; the rendered parts, navigation and listings compared
   with Starlight's own markup for the fixture; the scan's port compared with
   `gitleaks`.
-- **The content gate runs on every publish,** in step 5, on the manifest and
-  the map about to count.
+- **The content gate runs on every publish,** in the Workflow's check step,
+  on the manifest and the map about to count.
 - **Content health** is computed after a publish and daily, from the bucket,
   and never holds one back.
 - **A weekly layout check against the real content** is not kept: running it
@@ -466,8 +488,9 @@ head tags by kind of source. The navigation is 157 KB of an average 199 KB
 page.
 
 **Starlight cannot render from R2.** Starlight 0.41's routes and sidebar
-read only the build-time, file-based `docs` collection; `<StarlightPage>`
-can wrap other content but still draws its sidebar from that collection.
+read only the build-time, file-based `docs` collection. `<StarlightPage>`
+can wrap other content with a sidebar of its own, but still only in a build,
+so no page is rendered per request from R2.
 
 **One bucket serves AI Search.** An instance over a bucket laid out by
 document, with 60 documents of which 10 in a second class:
@@ -579,8 +602,9 @@ These lines of `AGENTS.md` change as the slices land:
 - **The map lives in a bucket the Workers can write.** Code keeps the site
   Worker to reads and resolves groups from its own configuration, but the
   boundary at rest is the Cloudflare account.
-- **A new or removed rule takes effect at the next publish,** within about
-  five minutes of its deploy.
+- **A new or moved rule shows its documents to admins only** from its
+  deploy until the next publish settles their class, within about five
+  minutes.
 - **Pages depend on R2 at request time.** Today's static assets would
   survive an R2 outage; the assembled pages survive one for at most 5
   minutes per isolate, and a page reads its parts from the bucket or the
@@ -614,6 +638,17 @@ These lines of `AGENTS.md` change as the slices land:
 - **Before slice 3:** check that renaming a Google Doc changes its
   modification time, which the quiet period per document relies on; if it
   does not, the plan also compares names.
+- **Settled in slices 3 and 4, with tests that would fail if they were
+  wrong:**
+  - the expected `md/` hash recorded in the manifest and the map, and the
+    store checked by listing, not one request per object;
+  - a content object's day before deletion counted from when the last
+    manifest that named it was replaced, not from its upload;
+  - a limit per client in front of a public deployment's daily search cap;
+  - another environment rendering again after a new version, through "Sync
+    now" from its deploy;
+  - the credential the shadow publisher needs to read the Git manifest
+    during a migration, and its removal after the switch.
 - **Slices, each one reviewable:**
   1. The converter runs in `workerd`: the ZIP reader's output limit and the
      Turndown build, with the sync's tests run in `workerd` too.
