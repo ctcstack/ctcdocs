@@ -12,8 +12,9 @@
   how the configuration names the mode and the buckets. Revised again
   2026-12-03, as the probe moved: it starts the GitHub sync only from the
   migration on (slice 6), and keeps the Drive-wide quiet period until the
-  quiet period per document lands.
-- Date: 2026-12-03
+  quiet period per document lands. Revised 2026-12-04, as the scan's port
+  landed: its engine, what it follows of `gitleaks` and what it refuses.
+- Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
   store mode only:
@@ -393,6 +394,31 @@ regular expression engine, as `gitleaks` does, so a large export cannot
 spend a step's CPU time on backtracking. CI checks the port against
 `gitleaks` on the fixture corpus, and `scan` in ADR-056's hold digests the
 port instead of the binary.
+
+The port (`@ctcstack/ctcdocs-sync/scan`) follows the release the workflows
+pin, 8.30.1, as the sync runs it (`gitleaks dir --ignore-gitleaks-allow`):
+the default rules, copied with their licence; `[extend] useDefault`,
+disabled rules and a rule laid over a default one; global, rule and
+targeted allowlists; secret groups, entropy, required rules, the filter
+that lets a specific rule win over a generic one, the decoder's five passes,
+the 100 kB chunks a file is read in, and `.gitleaksignore`. A finding names
+its rule, file and line, never the secret. The engine is `re2js`, Go's RE2
+in plain JavaScript, so every expression keeps the syntax and the linear
+time it has in `gitleaks`. A configuration it does not follow is refused
+rather than scanned with less: `[extend] path` or `url`, and a value of
+the wrong type, which `gitleaks` might coerce. Where it parts from
+`gitleaks` it reads more: it scans a file whose first bytes look binary,
+and an allowlist path that matches the scanned folder itself, which makes
+`gitleaks` skip every file, exempts nothing. The parity test runs both
+over the fixture's documents and text generated from a fixed seed, with
+every rule's keywords, encoded values and files read in several chunks, and
+must find the same rules on the same lines.
+
+Its cost is the engine's: 64 ms for 100 kB of prose that wakes the common
+rules, and about 1.2 s for 100 kB that holds a keyword of every one of the
+222 rules, for each pass of the decoder that finds something to decode. A
+document's step stays far within the Workflow's CPU limit; the measurement
+is repeated on the largest real export before slice 5 deploys.
 
 **Images are stored as the sync converts them,** cropped as ADR-031 says.
 Resizing and WebP through the Images binding is a slice of its own,

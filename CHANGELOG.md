@@ -6,6 +6,16 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **The secret scan, ported from gitleaks (ADR-053).**
+  `@ctcstack/ctcdocs-sync/scan`, web-standard, scans a file as
+  `gitleaks dir --ignore-gitleaks-allow` 8.30.1 does, so the publisher can
+  scan each document it publishes without a binary: the default rules,
+  `[extend] useDefault`, allowlists, entropy, secret groups, required rules,
+  the decoder and `.gitleaksignore`, on `re2js`, which keeps RE2's syntax and
+  linear time. A finding names its rule, file and line, never the secret, and
+  a configuration the port does not follow is refused. CI compares it with
+  the gitleaks binary over a generated corpus. The publisher does not run it
+  yet.
 - **The probe in the publisher (ADR-053, ADR-057).** A store-mode
   project's publisher runs the Drive probe on its own five-minute cron, in
   one Durable Object, and starts the publish Workflow when what the sync

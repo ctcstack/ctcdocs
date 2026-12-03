@@ -68,6 +68,15 @@ describe('the publisher Worker in workerd', () => {
     });
   }, 120_000);
 
+  it('runs the gitleaks port as Node does', async () => {
+    const response = await worker.fetch('http://publisher/scan-check');
+
+    expect(await response.json()).toEqual([
+      { ruleId: 'zebra', path: 'docs/page.md', line: 1 },
+      { ruleId: 'zebra', path: 'docs/page.md', line: 3 },
+    ]);
+  });
+
   it('starts no second run within a minute of the last', async () => {
     const again = await worker.fetch('http://publisher/publish', {
       method: 'POST',

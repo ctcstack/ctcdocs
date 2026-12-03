@@ -28,6 +28,7 @@
         "src/{index,cli,main}.ts",
         "src/probe/index.ts",
         "src/publisher/index.ts",
+        "src/scan/index.ts",
         "src/store/index.ts"
       ]
     },
