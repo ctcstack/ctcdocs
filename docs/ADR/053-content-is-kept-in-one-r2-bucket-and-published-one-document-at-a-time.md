@@ -767,7 +767,12 @@ For a project in the store mode; a Git project keeps what it has.
            files and facts, which the sync and the publisher share, with
            its layout in the store, tested in `workerd`;
         2. the publisher Worker and its Workflow, and a bucket name per
-           environment;
+           environment, in two pull requests: first the assembly of the
+           manifest, the map and `md/` from the plan and the converted
+           documents, a pure function with the readers rules the sync
+           uses, tested in Node and `workerd`; then the Worker, the
+           Workflow, the mode and the bucket in the configuration, and a
+           whole publish run locally;
         3. the probe in the publisher of a store project, which starts the
            GitHub sync as well while the project migrates; a Git project's
            probe stays in its directory Worker;
@@ -783,7 +788,8 @@ For a project in the store mode; a Git project keeps what it has.
      by the site Worker, navigation and listings per reader, search through
      AI Search with its limits, and how the local site reads the bucket.
   5. Content health and the reports from the bucket, after each publish and
-     daily, with the probe's age.
+     daily, with the probe's age, and the Workflow's record of each publish
+     in D1 (its step 7).
   6. A project's move to the store, for a project that chooses it: the
      manifest seeded from Git and checked, both pipelines side by side and
      compared, the switch, then a repository without content or its

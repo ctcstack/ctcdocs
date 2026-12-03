@@ -14,9 +14,16 @@ export {
 } from '../planning/plan-run.js';
 export {
   planFromStore,
+  type StorePlan,
   type StorePlanInput,
   type StorePlanRecord,
 } from '../planning/store-plan.js';
+export {
+  assemblePublish,
+  type AssembledPublish,
+  type AssembleInput,
+  RENDERER_VERSION,
+} from './assemble.js';
 export {
   type ConvertedFacts,
   storeDocument,

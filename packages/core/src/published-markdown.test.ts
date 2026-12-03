@@ -87,6 +87,13 @@ describe('published Markdown', () => {
     ).toThrow('ownership marker');
   });
 
+  it('projects a body without a marker when none is expected, as the store keeps text', () => {
+    const body = 'See [target](/d/a1b2c3/).';
+    expect(
+      publishedMarkdownBody({ ...input(body), body, ownershipHeader: '' }),
+    ).toBe(publishedMarkdownBody(input(body)));
+  });
+
   it('supports an empty generated document', () => {
     const result = serializePublishedMarkdown({
       ...input(''),

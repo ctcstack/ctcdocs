@@ -3,10 +3,7 @@ import { posix, resolve } from 'node:path';
 
 import {
   chainReaders,
-  chainRules,
   fetchCharacterLimit,
-  folderChain,
-  nextPublishedReaders,
   parseCorpusStructure,
   PROJECT_LAYOUT,
   widensReaders,
@@ -100,7 +97,6 @@ import {
   loadManifest,
   NORMALIZER_VERSION,
   serializeManifest,
-  type ManifestHeldDocument,
   type SyncedDocumentRecord,
   type SyncManifest,
 } from './manifest.js';
@@ -124,6 +120,8 @@ import {
   planRun,
   SyncSelectionError,
 } from './planning/plan-run.js';
+import { heldRecords } from './planning/held-records.js';
+import { documentReaders } from './planning/published-readers.js';
 import { PhaseTimer, type SyncTimings } from './phase-timer.js';
 
 const MANIFEST_PATH = PROJECT_LAYOUT.manifestFile;
@@ -308,15 +306,9 @@ export function recordPublishedReaders(
       candidate.documents[id] = record;
       continue;
     }
-    const resolved = chainReaders(record.googleParentId, rules, corpus);
-    const chain = folderChain(record.googleParentId, corpus);
     const before = existing.documents[id];
-    const next = nextPublishedReaders(
-      {
-        readers: resolved.kind === 'readers' ? resolved.readers : [],
-        chain,
-        rules: chainRules(chain, rules),
-      },
+    const next = documentReaders(
+      record.googleParentId,
       before?.publishedReaders === undefined
         ? undefined
         : {
@@ -324,6 +316,8 @@ export function recordPublishedReaders(
             ...(before.publishedChain ? { chain: before.publishedChain } : {}),
             ...(before.readersHeld ? { held: before.readersHeld } : {}),
           },
+      rules,
+      corpus,
     );
     if (next.held) {
       held.add(id);
@@ -457,69 +451,6 @@ async function mapWithConcurrency<TInput, TOutput>(
     ),
   );
   return output;
-}
-
-/** Holds a run records, so the next one need not export them again. */
-const RECORDED_HOLDS: ReadonlySet<string> = new Set([
-  'export-too-large',
-  'download-restricted',
-  'content-rejected',
-]);
-
-/**
- * What the manifest records of the documents this run held: why, and at
- * which Drive version, and for a secret scan finding under which scan setup;
- * without a setup such a hold is not recorded, and is tried every run. A
- * targeted run tried one document and keeps the rest as an earlier run
- * recorded them.
- */
-function heldRecords(
-  existing: SyncManifest,
-  selection: InventorySelection,
-  held: ReadonlyMap<string, HeldDocument>,
-  targetedFileId: string | undefined,
-  scanSetup: string | undefined,
-): Record<string, ManifestHeldDocument> | undefined {
-  if (targetedFileId) {
-    const rest = Object.fromEntries(
-      Object.entries(existing.held ?? {}).filter(
-        ([fileId]) => fileId !== targetedFileId,
-      ),
-    );
-    return Object.keys(rest).length > 0 ? rest : undefined;
-  }
-  const modifiedTimes = new Map(
-    selection.documents.map((document) => [
-      document.item.id,
-      document.item.modifiedTime,
-    ]),
-  );
-  const records = Object.fromEntries(
-    [...held].flatMap(([fileId, hold]) => {
-      const modifiedTime = modifiedTimes.get(fileId);
-      if (!modifiedTime) {
-        return [];
-      }
-      const scan =
-        hold.reason === 'secret-found' && scanSetup !== undefined
-          ? { scan: scanSetup }
-          : undefined;
-      return RECORDED_HOLDS.has(hold.reason) || scan
-        ? [
-            [
-              fileId,
-              {
-                reason: hold.reason as ManifestHeldDocument['reason'],
-                ...(hold.detail ? { detail: hold.detail } : {}),
-                googleModifiedTime: modifiedTime,
-                ...scan,
-              },
-            ] as const,
-          ]
-        : [];
-    }),
-  );
-  return Object.keys(records).length > 0 ? records : undefined;
 }
 
 function manifestsMatchExceptGeneratedAt(
@@ -1388,13 +1319,13 @@ async function synchronize(
       : folders,
     redirects,
   };
-  const heldInManifest = heldRecords(
-    existingManifest,
-    inventory.selection,
+  const heldInManifest = heldRecords({
+    recorded: existingManifest.held,
+    selection: inventory.selection,
     held,
     targetedFileId,
-    run.scanSetup,
-  );
+    scanSetup: run.scanSetup,
+  });
   if (heldInManifest) {
     candidateManifest.held = heldInManifest;
   }

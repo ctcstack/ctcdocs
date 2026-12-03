@@ -64,6 +64,7 @@ export {
   MAP_SCHEMA_VERSION,
   type MapDocument,
   type MapFolder,
+  mapOfManifest,
   parseStoreMap,
   serializeStoreMap,
   type StoreMap,

@@ -205,7 +205,9 @@ export async function publishedState(
           order: document.order,
           class: document.class,
           md: document.objects.md,
-          parts: document.objects.parts,
+          ...(document.objects.parts === undefined
+            ? {}
+            : { parts: document.objects.parts }),
           files: document.objects.files,
         },
       ]),

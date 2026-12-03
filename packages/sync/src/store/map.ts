@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { type StoreClass } from './access.js';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import { HASH, mapKey } from './layout.js';
+import { type PublishedManifest } from './manifest.js';
 import {
   ADDRESS,
   CLASS_ID,
@@ -62,8 +63,8 @@ const documentSchema = z
     class: z.string().regex(CLASS_ID),
     /** The hash its `md/` object must carry to be served or searched. */
     md: z.string().regex(HASH),
-    /** Its rendered parts. */
-    parts: storeKey('html/'),
+    /** Its rendered parts, once the renderer writes them (slice 4). */
+    parts: storeKey('html/').optional(),
     /** Its images and files, sorted. */
     files: sortedList(storeKey('files/')),
   })
@@ -100,7 +101,7 @@ export interface MapDocument {
   readonly order: number | null;
   readonly class: string;
   readonly md: string;
-  readonly parts: string;
+  readonly parts?: string;
   readonly files: readonly string[];
 }
 
@@ -138,4 +139,63 @@ export async function serializeStoreMap(
 ): Promise<{ key: string; bytes: Uint8Array }> {
   const bytes = canonicalJson(parseStoreMap(map));
   return { key: mapKey(await sha256Hex(bytes)), bytes };
+}
+
+/**
+ * The map a manifest gives: each document by short ID with what serving
+ * needs, the folders below the root, the classes, and each redirect whose
+ * target is a published document. The check step compares the two apart
+ * from this, so a mistake here is caught before it is written.
+ */
+export function mapOfManifest(manifest: PublishedManifest): StoreMap {
+  const shortIds = new Map<string, string>();
+  const documents: Record<string, MapDocument> = {};
+  for (const [fileId, document] of Object.entries(manifest.documents)) {
+    shortIds.set(fileId, document.shortId);
+    documents[document.shortId] = {
+      address: document.address,
+      title: document.title,
+      ...(document.description === undefined
+        ? {}
+        : { description: document.description }),
+      modified: document.googleModifiedTime,
+      format: document.format,
+      folder: document.googleParentId,
+      order: document.order,
+      class: document.class,
+      md: document.objects.md,
+      ...(document.objects.parts === undefined
+        ? {}
+        : { parts: document.objects.parts }),
+      files: document.objects.files,
+    };
+  }
+  const folders: Record<string, MapFolder> = {};
+  for (const [id, folder] of Object.entries(manifest.folders)) {
+    if (id === manifest.rootFolderId || folder.googleParentId === null) {
+      continue;
+    }
+    folders[id] = {
+      parent: folder.googleParentId,
+      label: folder.label,
+      order: folder.order,
+      ...(folder.address === undefined ? {} : { address: folder.address }),
+      ...(folder.shortId === undefined ? {} : { shortId: folder.shortId }),
+    };
+  }
+  const redirects: Record<string, string> = {};
+  for (const [address, redirect] of Object.entries(manifest.redirects)) {
+    const shortId = shortIds.get(redirect.googleFileId);
+    if (shortId !== undefined) {
+      redirects[address] = shortId;
+    }
+  }
+  return {
+    schemaVersion: MAP_SCHEMA_VERSION,
+    root: manifest.rootFolderId,
+    classes: manifest.classes,
+    folders,
+    documents,
+    redirects,
+  };
 }

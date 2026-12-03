@@ -166,7 +166,8 @@ const documentSchema = z
       .object({
         text: storeKey('text/'),
         md: z.string().regex(HASH),
-        parts: storeKey('html/'),
+        /** Its rendered parts, once the renderer writes them (slice 4). */
+        parts: storeKey('html/').optional(),
         files: sortedList(storeKey('files/')),
       })
       .strict(),
@@ -252,7 +253,9 @@ export function storeIndexOfDocuments(
   const md: Record<string, string> = {};
   for (const document of Object.values(documents)) {
     objects.add(document.objects.text);
-    objects.add(document.objects.parts);
+    if (document.objects.parts !== undefined) {
+      objects.add(document.objects.parts);
+    }
     for (const file of document.objects.files) {
       objects.add(file);
     }
