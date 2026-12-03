@@ -86,6 +86,16 @@ export interface HtmlArchiveConversion {
 export interface HtmlArchiveConversionOptions {
   documentId: string;
   documentTitle: string;
+  /**
+   * What the body names an image by, from its SHA-256 and extension. By
+   * default its path beside the generated page; the publisher names it by
+   * its key in the store (ADR-053).
+   */
+  assetReference?: (asset: {
+    hash: string;
+    extension: string;
+    fileName: string;
+  }) => string;
 }
 
 export class HtmlArchiveConversionError extends Error {
@@ -821,9 +831,12 @@ export function convertHtmlArchive(
   const markdown = createTurndownService().turndown(
     turndownInput(sanitized.turndownHtml),
   );
+  // An image may name only a file this conversion wrote, as it named it.
+  const written = new Set(sanitized.assets.map((asset) => asset.markdownPath));
   const normalized = normalizeMarkdown(markdown, options.documentTitle, {
     allowHtml: true,
     allowImages: true,
+    isImageUrl: (url) => written.has(url),
   });
 
   return {
@@ -984,7 +997,13 @@ function sanitizeArchive(
       asset = {
         bytes: validated.bytes,
         hash: `sha256:${hash}`,
-        markdownPath: `../../../assets/generated/${options.documentId}/${fileName}`,
+        markdownPath: options.assetReference
+          ? options.assetReference({
+              hash,
+              extension: validated.extension,
+              fileName,
+            })
+          : `../../../assets/generated/${options.documentId}/${fileName}`,
         mimeType: validated.mimeType,
         repositoryPath: `${PROJECT_LAYOUT.generatedAssetsDirectory}/${options.documentId}/${fileName}`,
       };

@@ -17,3 +17,14 @@ export {
   type StorePlanInput,
   type StorePlanRecord,
 } from '../planning/store-plan.js';
+export {
+  type ConvertedFacts,
+  storeDocument,
+  type StoreDocumentInput,
+  type StoredDocument,
+  type StoredPrevious,
+} from './document.js';
+export {
+  documentFailure,
+  type DocumentSources,
+} from '../conversion/convert-document.js';

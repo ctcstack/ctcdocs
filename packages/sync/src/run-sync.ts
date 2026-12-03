@@ -8,7 +8,6 @@ import {
   folderChain,
   nextPublishedReaders,
   parseCorpusStructure,
-  PLATFORM_ROUTES,
   PROJECT_LAYOUT,
   widensReaders,
   type AccessConfiguration,
@@ -17,12 +16,7 @@ import {
 } from '@ctcstack/ctcdocs-core';
 
 import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
-import { extractSafeZipEntries, UnsafeZipError } from './archive/safe-zip.js';
-import { IMAGE_VERSION } from './assets/crop-png.js';
-import {
-  IMAGE_FILE_EXTENSIONS,
-  UnsafeAssetError,
-} from './assets/validate-asset.js';
+import { IMAGE_FILE_EXTENSIONS } from './assets/validate-asset.js';
 import type {
   DocumentSecretScan,
   ScanFinding,
@@ -31,9 +25,15 @@ import { SecretScanError } from './automation/secret-scan.js';
 import type { SyncContext } from './project-context.js';
 import type { SyncConfiguration } from './config.js';
 import {
-  convertHtmlArchive,
-  HtmlArchiveConversionError,
-} from './conversion/html-archive-converter.js';
+  convertDocument,
+  type DocumentExporter,
+  type ConvertedDocument,
+  type DocumentInspector,
+  documentFailure,
+  generatedAssetsDirectory,
+  type PreviousPage,
+  sourceUrl,
+} from './conversion/convert-document.js';
 import {
   createAiDocsIndex,
   serializeAiDocsIndex,
@@ -69,20 +69,9 @@ import {
   serializeRedirectMap,
 } from './generation/redirects.js';
 import type { GoogleAccessTokenProvider } from './google/auth.js';
-import {
-  GoogleDocsClient,
-  type GoogleDocumentStructure,
-} from './google/docs-client.js';
+import { GoogleDocsClient } from './google/docs-client.js';
 import { GoogleDriveClient } from './google/drive-client.js';
-import {
-  documentName,
-  GOOGLE_DRIVE_PDF_MIME_TYPE,
-  GOOGLE_SHEETS_MIME_TYPE,
-  GOOGLE_VIDS_MIME_TYPE,
-  mediaKind,
-  spreadsheetFormat,
-} from './google/drive-types.js';
-import { GoogleApiError } from './google/google-api-error.js';
+import { documentName } from './google/drive-types.js';
 import {
   InventoryGraphError,
   type InventorySelection,
@@ -102,20 +91,8 @@ import {
   pdfFactsSchema,
   recordedFacts,
   sheetFactsSchema,
-  type GeneratedMediaFacts,
-  type GeneratedPdfFacts,
-  type GeneratedSheetFacts,
 } from './markdown/generated-document.js';
 import { parseMarkdown } from './markdown/parse-markdown.js';
-import {
-  collectMarkdownLinkUrls,
-  detectMarkdownFallbackReasons,
-} from './markdown/analyze-markdown.js';
-import {
-  MarkdownNormalizationError,
-  normalizeMarkdown,
-} from './markdown/normalize-markdown.js';
-import { rewriteInternalGoogleLinks } from './links/rewrite-internal-links.js';
 import {
   CONVERTER_VERSION,
   documentFormat,
@@ -131,19 +108,8 @@ import { compareNavigationSiblings } from './navigation-order.js';
 import { findNameScriptIssues } from './name-scripts.js';
 import { parseOrderedLabel } from './ordered-label.js';
 import { writeGeneratedOutputAtomically } from './output/atomic-writer.js';
-import {
-  looksLikePdf,
-  MAX_READ_BYTES,
-  MAX_SITE_FILE_BYTES,
-  PDF_TEXT_VERSION,
-  pdfTextToMarkdown,
-  readPdfText,
-} from './pdf/read-pdf.js';
+import { MAX_READ_BYTES } from './pdf/read-pdf.js';
 import { validateGeneratedOutput } from './output/validate-generated-output.js';
-import { mediaPage } from './media/media-page.js';
-import { readDelimited } from './sheet/read-delimited.js';
-import { readXlsx } from './sheet/read-xlsx.js';
-import { SHEET_VERSION, workbookToMarkdown } from './sheet/sheet-markdown.js';
 import {
   createTitleReport,
   outdatedTitleFacts,
@@ -159,22 +125,10 @@ import {
   SyncSelectionError,
 } from './planning/plan-run.js';
 import { PhaseTimer, type SyncTimings } from './phase-timer.js';
-import { slugifySegment } from './slug.js';
 
 const MANIFEST_PATH = PROJECT_LAYOUT.manifestFile;
 const SIDEBAR_PATH = `${PROJECT_LAYOUT.generatedSourceDirectory}/sidebar.ts`;
 const REDIRECTS_PATH = `${PROJECT_LAYOUT.generatedSourceDirectory}/redirects.ts`;
-
-interface MarkdownExporter {
-  exportMarkdown(fileId: string): Promise<Uint8Array>;
-  exportHtmlZip?(fileId: string): Promise<Uint8Array>;
-  /** A Google Sheet as an Excel workbook (ADR-046). */
-  exportXlsx?(fileId: string): Promise<Uint8Array>;
-}
-
-interface DocumentInspector {
-  inspectDocument(fileId: string): Promise<GoogleDocumentStructure>;
-}
 
 interface FileDownloader {
   downloadFile(fileId: string, maxBytes: number): Promise<Uint8Array>;
@@ -191,7 +145,7 @@ export interface RunSyncOptions {
 
 export interface RunSyncDependencies extends InventoryRunDependencies {
   inventoryResult?: InventoryRunResult;
-  markdownExporter?: MarkdownExporter;
+  markdownExporter?: DocumentExporter;
   documentInspector?: DocumentInspector;
   fileDownloader?: FileDownloader;
   docsBaseUrl?: string;
@@ -319,36 +273,6 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
   }
 }
 
-function sourceUrl(fileId: string, mimeType: string): string {
-  const id = encodeURIComponent(fileId);
-  if (mimeType === GOOGLE_SHEETS_MIME_TYPE) {
-    return `https://docs.google.com/spreadsheets/d/${id}/edit`;
-  }
-  if (mimeType === GOOGLE_VIDS_MIME_TYPE) {
-    return `https://docs.google.com/videos/d/${id}/edit`;
-  }
-  return mimeType === GOOGLE_DRIVE_PDF_MIME_TYPE ||
-    spreadsheetFormat(mimeType) !== undefined ||
-    mediaKind(mimeType) !== undefined
-    ? `https://drive.google.com/file/d/${id}/view`
-    : `https://docs.google.com/document/d/${id}/edit`;
-}
-
-/** The largest spreadsheet file the sync reads (ADR-046). */
-const MAX_SHEET_BYTES = 50 * 1024 * 1024;
-
-/**
- * The published PDF's file name: its title in Latin letters and digits, so a
- * download is named after the document, or `document.pdf` when the title has
- * none to offer.
- */
-function pdfFileName(title: string): string {
-  const slug = slugifySegment(title).slice(0, 80).replace(/-+$/u, '');
-  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(slug)
-    ? `${slug}.pdf`
-    : 'document.pdf';
-}
-
 /** What a PDF's page cannot show, by the warning its record carries. */
 const PDF_TEXT_WARNINGS: Readonly<Record<string, string | undefined>> = {
   'pdf:no_text': undefined,
@@ -468,10 +392,6 @@ function incompleteSheet(record: SyncedDocumentRecord): IncompleteDocument[] {
 
 function generatedMarkdownPath(fileId: string): string {
   return `${PROJECT_LAYOUT.generatedDocumentsDirectory}/${fileId}.md`;
-}
-
-function generatedAssetsDirectory(fileId: string): string {
-  return `${PROJECT_LAYOUT.generatedAssetsDirectory}/${fileId}`;
 }
 
 /**
@@ -784,48 +704,6 @@ async function buildSectionIndexPages(
 }
 
 /**
- * Why one document cannot be published, when the cause is the document itself
- * and would stop it again on the next attempt: it is too large for Google to
- * export, its owner turned off downloading, or it holds content conversion
- * refuses. Such a document is held back and the rest of the corpus is
- * published (ADR-026). Anything else — authentication, permission, rate
- * limits, the network, a server error — says nothing about the document and
- * still stops the run.
- */
-function documentFailure(
-  error: unknown,
-  fileId: string,
-): HeldDocument | undefined {
-  if (error instanceof GoogleApiError) {
-    if (error.fileId !== fileId) {
-      return undefined;
-    }
-    if (error.category === 'export_size_limit') {
-      return { reason: 'export-too-large' };
-    }
-    if (error.category === 'download_restricted') {
-      return { reason: 'download-restricted' };
-    }
-    return undefined;
-  }
-  if (error instanceof MarkdownNormalizationError) {
-    return {
-      reason: 'content-rejected',
-      detail: `Markdown normalization: ${[...new Set(error.issues.map((issue) => issue.code))].sort().join(', ')}`,
-    };
-  }
-  // Their messages name a kind of problem, never document content.
-  if (
-    error instanceof UnsafeZipError ||
-    error instanceof UnsafeAssetError ||
-    error instanceof HtmlArchiveConversionError
-  ) {
-    return { reason: 'content-rejected', detail: error.message };
-  }
-  return undefined;
-}
-
-/**
  * Answers a repeated request for a file from the first one. A run that holds a
  * document back plans again without it, and the documents it had already
  * exported are not fetched from Google a second time.
@@ -847,7 +725,7 @@ function remember<TValue>(
 interface ResolvedRun {
   runTimestamp: string;
   inventory: InventoryRunResult;
-  exporter: MarkdownExporter;
+  exporter: DocumentExporter;
   inspector: DocumentInspector;
   /** Downloads a PDF, up to the most the sync reads. */
   downloader: { downloadFile(fileId: string): Promise<Uint8Array> };
@@ -855,26 +733,6 @@ interface ResolvedRun {
   secretScan?: DocumentSecretScan;
   /** What the scan's findings depend on, read once for the run (ADR-056). */
   scanSetup?: string;
-}
-
-/** A document's page before its frontmatter and record are written. */
-interface ConvertedDocument {
-  body: string;
-  description?: string;
-  removedTitleHeading: boolean;
-  assets: ExistingAsset[];
-  exportMode: SyncedDocumentRecord['exportMode'];
-  warnings: string[];
-  titleFacts: NonNullable<GoogleDocumentStructure['titleFacts']> | null;
-  pdf?: GeneratedPdfFacts;
-  sheet?: GeneratedSheetFacts;
-  media?: GeneratedMediaFacts;
-  sourceChecksum?: string;
-  pdfTextVersion?: number;
-  sheetVersion?: number;
-  undescribedImages?: number;
-  croppedImages?: number;
-  imageVersion?: number;
 }
 
 export async function runBasicMarkdownSync(
@@ -1116,8 +974,7 @@ async function synchronize(
   heldBefore: ReadonlyMap<string, HeldDocument>,
 ): Promise<SyncRunResult> {
   const { markdownHeader, repositoryRoot, site, sourceHeader } = context;
-  const { runTimestamp, inventory, exporter, inspector, downloader, timer } =
-    run;
+  const { runTimestamp, inventory, timer } = run;
   timer.startPass();
   const planStart = timer.now();
   const existingManifest = await loadManifest(
@@ -1234,371 +1091,50 @@ async function synchronize(
     };
   });
 
-  /** A Google Doc's body and images, from its Markdown or HTML export. */
-  const convertGoogleDocument = async (
-    planned: PlannedDocument,
-    title: string,
-  ): Promise<ConvertedDocument> => {
-    const [markdownExport, structure] = await Promise.all([
-      exporter.exportMarkdown(planned.selected.item.id),
-      inspector.inspectDocument(planned.selected.item.id),
-    ]);
-    const fallbackReasons = new Set<string>(
-      detectMarkdownFallbackReasons(markdownExport),
-    );
-    if (structure.hasEmbeddedDrawings) {
-      fallbackReasons.add('embedded_drawing');
+  /** The page a document was last published with, when it is as recorded. */
+  const previousPage = (planned: PlannedDocument): PreviousPage | undefined => {
+    const record = planned.existingRecord;
+    const content = planned.existingContent;
+    if (!record || content === undefined || planned.existingOutputInvalid) {
+      return undefined;
     }
-    if (
-      structure.hasImages ||
-      structure.inlineObjectCount > 0 ||
-      structure.positionedObjectCount > 0
-    ) {
-      fallbackReasons.add('media_object');
-    }
-
-    let normalized: {
-      body: string;
-      description?: string;
-      removedTitleHeading: boolean;
-    };
-    let assets: ExistingAsset[] = [];
-    let exportMode: SyncedDocumentRecord['exportMode'] = 'markdown';
-    let warnings: string[];
-    let undescribedImages: number | undefined;
-    let croppedImages: number | undefined;
-    if (fallbackReasons.size > 0) {
-      if (!exporter.exportHtmlZip) {
-        throw new Error(
-          'HTML ZIP export is required for this document but is unavailable.',
+    return {
+      exportMode: record.exportMode,
+      title: record.displayTitle,
+      description: record.description,
+      warnings: record.warnings,
+      sourceChecksum: record.sourceChecksum,
+      pdfTextVersion: record.pdfTextVersion,
+      sheetVersion: record.sheetVersion,
+      page: () => {
+        const body = extractGeneratedDocumentBody(content, markdownHeader);
+        return Promise.resolve(
+          body === undefined
+            ? undefined
+            : {
+                body,
+                pdf: recordedFacts(content, 'pdf', pdfFactsSchema),
+                sheet: recordedFacts(content, 'sheet', sheetFactsSchema),
+                files: planned.existingAssets.map((asset) => asset.bytes),
+              },
         );
-      }
-      const conversion = convertHtmlArchive(
-        extractSafeZipEntries(
-          await exporter.exportHtmlZip(planned.selected.item.id),
-        ),
-        {
-          documentId: planned.selected.item.id,
-          documentTitle: title,
-        },
-      );
-      normalized = {
-        body: conversion.body,
-        ...(conversion.description
-          ? { description: conversion.description }
-          : {}),
-        removedTitleHeading: conversion.removedTitleHeading,
-      };
-      assets = conversion.assets.map((asset) => ({
-        bytes: asset.bytes,
-        repositoryPath: asset.repositoryPath,
-      }));
-      exportMode = 'hybrid';
-      ({ undescribedImages, croppedImages } = conversion);
-      warnings = [
-        ...[...fallbackReasons].sort().map((reason) => `fallback:${reason}`),
-        ...conversion.warnings,
-      ];
-    } else {
-      const converted = normalizeMarkdown(markdownExport, title);
-      normalized = converted;
-      warnings = converted.warnings;
-    }
-    const rewritten = rewriteInternalGoogleLinks(normalized.body, linkTargets);
-    return {
-      body: rewritten.body,
-      ...(normalized.description
-        ? { description: normalized.description }
-        : {}),
-      removedTitleHeading: normalized.removedTitleHeading,
-      assets,
-      exportMode,
-      warnings: [...new Set([...warnings, ...rewritten.warnings])].sort(),
-      titleFacts: structure.titleFacts ?? null,
-      ...(undescribedImages === undefined ? {} : { undescribedImages }),
-      ...(croppedImages === undefined ? {} : { croppedImages }),
-      ...(exportMode === 'hybrid' ? { imageVersion: IMAGE_VERSION } : {}),
-    };
-  };
-
-  /**
-   * A PDF's page (ADR-027): the file itself when the site can serve it, and
-   * its text, for search and for agents. A file Drive reports unchanged is not
-   * downloaded again: its published text and file are reused, under its
-   * current name.
-   */
-  const convertPdf = async (
-    planned: PlannedDocument,
-    title: string,
-  ): Promise<ConvertedDocument> => {
-    const { item } = planned.selected;
-    const sourceChecksum = item.sha256Checksum
-      ? `sha256:${item.sha256Checksum}`
-      : undefined;
-    const fileName = pdfFileName(title);
-    const assetPath = `${generatedAssetsDirectory(item.id)}/${fileName}`;
-    const common = {
-      removedTitleHeading: false,
-      exportMode: 'pdf' as const,
-      titleFacts: null,
-      ...(sourceChecksum ? { sourceChecksum } : {}),
-      pdfTextVersion: PDF_TEXT_VERSION,
-    };
-
-    const recorded = planned.existingRecord;
-    if (
-      recorded?.exportMode === 'pdf' &&
-      sourceChecksum !== undefined &&
-      recorded.sourceChecksum === sourceChecksum &&
-      recorded.pdfTextVersion === PDF_TEXT_VERSION &&
-      !planned.existingOutputInvalid &&
-      planned.existingContent !== undefined
-    ) {
-      const facts = recordedFacts(
-        planned.existingContent,
-        'pdf',
-        pdfFactsSchema,
-      );
-      const body = extractGeneratedDocumentBody(
-        planned.existingContent,
-        markdownHeader,
-      );
-      const [published, ...others] = planned.existingAssets;
-      if (
-        facts &&
-        body !== undefined &&
-        others.length === 0 &&
-        (facts.file === undefined) === (published === undefined)
-      ) {
-        return {
-          ...common,
-          body,
-          ...(recorded.description
-            ? { description: recorded.description }
-            : {}),
-          assets: published
-            ? [{ repositoryPath: assetPath, bytes: published.bytes }]
-            : [],
-          warnings: recorded.warnings,
-          pdf: {
-            ...(published ? { file: fileName } : {}),
-            bytes: facts.bytes,
-            pages: facts.pages,
-          },
-        };
-      }
-    }
-
-    const size = item.size === undefined ? undefined : Number(item.size);
-    if (size !== undefined && size > MAX_READ_BYTES) {
-      return {
-        ...common,
-        body: '',
-        assets: [],
-        warnings: ['pdf:too_large_to_read'],
-        pdf: { bytes: size, pages: null },
-      };
-    }
-    const bytes = await downloader.downloadFile(item.id);
-    if (!looksLikePdf(bytes)) {
-      throw new UnsafeAssetError('The file is not a PDF.');
-    }
-    const text = await readPdfText(bytes);
-    const markdown = pdfTextToMarkdown(text.pages, title);
-    const onSite = bytes.byteLength <= MAX_SITE_FILE_BYTES;
-    return {
-      ...common,
-      body: markdown.body,
-      ...(markdown.description ? { description: markdown.description } : {}),
-      assets: onSite ? [{ repositoryPath: assetPath, bytes }] : [],
-      warnings: [
-        ...(text.unreadable
-          ? [`pdf:${text.unreadable}`]
-          : markdown.hasText
-            ? []
-            : ['pdf:no_text']),
-        ...(markdown.truncated ? ['pdf:text_truncated'] : []),
-        ...(onSite ? [] : ['pdf:not_on_site']),
-      ].sort(),
-      pdf: {
-        ...(onSite ? { file: fileName } : {}),
-        bytes: bytes.byteLength,
-        pages: text.pageCount,
       },
-    };
-  };
-
-  /**
-   * A spreadsheet's page (ADR-046): its visible sheets as tables, and how its
-   * formulas calculate. A Google Sheet is exported as a workbook; an uploaded
-   * file Drive reports unchanged is not downloaded again, and its page is
-   * reused with its links brought up to date.
-   */
-  const convertSheet = async (
-    planned: PlannedDocument,
-    title: string,
-  ): Promise<ConvertedDocument> => {
-    const { item } = planned.selected;
-    const format = spreadsheetFormat(item.mimeType);
-    const sourceChecksum =
-      format !== 'google-sheets' && item.sha256Checksum
-        ? `sha256:${item.sha256Checksum}`
-        : undefined;
-    const common = {
-      removedTitleHeading: false,
-      assets: [],
-      exportMode: 'sheet' as const,
-      titleFacts: null,
-      ...(sourceChecksum ? { sourceChecksum } : {}),
-      sheetVersion: SHEET_VERSION,
-    };
-    const linked = (body: string, warnings: readonly string[]) => {
-      const rewritten = rewriteInternalGoogleLinks(body, linkTargets, {
-        compactTables: true,
-      });
-      return {
-        body: rewritten.body,
-        warnings: [...new Set([...warnings, ...rewritten.warnings])].sort(),
-      };
-    };
-
-    /*
-     * The page is reused only as it would be written again: under the same
-     * title, which decides a caption it leaves out and its description, and
-     * with every link to another page still leading to one. A link to a
-     * document that has left the site cannot be turned back into its Google
-     * address from the page, so the file is read again.
-     */
-    const recorded = planned.existingRecord;
-    const linksStillLead = (body: string) =>
-      collectMarkdownLinkUrls(body).every((url) => {
-        if (!url.startsWith(`/${PLATFORM_ROUTES.permanentLinks}/`)) {
-          return true;
-        }
-        const path = url.replace(/[?#].*$/u, '');
-        return publishedPermanentLinks.has(
-          path.endsWith('/') ? path : `${path}/`,
-        );
-      });
-    if (
-      recorded?.exportMode === 'sheet' &&
-      sourceChecksum !== undefined &&
-      recorded.sourceChecksum === sourceChecksum &&
-      recorded.sheetVersion === SHEET_VERSION &&
-      recorded.displayTitle === title &&
-      !planned.existingOutputInvalid &&
-      planned.existingContent !== undefined
-    ) {
-      const facts = recordedFacts(
-        planned.existingContent,
-        'sheet',
-        sheetFactsSchema,
-      );
-      const body = extractGeneratedDocumentBody(
-        planned.existingContent,
-        markdownHeader,
-      );
-      if (facts && body !== undefined && linksStillLead(body)) {
-        return {
-          ...common,
-          ...linked(
-            body,
-            recorded.warnings.filter((warning) => warning.startsWith('sheet:')),
-          ),
-          ...(recorded.description
-            ? { description: recorded.description }
-            : {}),
-          sheet: facts,
-        };
-      }
-    }
-
-    let bytes: Uint8Array;
-    if (format === 'google-sheets') {
-      if (!exporter.exportXlsx) {
-        throw new Error('Spreadsheet export is unavailable.');
-      }
-      bytes = await exporter.exportXlsx(item.id);
-    } else {
-      const size = item.size === undefined ? undefined : Number(item.size);
-      if (size !== undefined && size > MAX_SHEET_BYTES) {
-        throw new UnsafeAssetError(
-          'The spreadsheet is larger than the 50 MB the site reads.',
-        );
-      }
-      bytes = await downloader.downloadFile(item.id);
-      if (bytes.byteLength > MAX_SHEET_BYTES) {
-        throw new UnsafeAssetError(
-          'The spreadsheet is larger than the 50 MB the site reads.',
-        );
-      }
-    }
-    let markdown;
-    try {
-      const workbook =
-        format === 'csv' || format === 'tsv'
-          ? readDelimited(bytes, title, format === 'tsv')
-          : readXlsx(bytes);
-      markdown = workbookToMarkdown(workbook, title);
-    } catch (error: unknown) {
-      if (error instanceof UnsafeAssetError) {
-        throw error;
-      }
-      /*
-       * Reading a spreadsheet is reading a file someone uploaded, in a shape
-       * no test foresaw. Whatever stops it holds back that one spreadsheet
-       * (ADR-026), named by the kind of error and never by its content, and
-       * the rest of the site is published.
-       */
-      throw new UnsafeAssetError(
-        `The spreadsheet could not be converted (${error instanceof Error ? error.name : 'unknown error'}).`,
-        { cause: error },
-      );
-    }
-    return {
-      ...common,
-      ...linked(markdown.body, markdown.warnings),
-      ...(markdown.description ? { description: markdown.description } : {}),
-      sheet: {
-        sheets: markdown.sheets,
-        formulas: markdown.formulas,
-        googleSheet: format === 'google-sheets',
-      },
-    };
-  };
-
-  /**
-   * A recording's page (ADR-047), from the metadata the inventory already
-   * holds: the file is never downloaded. Its description's links are
-   * rewritten as a document's are.
-   */
-  const convertMedia = (planned: PlannedDocument): ConvertedDocument => {
-    const page = mediaPage(planned.selected.item);
-    const rewritten = rewriteInternalGoogleLinks(page.body, linkTargets);
-    return {
-      body: rewritten.body,
-      ...(page.description ? { description: page.description } : {}),
-      removedTitleHeading: false,
-      assets: [],
-      exportMode: page.facts.kind,
-      warnings: rewritten.warnings,
-      titleFacts: null,
-      media: page.facts,
-      sourceChecksum: page.checksum,
     };
   };
 
   const exportDocument = async (planned: PlannedDocument) => {
     const { item } = planned.selected;
     const title = parseOrderedLabel(documentName(item)).label;
-    const converted =
-      item.mimeType === GOOGLE_DRIVE_PDF_MIME_TYPE
-        ? await convertPdf(planned, title)
-        : spreadsheetFormat(item.mimeType) !== undefined
-          ? await convertSheet(planned, title)
-          : mediaKind(item.mimeType) !== undefined
-            ? convertMedia(planned)
-            : await convertGoogleDocument(planned, title);
+    const converted = await convertDocument(
+      {
+        item,
+        title,
+        linkTargets,
+        publishedPermanentLinks,
+        previous: previousPage(planned),
+      },
+      run,
+    );
     const folderPath = planned.selected.path
       .slice(1, -1)
       .map((segment) => parseOrderedLabel(segment).label);

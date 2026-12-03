@@ -5,7 +5,13 @@ import {
   type DocumentFormat,
 } from '@ctcstack/ctcdocs-core';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { z } from 'zod';
+import type { z } from 'zod';
+
+import type {
+  GeneratedMediaFacts,
+  GeneratedPdfFacts,
+  GeneratedSheetFacts,
+} from '../store/page-facts.js';
 
 export interface GeneratedDocumentInput {
   title: string;
@@ -28,52 +34,14 @@ export interface GeneratedDocumentInput {
   media?: GeneratedMediaFacts;
 }
 
-/*
- * What a page that publishes a Drive file says about it in its frontmatter.
- * The schemas are the one statement of each shape: the sync writes them, reads
- * them back to reuse a page, and validates them before publishing.
- */
-
-/** What the page of a PDF says about the file (ADR-027). */
-export const pdfFactsSchema = z.strictObject({
-  /** The published file's name in the document's asset directory. */
-  file: z
-    .string()
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*\.pdf$/u)
-    .optional(),
-  bytes: z.number().int().nonnegative(),
-  pages: z.number().int().nonnegative().nullable(),
-});
-
-/** What the page of a spreadsheet says about it (ADR-046). */
-export const sheetFactsSchema = z.strictObject({
-  /** Sheets the page shows. */
-  sheets: z.number().int().nonnegative(),
-  /** Cells with a formula the page shows. */
-  formulas: z.number().int().nonnegative(),
-  /**
-   * A Google Sheet, which opens in Google Sheets rather than Drive. Absent
-   * from a page written before 0.22.1, which the next sync writes again.
-   */
-  googleSheet: z.boolean().optional(),
-});
-
-/**
- * What the page of a recording says about it (ADR-047), each fact `null` when
- * Drive does not report it.
- */
-export const mediaFactsSchema = z.strictObject({
-  kind: z.enum(['video', 'audio']),
-  /** A Google Vids video, which plays in Google Vids rather than Drive. */
-  vids: z.boolean(),
-  seconds: z.number().int().positive().nullable(),
-  width: z.number().int().positive().nullable(),
-  height: z.number().int().positive().nullable(),
-});
-
-export type GeneratedPdfFacts = z.infer<typeof pdfFactsSchema>;
-export type GeneratedSheetFacts = z.infer<typeof sheetFactsSchema>;
-export type GeneratedMediaFacts = z.infer<typeof mediaFactsSchema>;
+export {
+  type GeneratedMediaFacts,
+  type GeneratedPdfFacts,
+  type GeneratedSheetFacts,
+  mediaFactsSchema,
+  pdfFactsSchema,
+  sheetFactsSchema,
+} from '../store/page-facts.js';
 
 /**
  * The facts a generated page recorded in its frontmatter under `key`, when

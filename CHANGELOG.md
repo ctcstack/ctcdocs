@@ -44,6 +44,16 @@ All three packages share a version and are released together.
   drift apart while they run side by side. Both run in `workerd`, checked
   against Node. The store manifest also records each document's folder path,
   what its links point at, and the root folder.
+- **The publisher converts a document as the sync does (ADR-053).** One
+  function, `convertDocument`, turns what Drive exports into a page's body,
+  files and facts for the sync and the publisher alike: a Doc from its
+  Markdown or HTML export, a PDF, a spreadsheet and a recording, reusing an
+  unchanged PDF or spreadsheet's previous page. `storeDocument` lays the
+  result out as the store keeps it: the body under `text/`, named by its
+  hash, with each image named by its key in the store, and each file under
+  `files/`. The store manifest records the facts a page's frontmatter held
+  for a PDF, a spreadsheet or a recording. It runs in `workerd`, checked
+  against Node for every kind of document.
 
 ### Changed
 

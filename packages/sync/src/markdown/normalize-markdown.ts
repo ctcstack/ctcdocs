@@ -50,6 +50,11 @@ export interface NormalizedMarkdown {
 export interface MarkdownNormalizationOptions {
   allowHtml?: boolean;
   allowImages?: boolean;
+  /**
+   * Which image URLs are allowed, where images are: by default a path beside
+   * the generated page. The HTML converter allows exactly the files it wrote.
+   */
+  isImageUrl?: (url: string) => boolean;
 }
 
 function textFromNode(node: Root | RootContent): string {
@@ -149,7 +154,8 @@ function validateNodes(
       issues.push({ code: 'unsupported_image' });
     } else if (
       node.type === 'image' &&
-      (!options.allowImages || !isGeneratedAssetUrl(node.url))
+      (!options.allowImages ||
+        !(options.isImageUrl ?? isGeneratedAssetUrl)(node.url))
     ) {
       issues.push({
         code: options.allowImages ? 'unsafe_url' : 'unsupported_image',

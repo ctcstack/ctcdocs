@@ -31,6 +31,11 @@ import {
   sortedList,
   storeKey,
 } from './schema-parts.js';
+import {
+  mediaFactsSchema,
+  pdfFactsSchema,
+  sheetFactsSchema,
+} from './page-facts.js';
 import { type StoreIndex } from './state.js';
 
 /** The manifest schema this code writes. */
@@ -103,7 +108,11 @@ const documentSchema = z
       'video',
       'audio',
     ]),
-    /** SHA-256 of what was exported from Drive, as the sync records it. */
+    /**
+     * SHA-256 of its body and files as the store keeps them. The Git sync
+     * records the same hash over its page, whose images are named otherwise,
+     * so the two agree only for a document without images.
+     */
     contentHash: checksum,
     sourceChecksum: checksum.optional(),
     pdfTextVersion: z.number().int().positive().optional(),
@@ -112,6 +121,13 @@ const documentSchema = z
     croppedImages: z.number().int().nonnegative().optional(),
     imageVersion: z.number().int().positive().optional(),
     warnings: sortedList(z.string().min(1)),
+    /**
+     * What its page says of a PDF, a spreadsheet or a recording, as a
+     * generated page's frontmatter did (ADR-027, ADR-046, ADR-047).
+     */
+    pdf: pdfFactsSchema.optional(),
+    sheet: sheetFactsSchema.optional(),
+    media: mediaFactsSchema.optional(),
     /**
      * The readers it was last published with (ADR-039) and the folder chain
      * it was published from; `held` is the chain it moved to, and the rules
@@ -155,7 +171,16 @@ const documentSchema = z
       })
       .strict(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (document) =>
+      (document.format === 'pdf') === (document.pdf !== undefined) &&
+      (document.format === 'sheet') === (document.sheet !== undefined) &&
+      (document.media === undefined
+        ? document.format !== 'video' && document.format !== 'audio'
+        : document.media.kind === document.format),
+    { message: 'A document records the facts its format has, and no others.' },
+  );
 
 const folderSchema = z
   .object({

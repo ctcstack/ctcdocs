@@ -134,4 +134,34 @@ describe('Markdown normalization', () => {
       }),
     ).toThrow(MarkdownNormalizationError);
   });
+
+  it('permits only the images a caller names, where it names them', () => {
+    const key = `files/document/${'a'.repeat(64)}.png`;
+    const isImageUrl = (url: string) => url === key;
+    expect(
+      normalizeMarkdown(`![safe](${key})\n`, 'Title', {
+        allowImages: true,
+        isImageUrl,
+      }).body,
+    ).toContain(key);
+    for (const unsafe of [
+      `files/other/${'a'.repeat(64)}.png`,
+      '../../../assets/generated/document/image-001.png',
+    ]) {
+      expect(
+        () =>
+          normalizeMarkdown(`![unsafe](${unsafe})\n`, 'Title', {
+            allowImages: true,
+            isImageUrl,
+          }),
+        unsafe,
+      ).toThrow(MarkdownNormalizationError);
+    }
+    expect(() =>
+      normalizeMarkdown(`![safe](${key})\n`, 'Title', { isImageUrl }),
+    ).toThrow(MarkdownNormalizationError);
+    expect(() =>
+      normalizeMarkdown(`![safe](${key})\n`, 'Title', { allowImages: true }),
+    ).toThrow(MarkdownNormalizationError);
+  });
 });
