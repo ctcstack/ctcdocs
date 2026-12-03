@@ -181,8 +181,13 @@ export function generatedAssetsDirectory(fileId: string): string {
 }
 
 /**
- * Why a document is held back for a failure of its own (ADR-026), or
- * `undefined` when the failure is not its own and stops the run.
+ * Why one document cannot be published, when the cause is the document itself
+ * and would stop it again on the next attempt: it is too large for Google to
+ * export, its owner turned off downloading, or it holds content conversion
+ * refuses. Such a document is held back and the rest of the corpus is
+ * published (ADR-026). Anything else — authentication, permission, rate
+ * limits, the network, a server error — says nothing about the document and
+ * still stops the run.
  */
 export function documentFailure(
   error: unknown,

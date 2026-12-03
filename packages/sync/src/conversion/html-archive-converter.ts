@@ -831,9 +831,12 @@ export function convertHtmlArchive(
   const markdown = createTurndownService().turndown(
     turndownInput(sanitized.turndownHtml),
   );
+  // An image may name only a file this conversion wrote, as it named it.
+  const written = new Set(sanitized.assets.map((asset) => asset.markdownPath));
   const normalized = normalizeMarkdown(markdown, options.documentTitle, {
     allowHtml: true,
     allowImages: true,
+    isImageUrl: (url) => written.has(url),
   });
 
   return {

@@ -108,7 +108,11 @@ const documentSchema = z
       'video',
       'audio',
     ]),
-    /** SHA-256 of what was exported from Drive, as the sync records it. */
+    /**
+     * SHA-256 of its body and files as the store keeps them. The Git sync
+     * records the same hash over its page, whose images are named otherwise,
+     * so the two agree only for a document without images.
+     */
     contentHash: checksum,
     sourceChecksum: checksum.optional(),
     pdfTextVersion: z.number().int().positive().optional(),

@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { PDF_TEXT_VERSION } from '../pdf/read-pdf.js';
 import { sha256Hex } from '../store/canonical.js';
 import { fileKey, textKey } from '../store/layout.js';
-import type { PublishedDocument } from '../store/manifest.js';
+import {
+  parsePublishedManifest,
+  type PublishedDocument,
+  storeIndexOfDocuments,
+} from '../store/manifest.js';
+import { publishedState } from '../test-support/published-state.js';
 import {
   CASES,
   IMAGE,
@@ -167,6 +172,34 @@ describe('storeDocument', () => {
       expect(await runStoreCase(storeCase(name)), name).toEqual(
         await runStoreCase(storeCase(name)),
       );
+    }
+  });
+
+  it('gives facts the store manifest accepts, for every kind of document', async () => {
+    const { manifest } = await publishedState();
+    const placed = manifest.documents['doc-open'];
+    if (!placed) {
+      throw new Error('The state has no doc-open.');
+    }
+    for (const name of Object.keys(CASES)) {
+      const { facts } = await runStoreCase(storeCase(name));
+      const document: PublishedDocument = {
+        ...placed,
+        ...facts,
+        objects: { ...placed.objects, ...facts.objects },
+      };
+      const documents = { ...manifest.documents, 'doc-open': document };
+      const candidate = {
+        ...manifest,
+        documents,
+        store: storeIndexOfDocuments(documents),
+      };
+      expect(
+        parsePublishedManifest(JSON.parse(JSON.stringify(candidate))).documents[
+          'doc-open'
+        ],
+        name,
+      ).toEqual(document);
     }
   });
 });

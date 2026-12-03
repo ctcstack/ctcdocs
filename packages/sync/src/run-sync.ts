@@ -704,15 +704,6 @@ async function buildSectionIndexPages(
 }
 
 /**
- * Why one document cannot be published, when the cause is the document itself
- * and would stop it again on the next attempt: it is too large for Google to
- * export, its owner turned off downloading, or it holds content conversion
- * refuses. Such a document is held back and the rest of the corpus is
- * published (ADR-026). Anything else — authentication, permission, rate
- * limits, the network, a server error — says nothing about the document and
- * still stops the run.
- */
-/**
  * Answers a repeated request for a file from the first one. A run that holds a
  * document back plans again without it, and the documents it had already
  * exported are not fetched from Google a second time.
