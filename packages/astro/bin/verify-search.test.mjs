@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+
+import { close, createIndex } from 'pagefind';
 
 import {
   buildSearchCases,
   casesByBundle,
+  findInMergedIndex,
   isTitleAlone,
   resultPath,
   sitePathOf,
   unindexedElements,
   withoutUnindexed,
+  writeBundle,
 } from './verify-search.mjs';
 
 const documentOf = (title, slug) => ({ title, slug });
@@ -246,4 +252,43 @@ test('the home page may be indexed with the full stop Pagefind adds', () => {
   assert.equal(isTitleAlone('Example [DOCS]', 'Example [DOCS]'), true);
   assert.equal(isTitleAlone('Example Docs. Recent', 'Example Docs'), false);
   assert.equal(isTitleAlone('Example', 'Example Docs'), false);
+});
+
+test('a one-page class keeps its place among many members pages that mention its words', async () => {
+  // Pagefind weighs a word by its rarity within one index, so in a class
+  // bundle of one page every word is as common as a word can be. Ranked as
+  // Pagefind ranks by default, the class's page sank below members pages that
+  // mention its title's words once in a long body; readers never see that
+  // ranking, and the check must not judge by it (ADR-039).
+  const distRoot = await mkdtemp(join(tmpdir(), 'ctcdocs-merged-'));
+  const filler =
+    'policy process team sales carrier quote lead form report tool review billing support guide account manager campaign budget ';
+  const page = (title, body) =>
+    `<html lang="en"><body data-pagefind-body><h1>${title}</h1><p>${body}</p></body></html>`;
+  try {
+    const members = (await createIndex()).index;
+    for (let number = 0; number < 300; number += 1) {
+      const mentions = number < 20 ? 'admin visibility check' : '';
+      await members.addHTMLFile({
+        url: `/members-${number}/`,
+        content: page(`Note ${number}`, filler.repeat(10) + mentions),
+      });
+    }
+    await writeBundle(members, join(distRoot, 'pagefind'));
+    const restricted = (await createIndex()).index;
+    await restricted.addHTMLFile({
+      url: '/restricted/zebra-admin-visibility-check/',
+      content: page('Zebra admin visibility check', 'A short test page.'),
+    });
+    await writeBundle(restricted, join(distRoot, 'pagefind-0a1b2c3d'));
+    await findInMergedIndex(
+      distRoot,
+      '/pagefind-0a1b2c3d/',
+      'Zebra admin visibility check',
+      '/restricted/zebra-admin-visibility-check/',
+    );
+  } finally {
+    await close();
+    await rm(distRoot, { recursive: true, force: true });
+  }
 });

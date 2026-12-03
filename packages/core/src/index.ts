@@ -10,6 +10,7 @@ export {
   permanentLinkPath,
   PROJECT_LAYOUT,
   RESERVED_SLUGS,
+  SEARCH_RANKING,
   resolvePermanentLink,
   SHORT_ID_PATTERN,
 } from './project-layout.js';

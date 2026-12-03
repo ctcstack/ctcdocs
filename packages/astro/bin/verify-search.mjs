@@ -18,6 +18,7 @@ import {
   findProjectRoot,
   MEMBERS_CLASS,
   PROJECT_LAYOUT,
+  SEARCH_RANKING,
 } from '@ctcstack/ctcdocs-core';
 import * as cheerio from 'cheerio';
 import { close, createIndex } from 'pagefind';
@@ -133,7 +134,10 @@ async function withSearchIndex(bundleRoot, run) {
   moduleUrl.searchParams.set('test-run', crypto.randomUUID());
   const pagefind = await import(moduleUrl.href);
   try {
-    await pagefind.options({ basePath: server.baseUrl });
+    await pagefind.options({
+      basePath: server.baseUrl,
+      ranking: SEARCH_RANKING,
+    });
     await run(pagefind);
   } finally {
     await pagefind.destroy();
@@ -295,7 +299,12 @@ async function expectNoResult(pagefind, query, path) {
   );
 }
 
-/** The members bundle with another class's bundle merged, as a reader sees it. */
+/**
+ * The members bundle with another class's bundle merged, as a reader sees it:
+ * ranked as the search interface ranks, the merged index included. Pagefind's
+ * own ranking buried a one-page class's document below members pages that
+ * merely mention its words, which no reader ever sees (ADR-039).
+ */
 async function withMergedIndex(distRoot, bundle, run) {
   const membersRoot = resolve(distRoot, 'pagefind');
   await assertBundleIsComplete(membersRoot);
@@ -307,13 +316,26 @@ async function withMergedIndex(distRoot, bundle, run) {
   try {
     await pagefind.options({
       basePath: new URL('pagefind/', server.baseUrl).href,
+      ranking: SEARCH_RANKING,
     });
-    await pagefind.mergeIndex(new URL(bundle.slice(1), server.baseUrl).href);
+    await pagefind.mergeIndex(new URL(bundle.slice(1), server.baseUrl).href, {
+      ranking: SEARCH_RANKING,
+    });
     await run(pagefind);
   } finally {
     await pagefind.destroy();
     await server.close();
   }
+}
+
+/**
+ * Fails unless a search of the members bundle with `bundle` merged, as its
+ * readers search, puts `path` among the first results for `query`.
+ */
+export async function findInMergedIndex(distRoot, bundle, query, path) {
+  await withMergedIndex(distRoot, bundle, (pagefind) =>
+    expectResult(pagefind, query, path),
+  );
 }
 
 async function verifyBuiltIndex(distRoot) {
@@ -341,9 +363,7 @@ async function verifyBuiltIndex(distRoot) {
       }
     });
     const [bundle, query, path] = restricted[0];
-    await withMergedIndex(distRoot, bundle, (pagefind) =>
-      expectResult(pagefind, query, path),
-    );
+    await findInMergedIndex(distRoot, bundle, query, path);
   }
   return cases.length;
 }
@@ -534,7 +554,7 @@ async function verifyExclusions(distRoot) {
  * bundle is taken as bytes instead and written here, where Node's own write is
  * the signal.
  */
-async function writeBundle(index, bundleRoot) {
+export async function writeBundle(index, bundleRoot) {
   const { errors, files } = await index.getFiles();
   assert.deepEqual(errors, []);
   assert(files.length > 0, 'Pagefind produced an empty bundle.');

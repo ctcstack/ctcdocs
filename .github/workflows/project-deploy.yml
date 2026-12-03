@@ -280,6 +280,14 @@ jobs:
       (inputs.candidate_verified && needs.verify.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # One deployment of an environment at a time, whichever workflow called
+    # this one: a merge's deployment and a sync's run in different workflows,
+    # and in parallel the older commit could finish last and put back the
+    # site the newer one had replaced. Queued, they finish in order, and the
+    # first step below drops a commit the branch has moved past.
+    concurrency:
+      group: ctcdocs-deploy-${{ inputs.wrangler_environment }}
+      cancel-in-progress: false
     environment:
       name: ${{ inputs.deploy_environment }}
       url: ${{ steps.target.outputs.url }}
@@ -290,6 +298,39 @@ jobs:
         with:
           ref: ${{ inputs.candidate_sha || github.sha }}
           persist-credentials: false
+
+      # A newer commit on the branch is deployed by the run its own push or
+      # sync started, which waits behind this one; deploying this commit
+      # after it would put back the older site. Only a branch that has
+      # strictly moved past the commit drops it: an unknown answer, or a
+      # commit that is not behind, deploys as before.
+      - name: Drop a commit the branch has moved past
+        id: current
+        env:
+          DEPLOY_COMMIT: ${{ inputs.candidate_sha || github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          if [[ "${GITHUB_REF_TYPE}" != "branch" ]]; then
+            echo "superseded=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if ! status="$(gh api "repos/${REPOSITORY}/compare/${DEPLOY_COMMIT}...${BRANCH}" --jq .status)"; then
+            echo "::warning::Could not compare ${DEPLOY_COMMIT} with ${BRANCH}; deploying it."
+            echo "superseded=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          if [[ "${status}" == "ahead" ]]; then
+            head="$(gh api "repos/${REPOSITORY}/commits/${BRANCH}" --jq .sha || echo "a newer commit")"
+            echo "::notice::${BRANCH} has moved past ${DEPLOY_COMMIT} to ${head}; its own run deploys it, so this one is not deployed."
+            echo "superseded=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "superseded=false" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Resolve the configured deployment target
         id: target
@@ -305,24 +346,28 @@ jobs:
           } >> "${GITHUB_OUTPUT}"
 
       - name: Install pnpm
+        if: steps.current.outputs.superseded != 'true'
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
         with:
           version: ${{ inputs.pnpm_version }}
           run_install: false
 
       - name: Install Node.js
+        if: steps.current.outputs.superseded != 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
 
       - name: Locate the pnpm store
+        if: steps.current.outputs.superseded != 'true'
         id: pnpm-store
         shell: bash
         run: echo "path=$(pnpm store path --silent)" >> "${GITHUB_OUTPUT}"
 
       # Cached by this workflow; the first job's store step explains why.
       - name: Restore the pnpm store
+        if: steps.current.outputs.superseded != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -331,10 +376,12 @@ jobs:
           key: ctcdocs-pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.pnpm_version }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install locked dependencies
+        if: steps.current.outputs.superseded != 'true'
         run: pnpm install --frozen-lockfile
 
       # Reuses optimized images; see the note on the first build's cache.
       - name: Restore optimized images
+        if: steps.current.outputs.superseded != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.astro/assets
@@ -343,6 +390,7 @@ jobs:
             ctcdocs-astro-assets-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
       - name: Build static assets from the verified commit
+        if: steps.current.outputs.superseded != 'true'
         run: pnpm build
 
       # The scheduled Worker that keeps the directory snapshot (ADR-040),
@@ -350,7 +398,7 @@ jobs:
       # reads more groups, so the site is never ahead of the groups it names,
       # and if it cannot be deployed the site is left as it was.
       - name: Deploy the directory refresh
-        if: hashFiles('wrangler.directory.jsonc') != ''
+        if: steps.current.outputs.superseded != 'true' && hashFiles('wrangler.directory.jsonc') != ''
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -386,6 +434,7 @@ jobs:
       # requires; the migrations are append-only, so a rollback of the Worker
       # runs on the schema as it is.
       - name: Apply the state database migrations
+        if: steps.current.outputs.superseded != 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -419,6 +468,7 @@ jobs:
           done
 
       - name: Deploy with Wrangler
+        if: steps.current.outputs.superseded != 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -462,7 +512,16 @@ jobs:
           SITE_URL: ${{ steps.target.outputs.url }}
           WORKER_NAME: ${{ steps.target.outputs.worker }}
           WRANGLER_ENVIRONMENT: ${{ inputs.wrangler_environment }}
+          SUPERSEDED: ${{ steps.current.outputs.superseded }}
         run: |
+          if [[ "${SUPERSEDED}" == "true" ]]; then
+            {
+              echo "## Deployment"
+              echo
+              echo "- Commit: \`${DEPLOY_COMMIT}\`, not deployed: the branch has moved past it and its newer commit is deployed by its own run."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
           {
             echo "## Deployment"
             echo

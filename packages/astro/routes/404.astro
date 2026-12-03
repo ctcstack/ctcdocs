@@ -44,7 +44,7 @@ import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core';
 
 <script>
   import { searchesFor } from '../scripts/missing-page-searches';
-  import { readableBundles } from '../scripts/search-bundles';
+  import { readableBundles, SEARCH_RANKING } from '../scripts/search-bundles';
 
   interface PagefindResultData {
     url: string;
@@ -53,7 +53,11 @@ import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core';
   }
 
   interface Pagefind {
-    mergeIndex(bundlePath: string): Promise<void>;
+    options(options: { ranking: typeof SEARCH_RANKING }): Promise<void>;
+    mergeIndex(
+      bundlePath: string,
+      options: { ranking: typeof SEARCH_RANKING },
+    ): Promise<void>;
     search(term: string): Promise<{
       results: Array<{ data(): Promise<PagefindResultData> }>;
     }>;
@@ -69,9 +73,11 @@ import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core';
       try {
         const bundle = '/pagefind/pagefind.js';
         const pagefind = (await import(/* @vite-ignore */ bundle)) as Pagefind;
+        // Ranked as the search interface ranks, every merged index included.
+        await pagefind.options({ ranking: SEARCH_RANKING });
         // The bundles of the reader's other access classes (ADR-039).
         for (const extra of await readableBundles()) {
-          await pagefind.mergeIndex(extra);
+          await pagefind.mergeIndex(extra, { ranking: SEARCH_RANKING });
         }
         let results: PagefindResultData[] = [];
         for (const terms of searches) {
