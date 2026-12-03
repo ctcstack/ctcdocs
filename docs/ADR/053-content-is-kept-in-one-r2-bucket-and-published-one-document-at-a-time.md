@@ -15,18 +15,21 @@
   - ADR-010 in part: the Markdown projection is a stored object without front
     matter, not a page Astro prerenders;
   - ADR-039 in part: the access map is kept by the publish, not bundled into
-    the Worker; search is no longer split into Pagefind bundles per class;
-    navigation and listings are drawn for the reader;
+    the Worker; a class names the rules its readers come from, not a set of
+    readers; search is no longer split into Pagefind bundles per class;
+    navigation and listings are drawn for the reader, so the check of body
+    text across classes goes;
   - ADR-041 in part: the site Worker no longer copies documents to R2;
   - ADR-042 in part: the objects AI Search indexes are written by the publish.
-- Amends:
-  - ADR-057: the probe moves into the publisher and starts its Workflow. The
-    pause between runs and the Actions budget go; the quiet period and the
-    longest wait stay;
+- Amends, once the publisher lands:
+  - ADR-040: the directory Worker reads the groups its deployed
+    configuration names, and gives the probe back;
+  - ADR-050: a publish record joins the kinds of record;
   - ADR-056: the scan in a Workflow is a port of the rules, and `scan`
     digests the port;
-  - ADR-050: a publish record joins the kinds of record.
-- Restores ADR-040: the directory Worker keeps the directory snapshot only.
+  - ADR-057: the probe moves into the publisher and starts its Workflow. The
+    quiet period applies to each document; the pause between runs and the
+    Actions budget go.
 
 ## Context
 
@@ -39,7 +42,7 @@ reader of the repository reads them all.
 
 **A publish rebuilds the whole site for one edit.** A document changes; the
 run converts it, builds every page with Astro, checks the whole build and
-deploys both Workers. In GitHub a run costs 10 to 12 billed Actions minutes,
+deploys both Workers. In GitHub a run costs 11 to 12 billed Actions minutes,
 which is why the probe pauses half an hour between runs and keeps a monthly
 budget (ADR-057). A container publisher measured 3.8 minutes for one
 document, 56% of it the build, and 7.4 minutes for a full re-export. Every
@@ -50,27 +53,31 @@ site Worker copies each document's Markdown projection to an R2 bucket that
 AI Search indexes (ADR-041, ADR-042).
 
 **People and agents read one document in two forms.** An agent reads its
-Markdown projection: a title heading, links to other documents' Markdown,
-long tables in parts (ADR-042, ADR-046). A person reads the page rendered
-from the document's own Markdown inside the site's layout. Both derive from
-the same converted text.
+Markdown projection: a title heading and links to other documents' Markdown
+(ADR-010), and long tables in parts (ADR-046). A person reads the page
+rendered from the document's own Markdown inside the site's layout. Both
+derive from the same converted text.
 
 **What Cloudflare offers, checked on 2026-12-02:**
 
 - AI Search indexes only the R2 keys its `include_items` patterns match, so
   one bucket can hold files it must not index. A sync job, started at most
   every 30 seconds, reindexes the objects that changed and drops deleted
-  ones. An instance has at most five metadata fields.
-- A Workflow runs durable steps with retries, each within a step's CPU time.
-  Its steps share one isolate's 128 MB. Cloudflare keeps what a step returns,
-  up to 1 MiB, with step names and errors, as the Workflow's state.
+  ones. An instance has at most five metadata fields, returned with each
+  result. Instances created since 2026-11-02 sync every 24 hours unless set
+  otherwise; 15 minutes is the shortest interval.
+- A Workflow runs durable steps with retries, each within a step's CPU time,
+  30 seconds by default and up to 5 minutes. Its steps run in an isolate
+  whose 128 MB is shared with whatever else it runs. Cloudflare keeps what a
+  step returns, up to 1 MiB, with step names and errors, for the Workflow's
+  retention: 7 days by default.
 - An R2 binding cannot be made read-only.
 
 **Constraints:**
 
 - **The manifest holds state Drive cannot give back:** stable addresses,
-  rename redirects, short IDs (ADR-005, ADR-021, ADR-022) and the readers
-  history that keeps a move from widening readers (ADR-039).
+  rename redirects, short IDs (ADR-005, ADR-006, ADR-021, ADR-022) and the
+  readers history that keeps a move from widening readers (ADR-039).
 - **A document that fails for a reason of its own keeps its previous
   version** (ADR-026); any other failure stops the run.
 - **Every Google identity is read-only.**
@@ -85,10 +92,9 @@ the same converted text.
 
 ### One bucket, one text, two views
 
-**The project's R2 bucket, named in `deployment.contentBucket`, is the
-store.** Nothing generated is committed to Git. Each environment has its own
-bucket, publisher and AI Search instance, as it has its own Workers, all
-reading the same Drive. The bucket holds:
+**The store is an R2 bucket of the environment's own.** Nothing generated
+is committed to Git. `deployment.contentBucket`, one name today, becomes a
+name per environment, as the Workers' names are. The bucket holds:
 
 | Key                            | What it is                                                      |
 | ------------------------------ | --------------------------------------------------------------- |
@@ -99,72 +105,87 @@ reading the same Drive. The bucket holds:
 | `state/manifest-<hash>.json`   | The manifest                                                    |
 | `state/map-<hash>.json`        | The access map the site Worker reads                            |
 | `state/current.json`           | The pointer to the current and the previous manifest and map    |
-| `runs/<run ID>/…`              | A run's working files, deleted when it ends                     |
+| `runs/<run ID>/…`              | A run's working files                                           |
 | `reports/…`                    | Content health and the latest publish report                    |
 
-- **`text/` is the canonical text.** It is named by its hash and never
-  changes, so a re-render, a re-projection or a recovery needs no Drive. It
-  has no front matter: the facts front matter held live in the manifest.
-- **`md/` is derived from `text/`** by the projection ADR-042 and ADR-046
-  define, without front matter. AI Search indexes it with `class`, `title`,
-  `short_id` and `hash` as metadata. MCP `fetch` and the Markdown projection
-  serve it.
-- **`html/` and `files/` never change,** named by the hash of their bytes. A
-  part carries no script or style and links no layout asset, so a code
-  release never leaves a stored page pointing at assets that are gone, and
-  the page's content security policy stays the shell's.
+- **`text/` is the canonical text,** without front matter: the facts front
+  matter held live in the manifest. Links to other documents are stored as
+  their permanent links.
+- **`md/` is derived from `text/`** by the projection ADR-010, ADR-042 and
+  ADR-046 define, without front matter. AI Search indexes it with `class`,
+  `title`, `short_id` and `hash` as metadata, where `hash` digests the
+  projection's bytes with its class, title and short ID, as ADR-041's copy
+  does: a rename, a move or a new projection changes it. MCP `fetch` and the
+  Markdown projection serve it.
+- **`text/`, `html/` and `files/` are named by the hash of their bytes** and
+  never change. A part carries no script or style and links no layout asset,
+  so a code release never leaves a stored page pointing at assets that are
+  gone, and the page's content security policy stays the shell's.
 - **The manifest is the security state:** every document's address, short
-  ID, class, readers history, outbound links and the hashes of its objects,
+  ID, class, readers history, outbound links and the names of its objects,
   and the versions of the converter, the renderer and the schema. It holds no
   time of the run, so equal states have equal names.
 - **The map is what serving needs and nothing more:** addresses, redirects,
-  short IDs, classes and their groups, each document's hashes, the navigation
-  tree and the facts its listings show.
-- **A class is named by the rules its readers come from,** not by the
-  readers. Changing a rule's groups rewrites the map, not `md/` or the index,
-  so search for its documents does not go blank while they are reindexed.
+  short IDs, each document's class and object names, the navigation tree and
+  the facts its listings show.
+
+**A class names where its readers come from, never the groups.** A class is
+the set of rules that give a document its readers, by the rules' folders,
+and, for a move that waits for a rule (ADR-039), the readers the document
+had. The site Worker turns rules into groups from the configuration it was
+deployed with, and drops a group that configuration does not name: that
+group admits no one, and nothing else changes. So the map can place a
+document in a class but cannot invent readers; a change to a rule's groups
+takes effect when the site deploys, as ADR-039 says, without touching
+`md/` or the index; and only a new or removed rule, which changes which
+documents it covers, waits for a publish.
 
 **Every view is judged by the map.** A page's parts, a file, the projection,
-`fetch` and every search passage are served only while the object's hash is
-the one the map gives its document and the reader may read its class. An
-object or an index entry that lags a publish therefore hides a document for
-a while, and never opens one.
+`fetch` and every search passage are served only while the object is the one
+the map names for its document, and the reader may read its class. A search
+passage needs that and its own `class` metadata to be readable, as MCP checks
+today. An object or an index entry that lags a publish therefore hides a
+document for a while, and never opens one.
 
 **How a publish writes:**
 
-1. `text/`, `html/` and `files/` objects, under new names.
+1. `text/`, `html/` and `files/` objects, written again even if they exist.
 2. The `md/` objects of changed documents, and the deletion of removed ones.
 3. The manifest and the map, then one conditional write of
    `state/current.json`: the publish's single commit point.
 4. An AI Search sync, or at the next tick if one is in cooldown.
-5. The deletion of `runs/<run ID>/`.
+5. The deletion of `runs/<run ID>/`, then garbage collection against the
+   pointer just written.
 
 A publish cut short before step 3 leaves the map where it was: what it wrote
 is either unnamed or refused by its hash, and the next run, which still sees
 the change in Drive, does the work again. A publish over unchanged Drive
 writes nothing.
 
-**Every run makes `md/` match the current manifest.** It lists `md/` with
-its metadata, and rewrites from `text/` or deletes every object whose hash
-differs. A run that died between steps 2 and 3 is repaired by the next.
+**Every run checks the store against the current manifest.** Every object
+the manifest names must exist, and a missing one makes its document changed.
+`md/` is listed with its metadata, and every object whose hash differs is
+rewritten from `text/` or deleted. A run that died between steps 2 and 3,
+or a pointer set back by hand, is repaired by the next run.
 
 **What is kept:**
 
 - **Manifests and maps for 90 days,** whatever else is deleted: they are
   small, and they keep the state Drive cannot give back.
 - **Content objects while the current or the previous manifest names
-  them.** Each run deletes `text/`, `html/` and `files/` objects neither
-  names that were uploaded more than a day ago, and never a `state/` object
-  younger than 90 days or the pointer. The day covers an isolate still
-  holding the previous map, and a run that was counted dead while still
-  writing.
+  them.** Garbage collection deletes `text/`, `html/` and `files/` objects
+  neither names, and `runs/` folders, once they are a day old; never a
+  `state/` object younger than 90 days, and never the pointer. The day covers
+  an isolate still holding the previous map.
 - **Reports:** the latest, replaced by each run.
 
-**Recovery is a code rollback.** A deployed version that differs from the
-manifest's re-renders every document from `text/`, and a converter change
-exports again only the documents it affects. A manifest that is wrong is
-replaced by pointing `current.json` at a kept one, by hand; the next run
-then publishes Drive's state from there with the code deployed.
+**Recovery is a code rollback.** A run under a deployed version that differs
+from the manifest's renders every document again from `text/`; a new
+converter version exports every document again, so `text/` never mixes
+converter versions. A manifest that is wrong is replaced by pointing
+`current.json` at a kept one, by hand; the next run exports what that
+manifest names but the bucket no longer holds, then publishes Drive's state
+with the code deployed.
 
 ### The publisher
 
@@ -172,7 +193,7 @@ then publishes Drive's state from there with the code deployed.
 holds the synchronization identity's key, and binds the bucket, the AI Search
 instance and the D1 database. It runs the probe and the publish Workflow. A
 public deployment, which has no directory Worker (ADR-057), has the site
-and the publisher.
+and the publisher. The publisher is Cloudflare-specific throughout.
 
 **Untrusted files are parsed away from the directory key.** The publish
 reads ZIP archives, HTML, PDFs and workbooks someone uploaded to Drive. In
@@ -181,27 +202,31 @@ Workspace's groups. In the publisher it reaches the Drive key, which the
 publish holds anyway. The probe moves with the Drive key, so one Worker
 holds it.
 
-**The directory Worker goes back to its one job (ADR-040).** It reads the
+**The directory Worker goes back to its one job (ADR-040),** reading the
 groups its deployed configuration names: the admins and the groups of the
-access rules. A group named only in a readers history is not read, so its
-members lose that access until a rule names it again: the snapshot fails
-closed.
+access rules. A group kept only by a readers history is read by neither
+Worker, so its members lose that access: both fail closed alike.
+
+**Production runs the probe.** Another environment has its own bucket,
+publisher and AI Search instance, and publishes only when "Sync now" asks.
 
 **The probe starts a publish when Drive changes.** It reads Drive as ADR-057
-says: every five minutes, the sync's own selection, a fingerprint, Drive
-still for five minutes or a change waiting twenty, one run at a time, a
-backoff for a run that keeps failing. The quiet period stays because every
-title a publish sees becomes an address and a redirect for good, and a
-rename typed over several minutes would leave one for each step. The pause
-between runs and the Actions budget go: a publish costs no Actions minutes
-and touches only what changed. The probe also starts a run:
+says: every five minutes, the sync's own selection, a fingerprint, one run
+at a time, a backoff for a run that keeps failing. The pause between runs
+and the Actions budget go: a publish costs no Actions minutes and touches
+only what changed. It also starts a run:
 
-- **at the first tick of a new deployed version,** to re-render;
-- **once a day without a change,** the backstop the schedule was: it
-  reconciles everything the manifest names and records the run on content
-  health;
+- **at the first tick of a new deployed version,** to render again;
+- **once a day without a change,** the backstop the schedule was;
 - **from "Sync now"** on content health, through a service binding, at most
   once a minute.
+
+**The quiet period applies to each document.** In any run, a document edited
+in the last five minutes keeps its previous version, unless its change has
+waited twenty. Every title a publish sees becomes an address and a redirect
+for good, so a rename typed over several minutes must not be caught halfway,
+whatever started the run; and an editor's long session no longer holds back
+other documents.
 
 **A publish is a Workflow:**
 
@@ -211,25 +236,34 @@ and touches only what changed. The probe also starts a run:
    IDs of new and moved documents before anything is converted, since links
    are resolved against them. Write the plan to `runs/<run ID>/`.
 2. **Publish each changed document:** export it from Drive, convert it,
-   scan it for secrets (ADR-056), render its parts, and write its objects.
-   The documents that link to a renamed or moved one, known from the
-   manifest's outbound links, are rendered and projected again from
-   `text/`, without Drive. Documents
-   are published several at a time within one isolate's memory, a large file
-   alone. A document that fails for a reason of its own keeps its previous
-   version; any other failure stops the run, which then changes nothing.
-3. **Assemble** the manifest and the map: classes from the project's access
-   rules, the readers history, the navigation tree, outbound links, versions.
-4. **Check** them before they count: every key under an allowlisted prefix,
-   a compile-time constant; every document and file placed by the map; every
-   class's groups named by the rules or the admins; no document readable by
-   more than its folder's rules and its readers history allow.
-5. **Write** as above, and reconcile `md/`.
-6. **Record** one row per changed document in D1: its short ID, when it was
-   edited in Drive and when it was published. The next tick adds when AI
-   Search finished, so the run does not wait for indexing. This is a kind of
-   record ADR-050 does not list, written after the commit, never in a
-   request's path, holding no text and no reader, and kept 90 days.
+   scan it for secrets (ADR-056), render its parts, and write its `text/`,
+   `html/` and `files/` objects. The documents that link to a renamed or
+   moved one, or to one whose class changed, are rendered and projected
+   again from `text/`, without Drive, known from the manifest's outbound
+   links. Documents are published several to a step and several steps at a
+   time; after a failure of the isolate, the documents it held are published
+   one at a time, and only one that fails alone is held back.
+3. **Confirm the plan.** List Drive once more, and hold back every exported
+   document whose folder, name or modification time has changed since the
+   plan: it keeps its previous version, and the next run publishes it under
+   its new place.
+4. **Assemble** the manifest and the map: classes from the project's access
+   rules and the readers history, the navigation tree, outbound links,
+   versions.
+5. **Check** them before they count, with the Worker's own decision code and
+   apart from the code that assembled them: every key under an allowlisted
+   prefix, a compile-time constant; every document and file placed by the
+   map; no document readable by a group that neither its folder's rules nor
+   its readers history allow.
+6. **Write** as above.
+7. **Record** one row per changed document in D1: its short ID, when it was
+   edited in Drive and when it was published. This is a kind of record
+   ADR-050 does not list, written after the commit, never in a request's
+   path, holding no text and no reader, and kept 90 days.
+
+A document that fails for a reason of its own keeps its previous version;
+any other failure stops the run, which then changes nothing. The probe
+terminates a run still going after an hour, and counts it as failed.
 
 **A Workflow keeps nothing it should not.** A step returns identifiers,
 hashes and counts; steps are named by short ID; a step catches its errors
@@ -239,7 +273,10 @@ Content goes to the bucket inside the step that produced it.
 **The renderer is the site's own Markdown pipeline:** Astro's Markdown
 processor with the platform's remark plugins and Starlight's asides and
 heading links, run per document in the Workflow on `text/`. Expressive
-Code's frames for code blocks are ported to it.
+Code's frames for code blocks are ported to it. A link to a document that
+not every reader of the linking one may read is rendered as its permanent
+link, so the address does not name it; the text the author wrote stays, as
+part of the linking document.
 
 **The secret scan is the platform's own port of the rules** the project
 scans with, since no binary runs in a Worker. It runs on a linear-time
@@ -257,6 +294,10 @@ they were, and the probe tries again. A GitHub workflow that could publish
 instead would be a second implementation to keep working, and would put the
 content on GitHub's runners again.
 
+**Content health shows the probe's age:** the time of its last tick and of
+the last publish that succeeded, also as a machine-readable status an
+outside monitor can watch, since a probe that is down starts nothing.
+
 ### Serving
 
 **CI builds the shell once per code release.** Astro builds a page template
@@ -265,19 +306,19 @@ the hand-authored pages; and the styles, scripts and fonts. They are the
 site Worker's static assets. Content is never part of a deploy.
 
 **Versions overlap by one.** The map and the parts carry a schema version.
-The site Worker accepts the current one and the one before it, and CI
-deploys the publisher before the site, so a release never leaves the site
-facing a map it cannot read.
+The site Worker accepts the current one and the one before it. A release
+deploys the site first and the publisher after it; a rollback, the
+publisher first. The directory Worker reads no map and deploys in either
+order.
 
 **The site Worker assembles each page:**
 
-- it reads the map from the bucket at most once every 30 seconds per
-  isolate, by its ETag, and keeps its bytes in the Cache API by name, so a
-  new isolate does not fetch it from the bucket;
+- it reads the pointer at most once every 30 seconds per isolate, by its
+  ETag, and the map it names by its hashed name, kept in the Cache API, so
+  an isolate in the same data center usually does not fetch it from the
+  bucket;
 - when a check fails, it keeps the map it has for at most 5 minutes after
   its last successful check; past that, or with no map, it admits no one;
-- it refuses a map whose classes name a group the deployed configuration
-  does not, and admits no one;
 - it reaches the bucket only through a wrapper that reads;
 - it resolves the address, a redirect or a short link through the map, and
   decides the request against the reader's groups (ADR-040) and the
@@ -289,14 +330,16 @@ facing a map it cannot read.
 **Everything listed is listed for the reader.** The navigation, the
 previous and next links, folder pages, the home page's lists, the full
 index and `llms.txt` are drawn from the map for the reader's classes, and
-kept per set of classes until the map changes. Nothing names a document the
-reader cannot open:
+kept per set of classes until the map changes. Nothing the site draws names
+a document the reader cannot open:
 
 - its title appears in no list;
 - a folder appears only when it holds something the reader may read;
-- a redirect or a short link to it answers as an unknown address does;
-- the refusal page names no title.
+- its address, a redirect or a short link to it answers as an unknown
+  address does;
+- a link to it from a document the reader may read is its permanent link.
 
+What its author wrote in a document the reader may read, the reader reads.
 No response carries another document's text beyond the titles and
 descriptions its reader may read, so ADR-039's check of body text across
 classes has nothing left to check.
@@ -311,8 +354,9 @@ owns them. **MCP** keeps its tools (ADR-041, ADR-042, ADR-044).
 **Search is AI Search, for people as for agents.** The site's search asks
 the same instance with the reader's classes as a filter, and judges every
 passage by the map, as MCP does. It searches when the reader submits or
-pauses typing, within the per-reader limit the Worker already keeps (ADR-051),
-and a public deployment's within a limit per client address. Pagefind and
+pauses typing, within a per-reader limit the Worker gains, as ADR-041's
+follow-up foresaw. A public deployment searches on submit only, under a
+daily cap past which search answers that it is unavailable. Pagefind and
 its bundles per class go.
 
 **The index follows the bucket.** One AI Search instance per environment
@@ -328,7 +372,7 @@ for a sync that was not started.
   Worker serving it; the rendered parts, navigation and listings compared
   with Starlight's own markup for the fixture; the scan's port compared with
   `gitleaks`.
-- **The content gate runs on every publish,** in step 4, on the manifest and
+- **The content gate runs on every publish,** in step 5, on the manifest and
   the map about to count.
 - **Content health** is computed after a publish and daily, from the bucket,
   and never holds one back.
@@ -342,6 +386,16 @@ for a sync that was not started.
 **`content pull` copies the bucket's current state into the local bucket**
 `wrangler dev` serves, with the developer's own Cloudflare login. It reads
 only; the publisher alone writes.
+
+### Migration
+
+**The first manifest in R2 is the one in Git.** A deployment's move seeds
+the bucket's manifest from its repository's, with the readers history, the
+redirects and the short IDs, and checks the two equal before anything else
+runs: a publisher that started from nothing would widen every waiting move
+and lose every redirect. While both pipelines run side by side, the
+publisher reads the Git manifest and allocates nothing of its own, so the
+two cannot drift apart.
 
 ### Kept from the previous revision
 
@@ -360,8 +414,9 @@ stand:
 ### What the spike measured
 
 A spike on 2026-12-02 ran the parts of this design against one deployment's
-real content: 309 documents in 105 folders, 415 Markdown pages. Its
-Cloudflare resources and every copy of the content were deleted afterwards.
+real content: 309 documents in 105 folders, 415 Markdown pages counting the
+folder pages. Its Cloudflare resources and every copy of the content were
+deleted afterwards.
 
 **The converter runs in a Worker.** The sync's conversion of 274 documents
 (201 Google Docs through their HTML export, 51 through Markdown, 17
@@ -405,13 +460,14 @@ It needed a stub for the virtual module Astro's Cloudflare adapter gives
 Prism, which the site does not use.
 
 **One shell serves every page.** With the navigation, the contents, the main
-column and the head metadata taken out, all 413 document pages left one
-template of about 14 KB, apart from optional head tags by kind of source.
-The navigation is 157 KB of an average 199 KB page.
+column and the head metadata taken out, all 413 pages compared, folder
+pages among them, left one template of about 14 KB, apart from optional
+head tags by kind of source. The navigation is 157 KB of an average 199 KB
+page.
 
-**Starlight cannot render from R2.** Starlight 0.41 reads documents only
-from the build-time `docs` collection, so on-demand rendering would still
-bake the content into a build.
+**Starlight cannot render from R2.** Starlight 0.41's routes and sidebar
+read only the build-time, file-based `docs` collection; `<StarlightPage>`
+can wrap other content but still draws its sidebar from that collection.
 
 **One bucket serves AI Search.** An instance over a bucket laid out by
 document, with 60 documents of which 10 in a second class:
@@ -438,28 +494,34 @@ document, with 60 documents of which 10 in a second class:
   assembly, and lets the publish check what readers will get.
 - **A bucket for the store and another for the index:** path filtering makes
   the second one a copy with nothing to gain.
-- **One Markdown object for agents and pages:** the projection ADR-042 and
-  ADR-046 measured for agents is not what the page renders from.
+- **One Markdown object for agents and pages:** the projection agents read
+  is not what the page renders from.
+- **Groups in the map:** the map would decide who reads, beyond the deployed
+  rules, and a removed group would leave a class no one can resolve.
 - **A signature on the map:** the writer that matters, the publisher, would
   hold the key, and members of the Cloudflare account can deploy code
   anyway.
-- **Publishing at every tick without a quiet period:** titles typed over
-  several minutes would leave addresses and redirects for good.
+- **One quiet period for all of Drive:** a run started by a new version,
+  "Sync now" or a long wait would still catch a title halfway, and one
+  editor's session would hold back every other document.
 
 ### The invariants this changes
 
 These lines of `AGENTS.md` change as the slices land:
 
 - **"Technical source of truth"** becomes the text, projections, rendered
-  parts, files, manifest and map in the project's R2 bucket.
+  parts, files, manifest and map in the environment's R2 bucket.
+- **"Drive → Markdown → static site"** becomes Drive → Markdown in R2 → a
+  site the Worker assembles from it.
 - **"Astro + Starlight + Pagefind on Cloudflare Workers Static Assets"**
   becomes an Astro and Starlight shell on Workers Static Assets, content
   served from R2 and search through AI Search.
 - **"against the build's access map"** becomes against the access map the
-  publish keeps in the bucket, checked against the deployed configuration.
-  The map no longer deploys and rolls back with the Worker; whoever can
-  write the bucket can change it, which bounds access at rest by membership
-  of the Cloudflare account, as the R2 copy and KV are today.
+  publish keeps in the bucket, whose classes the Worker resolves to groups
+  from its deployed configuration. The map no longer deploys and rolls back
+  with the Worker; whoever can write the bucket can move a document between
+  classes, which bounds access at rest by membership of the Cloudflare
+  account, as the R2 copy and KV are today.
 - **"Do not add server-side rendering … serves pages and files as built and
   never changes one"** becomes: the Worker places the parts a publish
   rendered into the shell the build produced, and draws navigation and
@@ -467,13 +529,21 @@ These lines of `AGENTS.md` change as the slices land:
   transforms no content.
 - **"a copy of each document's Markdown in R2 … Neither the bucket nor the
   index decides access"** becomes: R2 is the store, written by the publisher
-  alone, and holds the map; the Worker decides with the map, and nothing
-  else in the bucket or the index decides.
+  alone, and holds the map; the Worker decides with the map and its
+  configuration, and nothing else in the bucket or the index decides.
 - **The kinds of D1 record** gain the publish record.
 - **The Drive probe** runs in the publisher. Its state and the Workflow's
-  hold no name, path or text.
+  hold no name, path or text, and no Actions minutes are counted.
 - **The synchronization identity's key** lives only in the publisher's
   secret, and GitHub no longer borrows the identity.
+- **The layout:** `packages/sync` also runs in `workerd`, through the
+  publisher, not only in Node; Cloudflare code is no longer confined to the
+  site Worker's entry files and the OAuth adapter, since the publisher is
+  Cloudflare-specific throughout and AI Search serves the site's search. The
+  site Worker's gate stays web-standard.
+- **`pnpm verify`** checks three Workers and no Pagefind, and the review
+  rules on the search split and on a built file the map does not place
+  become rules on the map.
 
 ## Consequences
 
@@ -482,16 +552,17 @@ These lines of `AGENTS.md` change as the slices land:
 - **The content leaves GitHub,** and with it the history, the clones and the
   apps that read the repository.
 - **Access by group holds everywhere from one map:** pages, files, listings,
-  search, MCP. Readers stop seeing the titles of documents they cannot open.
+  search, MCP. Readers stop seeing the titles of documents they cannot open,
+  and a rule's groups still change at the site's deploy.
 - **One store, one text.** The page and the agent's projection derive from
   the same object, and AI Search, MCP and the site read the same bucket.
-- **An edit reaches readers within about ten minutes,** a quiet tick and a
-  few seconds, and search about 40 seconds later, against 15 to 20 minutes
-  today and more during a long editing session.
+- **An edit reaches readers within about ten minutes,** its quiet period
+  and the next tick, and search about 40 seconds later, against 15 to 20
+  minutes today and more during a long editing session.
 - **A publish touches only what changed:** no build, no deploy, no Actions
   minutes, no container. The probe's pause and budget go with them.
 - **Crash-safe by construction:** one commit point, every view checked by
-  hash, and every run repairs `md/`.
+  hash, and every run repairs the store.
 - **A removed document leaves every serving path** at the next publish, the
   index after its sync, and the bucket within about two days. No Worker
   version keeps it.
@@ -505,11 +576,11 @@ These lines of `AGENTS.md` change as the slices land:
   is Starlight's, but the navigation, the listings and the assembly are the
   platform's, and a Starlight upgrade that changes its markup must be
   followed. CI compares them with Starlight's output.
-- **The access map lives in a bucket the Workers can write.** Code keeps the
-  site Worker to reads and checks the map against the deployed rules, but
-  the boundary at rest is the Cloudflare account.
-- **A rule change takes effect at the next tick after its deploy,** within
-  five minutes, not at the deploy.
+- **The map lives in a bucket the Workers can write.** Code keeps the site
+  Worker to reads and resolves groups from its own configuration, but the
+  boundary at rest is the Cloudflare account.
+- **A new or removed rule takes effect at the next publish,** within about
+  five minutes of its deploy.
 - **Pages depend on R2 at request time.** Today's static assets would
   survive an R2 outage; the assembled pages survive one for at most 5
   minutes per isolate, and a page reads its parts from the bucket or the
@@ -518,18 +589,20 @@ These lines of `AGENTS.md` change as the slices land:
   price: queries beyond the month's included ones are billed, shared by
   people, agents and every environment. Pagefind's search in the browser
   goes.
+- **Classes named by rules can be more numerous** than classes named by
+  reader sets. Past 40 classes a reader may read, keyword search gives way
+  to vector search alone (ADR-042's filter); the number is to be measured.
 - **A Worker's limits bound the publish.** A document must convert and
-  render within a step's CPU time and, with the others in flight, one
-  isolate's 128 MB. A document that does not is held back as ADR-026 holds a
-  document that fails.
+  render within a step's CPU time and the isolate's memory. A document that
+  cannot, even alone, is held back as ADR-026 holds a document that fails.
 - **The secret scan becomes a port of the rules,** which can drift from
   `gitleaks`; CI compares them.
 - **Images lose Astro's resizing and WebP** until the Images slice.
-- **Each environment reads Drive and fills its own index,** and indexing a
-  new instance is slow: about 25 minutes for 60 documents in the spike, so a
-  migration or a change of chunking needs time planned.
+- **Indexing a new instance is slow:** about 25 minutes for 60 documents in
+  the spike, so a migration or a change of chunking needs time planned.
 - **Git's diff, log and blame no longer cover content.** The publish report
-  replaces them.
+  shows what the latest publish changed; history before it lives in Drive's
+  revisions.
 - **Local development needs `content pull` first.**
 - **The astro package changes most:** page assembly, listings drawn per
   reader, search, and the build split into a shell. The archive store merged
@@ -538,28 +611,35 @@ These lines of `AGENTS.md` change as the slices land:
 
 ### Follow-up
 
+- **Before slice 3:** check that renaming a Google Doc changes its
+  modification time, which the quiet period per document relies on; if it
+  does not, the plan also compares names.
 - **Slices, each one reviewable:**
   1. The converter runs in `workerd`: the ZIP reader's output limit and the
      Turndown build, with the sync's tests run in `workerd` too.
   2. The store: `text/`, `md/`, `html/`, `files/`, the manifest, the map and
-     the pointer, and `content pull`, replacing the archive.
+     the pointer, a bucket name per environment, and `content pull`,
+     replacing the archive.
   3. The publisher: the probe moved from the directory Worker, and the
      Workflow writing the store. The site Worker's copy to R2 goes, and AI
      Search indexes the bucket.
   4. The renderer and the shell: parts rendered at publish, pages assembled
      by the site Worker, navigation and listings per reader, search through
-     AI Search.
+     AI Search with its limits.
   5. Content health and the reports from the bucket, after each publish and
-     daily.
-  6. A deployment's migration: both pipelines side by side and compared, the
-     switch, then a repository without content or its history, and the
-     GitHub App and the federated login removed.
-- **Now, in each deployment:** set the AI Search instance's sync interval to
-  15 minutes, as ADR-041 says; it is 24 hours, the default since November.
-- **Measure** the time a page takes with its bucket read, and the cost of
-  AI Search with people searching too, after a month.
+     daily, with the probe's age.
+  6. A deployment's migration: the manifest seeded from Git and checked,
+     both pipelines side by side and compared, the switch, then a repository
+     without content or its history, and the GitHub App and the federated
+     login removed.
+- **Now, in each deployment:** check each AI Search instance's sync interval
+  and set it to 15 minutes, as ADR-041 says.
+- **Measure** the time a page takes with its bucket read, the number of
+  classes, and the cost of AI Search with people searching too, after a
+  month.
 - **As the slices land:** mark ADR-002 and ADR-009 superseded, ADR-003,
-  ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise ADR-050, ADR-056
-  and ADR-057; update `AGENTS.md`, `README.md`, `docs/DEPLOYMENT.md`,
-  `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`, `docs/CONFIGURATION.md`,
-  `docs/CLOUDFLARE_SETUP.md` and `docs/LOCAL_DEVELOPMENT.md`.
+  ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise ADR-040,
+  ADR-050, ADR-056 and ADR-057; update `AGENTS.md`, `README.md`,
+  `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`,
+  `docs/CONFIGURATION.md`, `docs/CLOUDFLARE_SETUP.md` and
+  `docs/LOCAL_DEVELOPMENT.md`.

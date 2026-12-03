@@ -2,7 +2,10 @@
 
 - Status: Accepted; amended by
   [ADR-057](057-a-drive-probe-starts-the-sync-when-drive-changes.md): the
-  directory Worker also runs the Drive probe
+  directory Worker also runs the Drive probe. Amended by ADR-053 (revised
+  2026-12-02), once its publisher lands: the probe moves into the publisher,
+  and the directory Worker reads the groups its deployed configuration names
+  instead of those the site's map names
 - Date: 2026-10-02
 - Owners: CTCDocs maintainers
 - Supersedes: none

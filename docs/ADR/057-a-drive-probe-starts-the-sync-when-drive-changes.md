@@ -8,8 +8,9 @@
   probe moves into the publisher and starts its Workflow instead of the sync
   workflow. The pause between runs and the Actions budget go, since a
   publish then costs no Actions minutes and touches only the documents that
-  changed; the quiet period and the longest wait stay. The schedule's place
-  as the backstop goes to a daily run the probe starts.
+  changed; the quiet period and the longest wait apply to each document
+  instead of to all of Drive. The schedule's place as the backstop goes to
+  a daily run the probe starts.
 - Date: 2026-11-30; accepted 2026-12-01
 - Owners: CTCStack
 - Supersedes: ADR-009 in part: the schedule stops being the only unattended

@@ -1,6 +1,8 @@
 # ADR-050: The Worker keeps operational state in one D1 database
 
-- Status: Accepted
+- Status: Accepted. Amended by ADR-053 (revised 2026-12-02), once its
+  publisher lands: the publisher writes one more kind of record, a publish
+  record per changed document, kept 90 days
 - Date: 2026-10-11
 - Owners: CTCDocs maintainers
 - Supersedes: the "no database" clause of the product invariant in

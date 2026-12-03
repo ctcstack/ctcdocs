@@ -71,7 +71,8 @@ Rejected
   part by ADR-041.
 - ADR-039: open a folder only to the Google groups its rule names. Supersedes
   ADR-033, ADR-032, ADR-024 and ADR-037 in part.
-- ADR-040: a Worker cron keeps a snapshot of group membership.
+- ADR-040: a Worker cron keeps a snapshot of group membership. Amended by
+  ADR-057 and ADR-053.
 - ADR-041: agents read the site through an MCP server, as their reader.
   Supersedes ADR-038 in part.
 - ADR-042: an assistant's search returns the passages that match. Proposed;
@@ -90,21 +91,22 @@ Rejected
 - ADR-049: content health names stale and near-duplicate documents.
   Proposed.
 - ADR-050: the Worker keeps operational state in one D1 database. Supersedes
-  the "no database" clause of the product invariant in part.
+  the "no database" clause of the product invariant in part; amended by
+  ADR-053.
 - ADR-051: content health shows what people and assistants could not find.
 - ADR-052: the brand icons are served before sign-in. Proposed; supersedes
   ADR-038 in part once accepted.
 - ADR-053: content is kept in one R2 bucket and published one document at a
   time, by a Workflow the Drive probe starts; the Worker serves pages from
   the bucket and AI Search indexes it. Supersedes ADR-002 and ADR-009, and
-  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part; amends ADR-050,
-  ADR-056 and ADR-057; restores ADR-040, as the slices that build it land.
+  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part, and amends
+  ADR-040, ADR-050, ADR-056 and ADR-057, as the slices that build it land.
 - ADR-054: content health leaves alone files kept on purpose. Proposed;
   amends ADR-025 and ADR-049.
 - ADR-055: the secret scan reads generated Markdown as plain text too.
   Proposed; amends ADR-018.
 - ADR-056: a secret scan finding holds back its document, not the run.
-  Supersedes ADR-018 in part.
+  Supersedes ADR-018 in part; amended by ADR-053.
 - ADR-057: a Drive probe starts the sync when Drive changes. Supersedes
   ADR-009 in part and amends ADR-040; amended by ADR-053.
 
