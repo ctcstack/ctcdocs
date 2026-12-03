@@ -12,6 +12,7 @@ import {
 import {
   cropPng,
   MAX_DECODED_PIXELS,
+  MAX_INFLATED_BYTES,
   visiblePixels,
   type CropFrame,
 } from './crop-png.js';
@@ -273,6 +274,43 @@ describe('cropPng', () => {
     expect(100_000 * 100_000).toBeGreaterThan(MAX_DECODED_PIXELS);
 
     expect(cropPng(bomb, rightAndBottom)).toBeUndefined();
+  });
+
+  it('never decodes an embedded color profile, and keeps it as it is', () => {
+    // A profile of a few kilobytes that would inflate to 100 MB.
+    const profile = Buffer.concat([
+      Buffer.from('synthetic\0\0', 'latin1'),
+      deflateSync(Buffer.alloc(100_000_000)),
+    ]);
+    const source = withChunks(gridPng(64, 32), [chunk('iCCP', profile)]);
+    const cropped = cropPng(source, rightAndBottom);
+
+    expect(cropped && chunkTypes(cropped)).toEqual([
+      'IHDR',
+      'iCCP',
+      'IDAT',
+      'IEND',
+    ]);
+    expect(cropped && Buffer.from(cropped).includes(profile)).toBe(true);
+  });
+
+  it('refuses image data the decoder could not hold, before inflating it', () => {
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(2048, 0);
+    header.writeUInt32BE(2048, 4);
+    header[8] = 16;
+    header[9] = 6;
+    const large = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', header),
+      chunk('IDAT', Uint8Array.of(0)),
+      chunk('IEND', new Uint8Array()),
+    ]);
+    // Within the pixel limit, but 16-bit RGBA inflates past the byte limit.
+    expect(2048 * 2048).toBeLessThanOrEqual(MAX_DECODED_PIXELS);
+    expect(2048 * (1 + 2048 * 8)).toBeGreaterThan(MAX_INFLATED_BYTES);
+
+    expect(cropPng(large, rightAndBottom)).toBeUndefined();
   });
 
   it('refuses a file that is not a whole PNG', () => {
