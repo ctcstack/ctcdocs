@@ -6,22 +6,19 @@ All three packages share a version and are released together.
 
 ### Added
 
-- **The content store (ADR-053).** `ctcdocs-sync content write` stores every
-  generated path as one archive in an R2 bucket, keeps the archive before it,
-  and moves `current.json` to the new one with a conditional write, so a write
-  cut short changes nothing. `ctcdocs-sync content pull` replaces the generated
-  paths in the working tree with the current archive, after checking its
-  digest and validating it; it reads through the project's Wrangler with your
-  own Cloudflare login, from the bucket `deployment.contentBucket` names, or
-  from an `--endpoint`. The archive is a deterministic tar of regular files,
-  and the reader refuses anything outside the generated-path allowlist. A
-  bucket with no content yet leaves the working tree as it is, so content kept
-  in Git stays where a first publish starts.
-
-### Changed
-
-- **Node.js 22.15 or newer,** below 23: the archive is compressed with the
-  zstd of `node:zlib`.
+- **The content store, laid out by document (ADR-053).**
+  `@ctcstack/ctcdocs-sync/store`, web-standard, is the bucket the publisher
+  will write and the site Worker read: each document's own Markdown under
+  `text/` and its rendered parts under `html/`, both named by their hash, its
+  files under `files/`, its projection for agents under `md/`, and the
+  manifest and the map behind one pointer, `state/current.json`. A publish
+  writes content first, then `md/`, then the manifest and the map, and moves
+  the pointer with one conditional write, so a publish cut short at any write
+  changes nothing readers see and the next run completes it. Every run can
+  check the bucket against the manifest by listing each prefix once, rewrite
+  stale `md/` objects, and delete what no recent manifest names. Keys outside
+  a fixed layout are refused, and the site Worker reaches the bucket through
+  a wrapper that only reads.
 
 ## 0.32.0
 

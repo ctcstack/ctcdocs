@@ -25,7 +25,7 @@ People, or one person with all of these:
 
 On your computer:
 
-- Node.js 22.15 or newer, below 23, and pnpm — any recent version: the project
+- Node.js 22.12 or newer, below 23, and pnpm — any recent version: the project
   pins the one it needs;
 - the `gcloud` command-line tool, signed in;
 - `git` and `openssl`.

@@ -199,25 +199,6 @@ Investigate unexpected count reductions, graph warnings, authentication or
 permission errors, and exhausted retry budgets before synchronizing. Never
 print the JSON inventory or document bodies into production Actions logs.
 
-### Pulling the content from R2
-
-A project whose content is kept in R2
-([ADR-053](ADR/053-generated-content-is-kept-in-r2-and-published-by-a-container.md))
-names the bucket in `deployment.contentBucket`. To work on the real content
-locally, pull it:
-
-```bash
-pnpm exec ctcdocs-sync content pull
-```
-
-It reads `current.json` and the archive it names through the project's
-Wrangler, with your own Cloudflare login (`pnpm exec wrangler login`), checks
-the archive against the digest the pointer records, and replaces every
-generated path in the working tree at once, validating the result first. A
-bucket that holds no content yet leaves the working tree as it is. Nothing is
-written to the bucket: only a publish writes, with `content write` through
-the publisher.
-
 ## Ordering the wiki from Drive
 
 The sidebar, and with it the previous and next links, follows the order the
