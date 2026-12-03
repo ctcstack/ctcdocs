@@ -151,6 +151,11 @@ export interface DeploymentEnvironmentConfiguration {
   readonly hostname: string;
   /** Who may read this environment. Defaults to `private`. */
   readonly visibility: DeploymentVisibility;
+  /**
+   * The R2 bucket the environment's content is kept in, in the store mode
+   * only (ADR-053). Each environment has its own.
+   */
+  readonly bucket?: string;
 }
 
 /**
@@ -173,6 +178,19 @@ export interface DeploymentConfiguration {
   /** Cloudflare Worker name; environments deploy as `<name>-<environment>`. */
   readonly workerName: string;
   readonly environments: DeploymentEnvironmentConfigurations;
+}
+
+/**
+ * Where a project keeps its content (ADR-053). `git`: the sync commits it to
+ * the repository and the site is built with it. `store`: the publisher keeps
+ * it in an R2 bucket per environment. The build and the deploy read it once;
+ * nothing that serves or publishes branches on it.
+ */
+export type ContentMode = 'git' | 'store';
+
+export interface ContentConfiguration {
+  /** Defaults to `git`. */
+  readonly mode: ContentMode;
 }
 
 export interface SyncConfigurationDefaults {
@@ -402,6 +420,7 @@ export interface SiteConfiguration {
   readonly switcher?: SwitcherConfiguration;
   /** Where readers report problems and ask for improvements. */
   readonly feedback?: FeedbackConfiguration;
+  readonly content: ContentConfiguration;
   readonly deployment: DeploymentConfiguration;
   readonly home: HomeConfiguration;
   readonly navigation: NavigationConfiguration;
@@ -963,8 +982,12 @@ function optionalVisibility(
  * names as `<worker>-<environment>`, so they are held to the same shape as the
  * Worker name itself.
  */
+/** An R2 bucket's name, as Cloudflare allows one. */
+const BUCKET_NAME = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/u;
+
 function environments(
   source: Record<string, unknown>,
+  mode: ContentMode,
 ): DeploymentEnvironmentConfigurations {
   const raw = record(source.environments, 'deployment.environments');
   const names = Object.keys(raw);
@@ -974,6 +997,7 @@ function environments(
 
   const parsed: Record<string, DeploymentEnvironmentConfiguration> = {};
   const hostnames = new Map<string, string>();
+  const buckets = new Map<string, string>();
 
   for (const name of names) {
     const path = `deployment.environments.${name}`;
@@ -991,10 +1015,49 @@ function environments(
       );
     }
     hostnames.set(url.host, name);
-    parsed[name] = { hostname: url.host, url: url.origin, visibility };
+    const bucket = environmentSource.bucket;
+    if (mode === 'git') {
+      if (bucket !== undefined) {
+        fail(`${path}.bucket`, 'is set only when content.mode is "store"');
+      }
+    } else {
+      if (typeof bucket !== 'string' || !BUCKET_NAME.test(bucket)) {
+        fail(
+          `${path}.bucket`,
+          'must name an R2 bucket: 3 to 63 lowercase letters, digits and hyphens',
+        );
+      }
+      const owner = buckets.get(bucket);
+      if (owner !== undefined) {
+        fail(
+          `${path}.bucket`,
+          `must not reuse the bucket of the ${owner} environment`,
+        );
+      }
+      buckets.set(bucket, name);
+    }
+    parsed[name] = {
+      hostname: url.host,
+      url: url.origin,
+      visibility,
+      ...(typeof bucket === 'string' ? { bucket } : {}),
+    };
   }
 
   return Object.freeze(parsed) as DeploymentEnvironmentConfigurations;
+}
+
+function contentConfiguration(value: unknown): ContentConfiguration {
+  if (value === undefined) {
+    return { mode: 'git' };
+  }
+  const source = record(value, 'content');
+  knownKeys(source, 'content', ['mode']);
+  const mode = source.mode ?? 'git';
+  if (mode !== 'git' && mode !== 'store') {
+    fail('content.mode', 'must be "git" or "store"');
+  }
+  return { mode };
 }
 
 export function parseSiteConfiguration(input: unknown): SiteConfiguration {
@@ -1057,8 +1120,9 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
 
   const navigationSource = record(root.navigation, 'navigation');
   const homeSource = record(root.home, 'home');
+  const content = contentConfiguration(root.content);
   const deployment: DeploymentConfiguration = {
-    environments: environments(deploymentSource),
+    environments: environments(deploymentSource, content.mode),
     workerName,
   };
 
@@ -1230,6 +1294,7 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
     brand,
     ...(switcher ? { switcher } : {}),
     ...(feedback ? { feedback } : {}),
+    content,
     deployment,
     home: {
       corpusIndex: optionalFlag(

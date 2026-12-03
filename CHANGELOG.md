@@ -67,6 +67,24 @@ All three packages share a version and are released together.
   them, and `publishedMarkdownBody` projects a body without an ownership
   marker when given an empty one. It runs in `workerd`, checked against
   Node.
+- **The publisher Worker and its Workflow (ADR-053).** A store-mode project
+  deploys `worker/publisher/index.ts`, whose Workflow plans over the bucket
+  and Drive, publishes each changed document in a step of its own, all at
+  once, confirms the plan against Drive, assembles, checks and writes, then
+  removes its working files. A document renamed or moved during a run is
+  held back as `changed-during-run` and published by the next one, and the
+  documents linking to it are converted again before the run writes. Steps
+  keep their inputs and each document's facts in the bucket under
+  `runs/<run ID>/` and return only identifiers, counts and codes; a failure
+  is recorded and logged as a code. A run also rewrites stale `md/` objects
+  and deletes stray ones the bucket check found. It reads Drive with the
+  sync's own clients, read-only, under a key only its secret holds. The
+  fixture dry-runs its Wrangler configuration, and a test runs a whole
+  publish in `workerd` with local R2 and Workflows.
+- **`content.mode` and a bucket per environment.** The configuration names
+  where a project keeps its content, `git` by default or `store`; in the
+  store mode each environment names its own bucket, and in the Git mode
+  none may.
 
 ### Changed
 

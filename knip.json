@@ -5,11 +5,20 @@
     ".github/workflows/project-*.yml",
     "packages/astro/playwright.ts"
   ],
-  "ignoreDependencies": ["prettier-plugin-astro", "ctcdocs-access-map"],
+  "ignoreDependencies": [
+    "prettier-plugin-astro",
+    "ctcdocs-access-map",
+    "ctcdocs-site-configuration",
+    "cloudflare"
+  ],
   "workspaces": {
     ".": {},
     "packages/astro": {
-      "entry": ["worker/index.ts", "worker/directory/index.ts"]
+      "entry": [
+        "worker/index.ts",
+        "worker/directory/index.ts",
+        "worker/publisher/index.ts"
+      ]
     },
     "packages/core": {
       "entry": ["src/index.ts", "src/published-markdown.ts"]

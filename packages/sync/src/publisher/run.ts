@@ -1,0 +1,653 @@
+/**
+ * The steps of a publish (ADR-053), as the publisher's Workflow runs them:
+ * plan, publish each changed document, confirm, then write.
+ *
+ * A step keeps what later steps need in the bucket, under `runs/<run ID>/`,
+ * never in what it returns: the Drive listing it planned from, the state it
+ * planned over, and each converted document's facts. It returns identifiers,
+ * counts and codes, which is all a Workflow keeps. The plan itself is not
+ * stored but made again from those inputs, which gives the same plan: it is a
+ * pure function of them.
+ *
+ * Every step can run again after a failure and reach the same result. A
+ * document's step writes content objects named by their hash, and the write
+ * step's publish finds its own state in place when its pointer write landed.
+ * Web-standard and `node:` modules `workerd` provides only.
+ */
+import type {
+  AccessConfiguration,
+  AddressPolicy,
+} from '@ctcstack/ctcdocs-core';
+import { z } from 'zod';
+
+import type { DocumentSources } from '../conversion/convert-document.js';
+import { documentFailure } from '../conversion/convert-document.js';
+import type { HeldDocument } from '../generation/unpublished.js';
+import { documentName, type DriveItem } from '../google/drive-types.js';
+import {
+  buildInventorySelection,
+  InventoryGraphError,
+  type InventorySelection,
+} from '../inventory/inventory-graph.js';
+import { CONVERTER_VERSION, NORMALIZER_VERSION } from '../manifest.js';
+import { findNameScriptIssues } from '../name-scripts.js';
+import { parseOrderedLabel } from '../ordered-label.js';
+import { changedSincePlan } from '../planning/confirm-plan.js';
+import { planFromStore, type StorePlan } from '../planning/store-plan.js';
+import type { StoreBucket } from '../store/bucket.js';
+import { canonicalJson, sha256Hex } from '../store/canonical.js';
+import { checkPublishedState } from '../store/check.js';
+import { checkStore, collectGarbage } from '../store/maintain.js';
+import {
+  parsePublishedManifest,
+  type PublishedManifest,
+  STORE_MANIFEST_SCHEMA_VERSION,
+} from '../store/manifest.js';
+import { publish } from '../store/publish.js';
+import {
+  parsePointer,
+  readManifest,
+  readPointer,
+  type StorePointer,
+} from '../store/state.js';
+import { runKey, runPrefix } from '../store/layout.js';
+import { assemblePublish, RENDERER_VERSION } from './assemble.js';
+import { type ConvertedFacts, storeDocument } from './document.js';
+
+/** What a publish reads of the project and its Drive. */
+export interface PublisherSettings {
+  readonly driveId: string;
+  readonly rootFolderId: string;
+  readonly ignoredFolderIds: readonly string[];
+  readonly access: AccessConfiguration | undefined;
+  readonly navigation: {
+    readonly addresses: AddressPolicy;
+    readonly sectionIndexPages: boolean;
+    readonly nameScripts: readonly string[] | null;
+  };
+  /** Every environment's origin, which tells a link to the site. */
+  readonly siteOrigins: readonly string[];
+}
+
+/** Drive as a publish reads it. */
+export interface PublisherDrive {
+  /** Every item under the Shared Drive, its read scope checked first. */
+  listItems(): Promise<DriveItem[]>;
+  readonly sources: DocumentSources;
+}
+
+/** A document the plan exports, by the IDs a step is named and run by. */
+export interface PlannedExport {
+  readonly fileId: string;
+  readonly shortId: string;
+}
+
+/** A failure a step reports by code, so no message quotes content. */
+export class PublishStepError extends Error {
+  override readonly name = 'PublishStepError';
+  constructor(readonly code: string) {
+    super(`The publish stopped: ${code}.`);
+  }
+}
+
+const runStateSchema = z
+  .object({
+    runTimestamp: z.iso.datetime(),
+    /** The pointer the run planned from; `null` for an empty store. */
+    from: z
+      .object({ pointer: z.unknown(), etag: z.string() })
+      .strict()
+      .nullable(),
+    /** Content objects the manifest names that the bucket lacks. */
+    missing: z.array(z.string()),
+    staleMd: z.array(z.string()),
+    extraMd: z.array(z.string()),
+  })
+  .strict();
+type RunState = z.infer<typeof runStateSchema>;
+
+const factsFileSchema = z
+  .object({
+    /** The link targets the document was converted against. */
+    targets: z.string(),
+    modifiedTime: z.string(),
+    facts: z.record(z.string(), z.unknown()),
+  })
+  .strict();
+
+const STATE = 'state.json';
+const LISTING = 'listing.json';
+const factsName = (fileId: string) => `facts-${fileId}.json`;
+
+const empty = (driveId: string, rootFolderId: string): PublishedManifest => ({
+  schemaVersion: STORE_MANIFEST_SCHEMA_VERSION,
+  versions: {
+    converter: CONVERTER_VERSION,
+    normalizer: NORMALIZER_VERSION,
+    renderer: RENDERER_VERSION,
+  },
+  driveId,
+  rootFolderId,
+  documents: {},
+  folders: {},
+  redirects: {},
+  held: {},
+  classes: {},
+  store: { objects: [], md: {} },
+});
+
+function json(value: unknown): Uint8Array {
+  return canonicalJson(value);
+}
+
+async function readJson(
+  bucket: StoreBucket,
+  key: string,
+): Promise<unknown | undefined> {
+  const object = await bucket.get(key);
+  if (object === undefined) {
+    return undefined;
+  }
+  return JSON.parse(new TextDecoder().decode(object.bytes)) as unknown;
+}
+
+/** The selection the sync would make of `items`, and the holds it starts with. */
+function selectionOf(
+  items: readonly DriveItem[],
+  settings: PublisherSettings,
+): { selection: InventorySelection; nameHolds: Map<string, HeldDocument> } {
+  const selection = buildInventorySelection(
+    items,
+    settings.rootFolderId,
+    settings.ignoredFolderIds,
+    [settings.driveId],
+  );
+  const documentIds = new Set(
+    selection.documents.map((document) => document.item.id),
+  );
+  const issues = findNameScriptIssues(
+    selection,
+    settings.navigation.nameScripts,
+  );
+  // A folder's name is part of every address below it: it stops the run.
+  const folderIssues = issues.filter((issue) => !documentIds.has(issue.itemId));
+  if (folderIssues.length > 0) {
+    throw new InventoryGraphError(folderIssues);
+  }
+  return {
+    selection,
+    nameHolds: new Map(
+      issues.map((issue) => [
+        issue.itemId,
+        {
+          reason: 'name-script' as const,
+          ...(issue.detail ? { detail: issue.detail } : {}),
+        },
+      ]),
+    ),
+  };
+}
+
+/** What a run planned from and over, read back from the bucket. */
+interface RunContext {
+  readonly state: RunState;
+  readonly previous: PublishedManifest;
+  readonly listed: InventorySelection;
+  readonly nameHolds: ReadonlyMap<string, HeldDocument>;
+}
+
+/** The context of the run each isolate last read, so steps share one read. */
+let cached: { key: string; context: Promise<RunContext> } | undefined;
+
+function runContext(
+  bucket: StoreBucket,
+  runId: string,
+  settings: PublisherSettings,
+): Promise<RunContext> {
+  if (cached?.key !== runId) {
+    const context = readRunContext(bucket, runId, settings);
+    cached = { key: runId, context };
+    context.catch(() => {
+      if (cached?.context === context) {
+        cached = undefined;
+      }
+    });
+  }
+  return cached.context;
+}
+
+async function readRunContext(
+  bucket: StoreBucket,
+  runId: string,
+  settings: PublisherSettings,
+): Promise<RunContext> {
+  const state = runStateSchema.parse(
+    await readJson(bucket, runKey(runId, STATE)),
+  );
+  const items = z
+    .array(z.custom<DriveItem>((value) => typeof value === 'object'))
+    .parse(await readJson(bucket, runKey(runId, LISTING)));
+  const previous = state.from
+    ? parsePublishedManifest(
+        (await readManifest(bucket, pointerOf(state).current.manifest))
+          .manifest,
+      )
+    : empty(settings.driveId, settings.rootFolderId);
+  const { selection, nameHolds } = selectionOf(items, settings);
+  return { state, previous, listed: selection, nameHolds };
+}
+
+/** The pointer the run planned from, checked as it was read. */
+function pointerOf(state: RunState): StorePointer {
+  return parsePointer(json(state.from?.pointer ?? never()));
+}
+
+/** The run's plan, with `holds` added to the ones it starts with. */
+function planOf(
+  context: RunContext,
+  settings: PublisherSettings,
+  holds: ReadonlyMap<string, HeldDocument>,
+): StorePlan {
+  return planFromStore({
+    manifest: context.previous,
+    missing: context.state.missing,
+    selection: context.listed,
+    heldBefore: new Map([...context.nameHolds, ...holds]),
+    scanSetup: undefined,
+    options: {},
+    navigation: settings.navigation,
+    runTimestamp: context.state.runTimestamp,
+    siteOrigins: settings.siteOrigins,
+  });
+}
+
+function exportsOf(plan: StorePlan): PlannedExport[] {
+  return plan.documents
+    .filter((planned) => planned.needsExport)
+    .map((planned) => ({
+      fileId: planned.selected.item.id,
+      shortId: planned.shortId,
+    }));
+}
+
+/** A digest of what a document's links are resolved against. */
+async function targetsOf(plan: StorePlan): Promise<string> {
+  const sorted = (entries: Iterable<readonly [string, string]>) =>
+    [...entries].sort(([left], [right]) => (left < right ? -1 : 1));
+  return sha256Hex(
+    json({
+      shortIds: sorted(plan.linkTargets.shortIds),
+      addresses: sorted(plan.linkTargets.addressOwners),
+      published: [...plan.publishedPermanentLinks].sort(),
+    }),
+  );
+}
+
+/** Holds as JSON carries them between steps: by file ID, sorted. */
+export type Holds = Readonly<Record<string, HeldDocument>>;
+
+const holdsMap = (holds: Holds) => new Map(Object.entries(holds));
+
+/**
+ * Step 1: read the store and Drive, and record what the run plans from.
+ * Returns the documents to publish. A retried step plans from what an earlier
+ * attempt recorded, so every isolate of the run plans alike.
+ */
+export async function planPublish(input: {
+  readonly bucket: StoreBucket;
+  readonly drive: PublisherDrive;
+  readonly settings: PublisherSettings;
+  readonly runId: string;
+  readonly now: Date;
+}): Promise<{ exports: PlannedExport[] }> {
+  const { bucket, drive, settings, runId } = input;
+  if ((await bucket.get(runKey(runId, STATE))) === undefined) {
+    await recordPlanInputs(bucket, drive, settings, runId, input.now);
+  }
+  const context = await runContext(bucket, runId, settings);
+  return { exports: exportsOf(planOf(context, settings, new Map())) };
+}
+
+/** Writes the listing, then the state, which marks the inputs complete. */
+async function recordPlanInputs(
+  bucket: StoreBucket,
+  drive: PublisherDrive,
+  settings: PublisherSettings,
+  runId: string,
+  now: Date,
+): Promise<void> {
+  const found = await readPointer(bucket);
+  let previous = empty(settings.driveId, settings.rootFolderId);
+  if (found) {
+    previous = parsePublishedManifest(
+      (await readManifest(bucket, found.pointer.current.manifest)).manifest,
+    );
+  }
+  const check = await checkStore(bucket, previous.store);
+  const items = await drive.listItems();
+  selectionOf(items, settings);
+  const state: RunState = {
+    runTimestamp: now.toISOString(),
+    from: found ? { pointer: found.pointer, etag: found.etag } : null,
+    missing: check.missing,
+    staleMd: check.staleMd,
+    extraMd: check.extraMd,
+  };
+  await bucket.put(runKey(runId, LISTING), json(items), {
+    contentType: 'application/json',
+  });
+  await bucket.put(runKey(runId, STATE), json(state), {
+    contentType: 'application/json',
+  });
+}
+
+/**
+ * Step 2, once per document: export and convert it, and write its content
+ * and facts to the bucket. A document that fails for a reason of its own is
+ * returned held, and keeps its previous version; any other failure throws.
+ */
+export async function publishDocument(input: {
+  readonly bucket: StoreBucket;
+  readonly drive: PublisherDrive;
+  readonly settings: PublisherSettings;
+  readonly runId: string;
+  readonly fileId: string;
+  readonly holds: Holds;
+}): Promise<{ held?: HeldDocument }> {
+  const { bucket, drive, settings, runId, fileId } = input;
+  const context = await runContext(bucket, runId, settings);
+  const plan = planOf(context, settings, holdsMap(input.holds));
+  const planned = plan.documents.find(
+    (entry) => entry.selected.item.id === fileId,
+  );
+  if (!planned?.needsExport) {
+    throw new PublishStepError('document-not-planned');
+  }
+  const { item } = planned.selected;
+  const targets = await targetsOf(plan);
+  const key = runKey(runId, factsName(fileId));
+  const done = factsFileSchema.safeParse(await readJson(bucket, key));
+  if (
+    done.success &&
+    done.data.targets === targets &&
+    done.data.modifiedTime === item.modifiedTime
+  ) {
+    return {};
+  }
+  const published = planned.existingRecord?.published;
+  try {
+    const stored = await storeDocument(
+      {
+        item,
+        title: parseOrderedLabel(documentName(item)).label,
+        linkTargets: plan.linkTargets,
+        publishedPermanentLinks: plan.publishedPermanentLinks,
+        previous:
+          published && !planned.existingOutputInvalid
+            ? {
+                document: published,
+                read: async (objectKey) => (await bucket.get(objectKey))?.bytes,
+              }
+            : undefined,
+        siteOrigins: settings.siteOrigins,
+      },
+      drive.sources,
+    );
+    for (const file of stored.files) {
+      await bucket.put(file.key, file.bytes, { contentType: file.contentType });
+    }
+    await bucket.put(stored.text.key, stored.text.bytes, {
+      contentType: 'text/markdown; charset=utf-8',
+    });
+    await bucket.put(
+      key,
+      json({ targets, modifiedTime: item.modifiedTime, facts: stored.facts }),
+      { contentType: 'application/json' },
+    );
+    return {};
+  } catch (error: unknown) {
+    const held = documentFailure(error, fileId);
+    if (held) {
+      return { held };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Step 3: list Drive again, and hold back every exported document renamed,
+ * moved or removed since the plan. Returns the documents the plan with every
+ * hold so far exports and that are not yet converted against it: none when
+ * the run may write.
+ */
+export async function confirmPublish(input: {
+  readonly bucket: StoreBucket;
+  readonly drive: PublisherDrive;
+  readonly settings: PublisherSettings;
+  readonly runId: string;
+  readonly holds: Holds;
+}): Promise<{ holds: Holds; exports: PlannedExport[] }> {
+  const { bucket, drive, settings, runId } = input;
+  const context = await runContext(bucket, runId, settings);
+  const before = planOf(context, settings, holdsMap(input.holds));
+  const current = buildInventorySelection(
+    await drive.listItems(),
+    settings.rootFolderId,
+    settings.ignoredFolderIds,
+    [settings.driveId],
+  );
+  const holds: Record<string, HeldDocument> = { ...input.holds };
+  for (const fileId of changedSincePlan(
+    before.selection,
+    current,
+    exportsOf(before).map((entry) => entry.fileId),
+  )) {
+    holds[fileId] ??= { reason: 'changed-during-run' };
+  }
+  const plan = planOf(context, settings, holdsMap(holds));
+  const targets = await targetsOf(plan);
+  const pending: PlannedExport[] = [];
+  for (const entry of exportsOf(plan)) {
+    const done = factsFileSchema.safeParse(
+      await readJson(bucket, runKey(runId, factsName(entry.fileId))),
+    );
+    if (!done.success || done.data.targets !== targets) {
+      pending.push(entry);
+    }
+  }
+  return { holds: sortedHolds(holds), exports: pending };
+}
+
+function sortedHolds(holds: Record<string, HeldDocument>): Holds {
+  return Object.fromEntries(
+    Object.entries(holds).sort(([left], [right]) => (left < right ? -1 : 1)),
+  );
+}
+
+/**
+ * Steps 4 to 6: assemble the manifest, the map and `md/`, check them apart
+ * from the assembly, and write them, moving the pointer. The run's files stay
+ * until `finishPublish`, so this step can run again after a failure.
+ */
+export async function writePublish(input: {
+  readonly bucket: StoreBucket;
+  readonly settings: PublisherSettings;
+  readonly runId: string;
+  readonly holds: Holds;
+  readonly now: Date;
+}): Promise<{ committed: boolean; documents: number; widened: number }> {
+  const { bucket, settings, runId } = input;
+  const context = await runContext(bucket, runId, settings);
+  const plan = planOf(context, settings, holdsMap(input.holds));
+  const targets = await targetsOf(plan);
+  const converted = new Map<string, ConvertedFacts>();
+  for (const { fileId } of exportsOf(plan)) {
+    const done = factsFileSchema.safeParse(
+      await readJson(bucket, runKey(runId, factsName(fileId))),
+    );
+    if (!done.success || done.data.targets !== targets) {
+      throw new PublishStepError('document-not-converted');
+    }
+    converted.set(fileId, done.data.facts as unknown as ConvertedFacts);
+  }
+  const assembled = await assemblePublish({
+    previous: context.state.from ? context.previous : undefined,
+    plan,
+    listed: context.listed,
+    converted,
+    access: settings.access,
+    driveId: settings.driveId,
+    scanSetup: undefined,
+    readText: async (key) => (await bucket.get(key))?.bytes,
+    bucketMd: { stale: context.state.staleMd, extra: context.state.extraMd },
+  });
+  const problems = await checkPublishedState({
+    manifest: assembled.manifest,
+    map: assembled.map,
+    access: settings.access,
+  });
+  if (problems.length > 0) {
+    // Problems name checks and IDs, never text.
+    console.error(JSON.stringify({ event: 'publish-check', problems }));
+    throw new PublishStepError('check-failed');
+  }
+  const written = [...converted.values()].flatMap((facts) => [
+    facts.objects.text,
+    ...facts.objects.files,
+  ]);
+  const { committed } = await publish(
+    bucket,
+    {
+      objects: [],
+      written: [...new Set(written)].sort(),
+      md: assembled.md,
+      manifest: assembled.manifest,
+      map: assembled.map,
+      from: context.state.from
+        ? { pointer: pointerOf(context.state), etag: context.state.from.etag }
+        : undefined,
+    },
+    input.now,
+  );
+  return {
+    committed,
+    documents: Object.keys(assembled.manifest.documents).length,
+    widened: assembled.widened.length,
+  };
+}
+
+/**
+ * The last step: remove the run's files, and every object the pointer no
+ * longer names once it is old enough. Run after a written run and after one
+ * that stopped, since neither needs its files again.
+ */
+export async function finishPublish(input: {
+  readonly bucket: StoreBucket;
+  readonly runId: string;
+  readonly now: Date;
+}): Promise<{ deleted: number }> {
+  const { bucket, runId } = input;
+  if (cached?.key === runId) {
+    cached = undefined;
+  }
+  const runFiles = (await bucket.list(runPrefix(runId))).map(
+    (object) => object.key,
+  );
+  if (runFiles.length > 0) {
+    await bucket.delete(runFiles);
+  }
+  return collectGarbage(bucket, input.now);
+}
+
+function never(): never {
+  throw new PublishStepError('pointer-missing');
+}
+
+/** How a run's steps are run: a Workflow's `step`, or a direct call. */
+export interface PublishSteps {
+  do<T>(name: string, run: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Rounds of document steps a run takes before it gives up. A confirmation
+ * hold changes the plan only for documents that link to the held one, so a
+ * second round is rare and a third rarer.
+ */
+export const MAX_ROUNDS = 3;
+
+/**
+ * A whole publish: plan, then rounds of document steps, one step per
+ * document and all of a round at once, each round confirmed against Drive;
+ * then write and finish. Each step is named by what it does and the short ID
+ * it does it to, never by a title.
+ */
+export async function runPublish(
+  steps: PublishSteps,
+  input: {
+    readonly bucket: StoreBucket;
+    readonly drive: PublisherDrive;
+    readonly settings: PublisherSettings;
+    readonly runId: string;
+    /** Read inside a step, so a replayed step keeps its first answer. */
+    readonly now: () => Date;
+  },
+): Promise<{
+  committed: boolean;
+  documents: number;
+  held: number;
+  widened: number;
+  deleted: number;
+}> {
+  const { bucket, drive, settings, runId, now } = input;
+  const planned = await steps.do('plan', () =>
+    planPublish({ bucket, drive, settings, runId, now: now() }),
+  );
+  let pending = planned.exports;
+  let holds: Holds = {};
+  for (let round = 1; ; round += 1) {
+    const roundHolds = holds;
+    const results = await Promise.all(
+      pending.map(({ fileId, shortId }) =>
+        steps.do(`document ${shortId} ${String(round)}`, async () => {
+          const { held } = await publishDocument({
+            bucket,
+            drive,
+            settings,
+            runId,
+            fileId,
+            holds: roundHolds,
+          });
+          return held ? { fileId, held } : { fileId };
+        }),
+      ),
+    );
+    const added: Record<string, HeldDocument> = { ...holds };
+    for (const result of results) {
+      if (result.held) {
+        added[result.fileId] = result.held;
+      }
+    }
+    const confirmed = await steps.do(`confirm ${String(round)}`, () =>
+      confirmPublish({ bucket, drive, settings, runId, holds: added }),
+    );
+    holds = confirmed.holds;
+    pending = confirmed.exports;
+    if (pending.length === 0) {
+      break;
+    }
+    if (round === MAX_ROUNDS) {
+      throw new PublishStepError('plan-unsettled');
+    }
+  }
+  const written = await steps.do('write', () =>
+    writePublish({ bucket, settings, runId, holds, now: now() }),
+  );
+  const finished = await steps.do('finish', () =>
+    finishPublish({ bucket, runId, now: now() }),
+  );
+  return {
+    ...written,
+    held: Object.keys(holds).length,
+    deleted: finished.deleted,
+  };
+}

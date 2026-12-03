@@ -90,8 +90,12 @@ export const mapKey = (hash: string) =>
   `state/map-${part(hash, HASH, 'hash')}.json`;
 
 /** A working file of one run. */
+/** The prefix of every file a run keeps. */
+export const runPrefix = (runId: string) =>
+  `runs/${part(runId, /^[\w-]{1,64}$/u, 'run ID')}/`;
+
 export const runKey = (runId: string, name: string) =>
-  `runs/${part(runId, /^[\w-]{1,64}$/u, 'run ID')}/${part(name, NAME, 'name')}`;
+  `${runPrefix(runId)}${part(name, NAME, 'name')}`;
 
 /** A report content health reads. */
 export const reportKey = (name: string) =>

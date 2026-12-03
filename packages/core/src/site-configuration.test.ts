@@ -64,6 +64,61 @@ describe('parseSiteConfiguration', () => {
     });
   });
 
+  it('keeps content in Git unless a project chooses the store', () => {
+    expect(parseSiteConfiguration(validConfiguration()).content).toEqual({
+      mode: 'git',
+    });
+  });
+
+  it('names a bucket for each environment of a store project', () => {
+    const raw = validConfiguration();
+    raw.content = { mode: 'store' };
+    environmentsOf(raw).development = {
+      url: 'https://docs-dev.example.com',
+      bucket: 'example-docs-dev',
+    };
+    environmentsOf(raw).production = {
+      url: 'https://docs.example.com',
+      bucket: 'example-docs',
+    };
+    const parsed = parseSiteConfiguration(raw);
+    expect(parsed.content).toEqual({ mode: 'store' });
+    expect(parsed.deployment.environments.production.bucket).toBe(
+      'example-docs',
+    );
+    expect(parsed.deployment.environments.development?.bucket).toBe(
+      'example-docs-dev',
+    );
+  });
+
+  it.each([
+    ['a store environment without a bucket', 'store', undefined, undefined],
+    ['a bucket name R2 refuses', 'store', 'Example_Docs', 'example-docs'],
+    ['two environments in one bucket', 'store', 'example-docs', 'example-docs'],
+    ['a bucket in a Git project', 'git', 'example-docs-dev', 'example-docs'],
+  ])('rejects %s', (_, mode, development, production) => {
+    const raw = validConfiguration();
+    raw.content = { mode };
+    environmentsOf(raw).development = {
+      url: 'https://docs-dev.example.com',
+      ...(development === undefined ? {} : { bucket: development }),
+    };
+    environmentsOf(raw).production = {
+      url: 'https://docs.example.com',
+      ...(production === undefined ? {} : { bucket: production }),
+    };
+    expect(() => parseSiteConfiguration(raw)).toThrow(/\.bucket/u);
+  });
+
+  it.each([[{ mode: 'r2' }], [{ mode: 'git', bucket: 'x' }], ['store']])(
+    'rejects content it does not know: %j',
+    (content) => {
+      const raw = validConfiguration();
+      raw.content = content;
+      expect(() => parseSiteConfiguration(raw)).toThrow(/content/u);
+    },
+  );
+
   it('reads a portal anyone may open', () => {
     const raw = validConfiguration();
     environmentsOf(raw).production = {

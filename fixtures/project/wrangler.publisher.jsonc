@@ -1,0 +1,32 @@
+// Not a file a project has: this fixture keeps its content in Git. CI
+// dry-runs it so that the publisher Worker a store-mode project deploys
+// (ADR-053) is bundled and checked; it never runs against this
+// configuration, whose content.mode it would refuse.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "example-docs-publisher",
+  "main": "node_modules/@ctcstack/ctcdocs/worker/publisher/index.ts",
+  "compatibility_date": "2026-07-30",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "alias": {
+    "ctcdocs-site-configuration": "./site.config.json",
+  },
+  "env": {
+    "production": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "r2_buckets": [
+        { "binding": "CONTENT", "bucket_name": "example-docs-content" },
+      ],
+      "workflows": [
+        {
+          "name": "example-docs-publish",
+          "binding": "PUBLISH",
+          "class_name": "Publish",
+        },
+      ],
+    },
+  },
+}

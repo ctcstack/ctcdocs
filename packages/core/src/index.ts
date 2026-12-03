@@ -80,6 +80,8 @@ export {
 export type {
   AddressPolicy,
   BrandConfiguration,
+  ContentConfiguration,
+  ContentMode,
   DeploymentConfiguration,
   DeploymentEnvironmentConfiguration,
   DeploymentEnvironmentConfigurations,

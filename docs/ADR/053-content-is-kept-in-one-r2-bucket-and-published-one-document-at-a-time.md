@@ -7,7 +7,9 @@
   Search indexes. No container, and no site build or deploy for an edit.
   Revised 2026-12-03: the store is one of two modes a project chooses; the
   Git pipeline stays the other, and neither costs a project of the other
-  mode time or money.
+  mode time or money. Revised again 2026-12-03, as the publisher landed:
+  one document to a Workflow step until a measurement says otherwise, and
+  how the configuration names the mode and the buckets.
 - Date: 2026-12-03
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -105,6 +107,13 @@ configuration:
   runs in GitHub Actions and commits the content, the site is built and
   deployed with it, and Pagefind searches it. It stays as it is.
 - **`store`:** the bucket and the publisher this record decides.
+
+The configuration says it as `"content": { "mode": "git" }` or
+`{ "mode": "store" }`; a project that says nothing is in the Git mode. In
+the store mode every environment names its own bucket,
+`deployment.environments.<name>.bucket`; in the Git mode an environment
+names none, so a bucket cannot be configured for a project that does not
+use it.
 
 A project chooses by what it needs and what it pays for: the Git mode costs
 Actions minutes for each sync and keeps the content in the repository; the
@@ -306,21 +315,33 @@ and an editor's long session no longer holds back other documents.
    selection, and reconcile the two as the sync does today: added, changed,
    moved and removed documents and folders. Allocate the addresses and short
    IDs of new and moved documents before anything is converted, since links
-   are resolved against them. Write the plan to `runs/<run ID>/`.
+   are resolved against them. Write what the plan is made from to
+   `runs/<run ID>/`: the Drive listing and the state it read. Each step
+   makes the plan again from them, as the plan is a pure function of them,
+   so no step passes the plan to another.
 2. **Publish each changed document:** export it from Drive, convert it,
    scan it for secrets (ADR-056), render its parts, and write its `text/`,
    `html/` and `files/` objects. The documents that link to a renamed or
    moved one, or to one whose class changed, are rendered and projected
    again from `text/`, without Drive, known from the manifest's outbound
-   links. Documents are published several to a step and several steps at a
-   time; after a failure of the isolate, the documents it held are published
-   one at a time, and only one that fails alone is held back.
+   links. Each document is a step of its own, and all of them run at once.
+   A failure is then its document's alone, and a retry repeats one
+   document. Putting several documents in a step would spend fewer steps,
+   but waits for a measurement on the real corpus to show that it is
+   needed; a run has 10,000 steps by default. A step writes the document's
+   facts to `runs/<run ID>/`, with a digest of the link targets it was
+   converted against.
 3. **Confirm the plan.** List Drive once more, and hold back every exported
    document whose folder or name has changed since the plan, or that is no
    longer in the selection: it keeps its previous version, narrowed as
    above, and the next run publishes it under its new place. The documents
    that link to a held one are rendered again from `text/` against what it
    keeps. An edit alone changes no address or class, so it is not held.
+   Such a hold is not recorded in the manifest: the next run tries the
+   document again, whatever its version. A hold changes the link targets of
+   the documents that link to it, so their steps run again in a second
+   round, confirmed in turn; a run whose plan has not settled after three
+   rounds stops.
 4. **Assemble** the manifest and the map: classes from the project's access
    rules and the readers history, the navigation tree, outbound links,
    versions.
@@ -329,7 +350,8 @@ and an editor's long session no longer holds back other documents.
    prefix, a compile-time constant; every document and file placed by the
    map; every group that can read a document allowed by its folders' rules
    and, while a move waits, also by its readers history.
-6. **Write** as above.
+6. **Write** as above. A last step removes the run's files and what the
+   pointer no longer names.
 7. **Record** one row per changed document in D1: its short ID, when it was
    edited in Drive and when it was published. This is a kind of record
    ADR-050 does not list, written after the commit, never in a request's
@@ -340,8 +362,10 @@ any other failure stops the run, which then opens nothing. The probe
 terminates a run still going after an hour, and counts it as failed.
 
 **A Workflow keeps nothing it should not.** A step returns identifiers,
-hashes and counts; steps are named by short ID; a step catches its errors
-and returns a code, since an exception's message can quote the content.
+hashes and counts; steps are named by short ID. A document's own failure
+is returned as a hold; any other failure is thrown again as an error that
+carries only a code, so the Workflow retries the step and records the code,
+since an exception's message can quote the content.
 Content goes to the bucket inside the step that produced it.
 
 **The renderer is the site's own Markdown pipeline:** Astro's Markdown
