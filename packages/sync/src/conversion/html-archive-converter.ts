@@ -1,6 +1,7 @@
 import { PROJECT_LAYOUT } from '@ctcstack/ctcdocs-core';
 import { createHash } from 'node:crypto';
 
+import { createDocument } from '@mixmark-io/domino';
 import * as cheerio from 'cheerio';
 import { Element } from 'domhandler';
 import TurndownService from 'turndown';
@@ -298,6 +299,22 @@ function markReplacement(delimiter: string, element: string) {
   };
 }
 
+/**
+ * Turndown's input, parsed here rather than by Turndown. A Worker's bundler
+ * picks Turndown's browser build, which parses a string with `DOMParser`, and
+ * `workerd` has none. Turndown in Node parses with domino and wraps the HTML
+ * the same way, so either build converts the same tree.
+ */
+function turndownInput(html: string): TurndownService.Node {
+  const root = createDocument(
+    `<x-turndown id="turndown-root">${html}</x-turndown>`,
+  ).getElementById('turndown-root');
+  if (!root) {
+    throw new HtmlArchiveConversionError('HTML could not be parsed.');
+  }
+  return root as unknown as TurndownService.Node;
+}
+
 function createTurndownService(): TurndownService {
   const service = new TurndownService({
     bulletListMarker: '-',
@@ -324,7 +341,9 @@ function createTurndownService(): TurndownService {
       const table = node as unknown as DomTableLike;
       return isComplexDomTable(table)
         ? `\n\n${table.outerHTML}\n\n`
-        : simpleTableMarkdown(table, (html) => service.turndown(html));
+        : simpleTableMarkdown(table, (html) =>
+            service.turndown(turndownInput(html)),
+          );
     },
   });
   return service;
@@ -867,7 +886,9 @@ export function convertHtmlArchive(
     .some(
       (table) => table instanceof Element && isComplexCheerioTable($, table),
     );
-  const markdown = createTurndownService().turndown(sanitizedHtml);
+  const markdown = createTurndownService().turndown(
+    turndownInput(sanitizedHtml),
+  );
   const normalized = normalizeMarkdown(markdown, options.documentTitle, {
     allowHtml: true,
     allowImages: true,

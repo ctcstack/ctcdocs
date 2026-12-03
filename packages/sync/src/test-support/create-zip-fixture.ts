@@ -1,3 +1,5 @@
+import { deflateRawSync } from 'node:zlib';
+
 export interface StoredZipFixtureEntry {
   bytes: Uint8Array | string;
   path: string;
@@ -14,8 +16,13 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+/**
+ * A ZIP archive of `entries`, stored as they are or, with `deflate`, deflated
+ * as Google's exports are.
+ */
 export function createStoredZipFixture(
   entries: readonly StoredZipFixtureEntry[],
+  { deflate = false }: { deflate?: boolean } = {},
 ): Uint8Array {
   let localOffset = 0;
   const localEntries: Buffer[] = [];
@@ -27,22 +34,26 @@ export function createStoredZipFixture(
         : Buffer.from(entry.bytes);
     const flags = path.some((byte) => byte > 0x7f) ? 0x0800 : 0;
     const checksum = crc32(bytes);
-    const local = Buffer.alloc(30 + path.length + bytes.length);
+    const data = deflate ? deflateRawSync(bytes) : bytes;
+    const method = deflate ? 8 : 0;
+    const local = Buffer.alloc(30 + path.length + data.length);
     const central = Buffer.alloc(46 + path.length);
 
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(flags, 6);
+    local.writeUInt16LE(method, 8);
     local.writeUInt32LE(checksum, 14);
-    local.writeUInt32LE(bytes.length, 18);
+    local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(bytes.length, 22);
     local.writeUInt16LE(path.length, 26);
     path.copy(local, 30);
-    bytes.copy(local, 30 + path.length);
+    data.copy(local, 30 + path.length);
 
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(flags, 8);
+    central.writeUInt16LE(method, 10);
     central.writeUInt32LE(checksum, 16);
-    central.writeUInt32LE(bytes.length, 20);
+    central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(bytes.length, 24);
     central.writeUInt16LE(path.length, 28);
     central.writeUInt32LE(localOffset, 42);

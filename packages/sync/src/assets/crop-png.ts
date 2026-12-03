@@ -8,10 +8,10 @@
  * codec is plain JavaScript, so a file comes out byte for byte the same on
  * any machine.
  */
-import { inflateSync } from 'node:zlib';
 
 import { convertIndexedToRgb, decode, encode } from 'fast-png';
 
+import { inflateWithin } from '../archive/inflate.js';
 import { PNG_SIGNATURE } from './validate-asset.js';
 
 /** How the export draws a cropped image in its frame, in CSS pixels. */
@@ -215,20 +215,14 @@ export function cropPng(
    * to what the header describes, and refused beyond it.
    */
   try {
-    inflateSync(
+    inflateWithin(
+      'zlib',
       Buffer.concat(
         chunks
           .filter((chunk) => chunk.type === 'IDAT')
           .map((chunk) => chunk.bytes.subarray(8, chunk.bytes.length - 4)),
       ),
-      {
-        maxOutputLength: inflatedSize(
-          width,
-          height,
-          samples * bitDepth,
-          header.bytes[20] === 1,
-        ),
-      },
+      inflatedSize(width, height, samples * bitDepth, header.bytes[20] === 1),
     );
   } catch {
     return undefined;
