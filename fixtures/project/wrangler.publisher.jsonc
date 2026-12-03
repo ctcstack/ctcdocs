@@ -2,6 +2,10 @@
 // dry-runs it so that the publisher Worker a store-mode project deploys
 // (ADR-053) is bundled and checked; it never runs against this
 // configuration, whose content.mode it would refuse.
+//
+// Its one secret, set with `wrangler secret put --config
+// wrangler.publisher.jsonc --env production`, is PUBLISHER_DRIVE_KEY, the
+// key of the service account that reads Drive. Never write it into `vars`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs-publisher",
@@ -13,10 +17,17 @@
   "alias": {
     "ctcdocs-site-configuration": "./site.config.json",
   },
+  // The probe's state: one Durable Object, which starts every run.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],
   "env": {
     "production": {
       "workers_dev": false,
       "preview_urls": false,
+      // Production runs the probe; another environment publishes only when
+      // "Sync now" asks.
+      "triggers": {
+        "crons": ["*/5 * * * *"],
+      },
       "r2_buckets": [
         { "binding": "CONTENT", "bucket_name": "example-docs-content" },
       ],
@@ -27,6 +38,16 @@
           "class_name": "Publish",
         },
       ],
+      "durable_objects": {
+        "bindings": [{ "name": "PROBE", "class_name": "PublisherProbe" }],
+      },
+      // The probe starts a run at the first tick of a new version.
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
+      "vars": {
+        "GOOGLE_DRIVE_ID": "example-drive",
+        "GOOGLE_ROOT_FOLDER_ID": "example-root",
+        "GOOGLE_IGNORED_FOLDER_IDS": "",
+      },
     },
   },
 }

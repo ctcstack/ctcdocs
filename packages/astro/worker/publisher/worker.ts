@@ -3,8 +3,8 @@
  * project from its Shared Drive into the content bucket, one step per
  * document. A project in Git mode never deploys it.
  *
- * Its Drive is passed in, so a test runs the same Worker over a synthetic
- * Drive. A step returns identifiers, counts and codes, which is all the
+ * Its probe (`probe.ts`) starts every run. Its Drive is passed in, so a
+ * test runs the same Worker over a synthetic Drive. A step returns identifiers, counts and codes, which is all the
  * Workflow keeps; a failure is turned into a code before the Workflow records
  * it, and logged by step and code only, so no message quotes a document.
  */
@@ -12,6 +12,7 @@ import {
   type AccessConfiguration,
   parseSiteConfiguration,
 } from '@ctcstack/ctcdocs-core';
+import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 import {
   type PublisherDrive,
   type PublisherSettings,
@@ -27,19 +28,27 @@ import {
 } from 'cloudflare:workers';
 import { z } from 'zod';
 
-interface WorkflowInstanceLike {
-  readonly id: string;
-  status(): Promise<unknown>;
-}
+import {
+  type DurableObjectStateLike,
+  publisherTick,
+  requestPublish,
+  type PublisherProbeState,
+  type WorkflowLike,
+} from './probe.js';
 
-interface WorkflowLike {
-  create(options?: { id?: string }): Promise<WorkflowInstanceLike>;
-  get(id: string): Promise<WorkflowInstanceLike>;
+interface DurableObjectNamespaceLike {
+  idFromName(name: string): unknown;
+  get(id: unknown): {
+    fetch(input: string, init?: RequestInit): Promise<Response>;
+  };
 }
 
 export interface PublisherEnv {
   readonly CONTENT?: R2BucketLike;
   readonly PUBLISH?: WorkflowLike;
+  /** The probe's one Durable Object, which starts every run. */
+  readonly PROBE?: DurableObjectNamespaceLike;
+  readonly CF_VERSION_METADATA?: { readonly id: string };
   readonly GOOGLE_DRIVE_ID?: string;
   readonly GOOGLE_ROOT_FOLDER_ID?: string;
   readonly GOOGLE_IGNORED_FOLDER_IDS?: string;
@@ -147,10 +156,41 @@ export interface PublisherOptions {
     env: PublisherEnv,
     settings: PublisherSettings,
   ) => PublisherDrive;
+  /** The probe's reading of Drive: its metadata only. */
+  readonly readFingerprint: (
+    env: PublisherEnv,
+    settings: PublisherSettings,
+  ) => Promise<DriveFingerprint>;
 }
 
-/** The publisher Worker: its Workflow class and its fetch handler. */
-export function publisherWorker(options: PublisherOptions) {
+const STATE_KEY = 'state';
+
+/** The probe's Durable Object, by its one name. */
+function probeOf(env: PublisherEnv) {
+  if (!env.PROBE) {
+    throw new Error("The publisher's PROBE Durable Object binding is missing.");
+  }
+  return env.PROBE.get(env.PROBE.idFromName('probe'));
+}
+
+/** What the publisher's entry exports. */
+export interface PublisherWorker {
+  readonly Publish: new (
+    context: unknown,
+    env: PublisherEnv,
+  ) => WorkflowEntrypoint<PublisherEnv, unknown>;
+  readonly PublisherProbe: new (
+    state: DurableObjectStateLike,
+    env: PublisherEnv,
+  ) => { fetch(request: Request): Promise<Response> };
+  readonly handler: {
+    fetch(request: Request, env: PublisherEnv): Promise<Response>;
+    scheduled(controller: unknown, env: PublisherEnv): Promise<void>;
+  };
+}
+
+/** The publisher Worker: its Workflow, its probe and its handlers. */
+export function publisherWorker(options: PublisherOptions): PublisherWorker {
   class Publish extends WorkflowEntrypoint<PublisherEnv, unknown> {
     async run(event: WorkflowEvent<unknown>, step: WorkflowStep) {
       const settings = publisherSettings(options.configuration, this.env);
@@ -170,24 +210,102 @@ export function publisherWorker(options: PublisherOptions) {
   }
 
   /**
-   * `POST /publish` starts a run and answers its ID; `GET /publish?id=`
-   * answers its status. The Worker has no route: only a binding or local
-   * development reaches it.
+   * The probe's one Durable Object. It does one thing at a time, so a tick
+   * and "Sync now" never start two runs; a tick that finds another waiting
+   * or going is skipped, as the next comes five minutes later.
+   */
+  class PublisherProbe {
+    private queue: Promise<unknown> = Promise.resolve();
+    private tickWaiting = false;
+
+    constructor(
+      private readonly state: DurableObjectStateLike,
+      private readonly env: PublisherEnv,
+    ) {}
+
+    private serially<T>(work: () => Promise<T>): Promise<T> {
+      const result = this.queue.then(work);
+      this.queue = result.catch(() => undefined);
+      return result;
+    }
+
+    private workflow(): WorkflowLike {
+      if (!this.env.PUBLISH) {
+        throw new Error("The publisher's PUBLISH Workflow binding is missing.");
+      }
+      return this.env.PUBLISH;
+    }
+
+    async fetch(request: Request): Promise<Response> {
+      const { pathname } = new URL(request.url);
+      if (request.method !== 'POST') {
+        return new Response(null, { status: 405 });
+      }
+      if (pathname === '/tick') {
+        if (this.tickWaiting) {
+          console.log(JSON.stringify({ event: 'probe-skipped' }));
+          return new Response(null, { status: 204 });
+        }
+        this.tickWaiting = true;
+        await this.serially(async () => {
+          try {
+            const settings = publisherSettings(options.configuration, this.env);
+            const previous =
+              await this.state.storage.get<PublisherProbeState>(STATE_KEY);
+            const next = await publisherTick(previous, {
+              workflow: this.workflow(),
+              readFingerprint: () =>
+                options.readFingerprint(this.env, settings),
+              now: () => Date.now(),
+              version: this.env.CF_VERSION_METADATA?.id,
+            });
+            await this.state.storage.put(STATE_KEY, next);
+          } finally {
+            this.tickWaiting = false;
+          }
+        });
+        return new Response(null, { status: 204 });
+      }
+      if (pathname === '/request') {
+        const { request: answer } = await this.serially(async () => {
+          const previous =
+            await this.state.storage.get<PublisherProbeState>(STATE_KEY);
+          const result = await requestPublish(previous, {
+            workflow: this.workflow(),
+            now: () => Date.now(),
+          });
+          await this.state.storage.put(STATE_KEY, result.state);
+          return result;
+        });
+        const status = answer.started
+          ? 202
+          : answer.reason === 'running'
+            ? 409
+            : 429;
+        return Response.json(answer, { status });
+      }
+      return new Response(null, { status: 404 });
+    }
+  }
+
+  /**
+   * `POST /publish` asks the probe for a run ("Sync now") and answers its
+   * instance; `GET /publish?id=` answers an instance's status. The Worker
+   * has no route: only a binding or local development reaches it.
    */
   async function fetch(request: Request, env: PublisherEnv): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname !== '/publish') {
       return new Response(null, { status: 404 });
     }
-    if (!env.PUBLISH) {
-      return new Response(null, { status: 503 });
-    }
     if (request.method === 'POST') {
-      const instance = await env.PUBLISH.create();
-      return Response.json({ id: instance.id }, { status: 202 });
+      return probeOf(env).fetch('https://probe/request', { method: 'POST' });
     }
     if (request.method === 'GET') {
       const id = url.searchParams.get('id') ?? '';
+      if (!env.PUBLISH) {
+        return new Response(null, { status: 503 });
+      }
       if (!/^[\w-]{1,64}$/u.test(id)) {
         return new Response(null, { status: 400 });
       }
@@ -197,5 +315,15 @@ export function publisherWorker(options: PublisherOptions) {
     return new Response(null, { status: 405, headers: { allow: 'GET, POST' } });
   }
 
-  return { Publish, handler: { fetch } };
+  /** The probe's cron fired: hand the tick to its Durable Object. */
+  async function scheduled(_controller: unknown, env: PublisherEnv) {
+    const response = await probeOf(env).fetch('https://probe/tick', {
+      method: 'POST',
+    });
+    if (!response.ok) {
+      throw new Error(`The probe's tick failed (${String(response.status)}).`);
+    }
+  }
+
+  return { Publish, PublisherProbe, handler: { fetch, scheduled } };
 }

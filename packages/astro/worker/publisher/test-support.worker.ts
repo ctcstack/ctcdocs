@@ -4,6 +4,7 @@
  * the fixture's, switched to store mode. `GET /inspect` reports what the
  * bucket holds, by counts and keys, so the test can check the publish.
  */
+import { fingerprintInventory } from '@ctcstack/ctcdocs-sync/probe';
 import {
   checkStore,
   r2StoreBucket,
@@ -58,6 +59,7 @@ const configuration = {
 
 const worker = publisherWorker({
   configuration,
+  readFingerprint: (_env, settings) => fingerprintInventory(ITEMS, settings),
   drive: () => ({
     listItems: () => Promise.resolve(structuredClone(ITEMS)),
     sources: {
@@ -87,6 +89,7 @@ const worker = publisherWorker({
 });
 
 export const Publish = worker.Publish;
+export const PublisherProbe = worker.PublisherProbe;
 
 async function inspect(binding: R2BucketLike): Promise<Response> {
   const bucket = r2StoreBucket(binding);
@@ -108,6 +111,7 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
 }
 
 export default {
+  scheduled: worker.handler.scheduled,
   fetch(request: Request, env: PublisherEnv): Promise<Response> {
     if (new URL(request.url).pathname === '/inspect' && env.CONTENT) {
       return inspect(env.CONTENT);
