@@ -24,6 +24,24 @@ All three packages share a version and are released together.
   refused, and the site Worker will reach the bucket through a wrapper that
   only reads.
 
+### Changed
+
+- **The converter runs in `workerd` too (ADR-053),** with the same output as
+  in Node. ZIP entries and PNG image data are inflated with 64 KiB of room,
+  which `workerd`'s `node:zlib` needs because it refused some outputs within a
+  limit set at their own size, and the output is measured against the limit
+  itself.
+  Turndown is given HTML parsed with domino, as it parses it itself in Node,
+  so a Worker bundle that picks its browser build, which needs `DOMParser`,
+  converts the same, from one tree as in Node. A crop decodes at most
+  2048 × 2048 pixels, down from 4096 × 4096, and image data no larger than
+  that of an 8-bit RGBA image of that size, so a decode fits a Worker's
+  memory; Google's exports stay under 2,000 pixels a side. The decoder is
+  given only the chunks that draw the pixels, so an embedded color profile is
+  copied as it is and never inflated (ADR-031). A test bundles the
+  converter with Wrangler and compares its output and its refusals of hostile
+  archives in `workerd` with Node's.
+
 ## 0.32.0
 
 ### Changed

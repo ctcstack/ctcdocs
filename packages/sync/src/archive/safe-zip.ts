@@ -1,5 +1,6 @@
 import { posix, win32 } from 'node:path';
-import { inflateRawSync } from 'node:zlib';
+
+import { inflateWithin } from './inflate.js';
 
 export const ZIP_SAFETY_LIMITS = Object.freeze({
   maxEntries: 1_000,
@@ -140,12 +141,14 @@ function readEntry(
     data = compressedData;
   } else if (entry.compressionMethod === 8) {
     try {
-      data = inflateRawSync(compressedData, {
-        maxOutputLength: Math.min(
+      data = inflateWithin(
+        'raw',
+        compressedData,
+        Math.min(
           entry.uncompressedBytes + 1,
           ZIP_SAFETY_LIMITS.maxEntryUncompressedBytes + 1,
         ),
-      });
+      );
     } catch (error: unknown) {
       throw new UnsafeZipError('ZIP entry decompression failed.', {
         cause: error,
