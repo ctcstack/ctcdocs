@@ -95,8 +95,8 @@ derive from the same converted text.
 ### One bucket, one text, two views
 
 **The store is an R2 bucket of the environment's own.** Nothing generated
-is committed to Git. `deployment.contentBucket`, one name today, becomes a
-name per environment, as the Workers' names are. The bucket holds:
+is committed to Git. The configuration names a bucket per environment, as
+the Workers' names are. The bucket holds:
 
 | Key                            | What it is                                                      |
 | ------------------------------ | --------------------------------------------------------------- |
@@ -181,11 +181,15 @@ or a pointer set back by hand, is repaired by the next run.
 
 - **Manifests and maps for 90 days,** whatever else is deleted: they are
   small, and they keep the state Drive cannot give back.
-- **Content objects while the current or the previous manifest names
-  them.** Garbage collection deletes `text/`, `html/` and `files/` objects
-  neither names, and `runs/` folders, once they are a day old; never a
-  `state/` object younger than 90 days, and never the pointer. The day covers
-  an isolate still holding the previous map.
+- **Content objects while a state the pointer knows names them.** The
+  pointer records when each state became current, and remembers for an hour
+  the states that stopped being current, and when. Garbage collection reads
+  the pointer and deletes `text/`, `html/` and `files/` objects, and `runs/`
+  files, that none of its states names and that were uploaded more than a
+  day ago: the hour covers an isolate still holding an older map, the day a
+  run counted dead while still writing. It never deletes a `state/` object
+  younger than 90 days, the pointer, or a key outside the layout, which it
+  counts instead.
 - **Reports:** the latest, replaced by each run.
 
 **Recovery is a code rollback.** A run under a deployed version that differs
@@ -405,9 +409,9 @@ for a sync that was not started.
 
 ### Local development
 
-**`content pull` copies the bucket's current state into the local bucket**
-`wrangler dev` serves, with the developer's own Cloudflare login. It reads
-only; the publisher alone writes.
+**The local site reads the environment's bucket,** with the developer's
+own Cloudflare login, through the same wrapper that only reads; how it
+reaches it, a copy or a remote binding, is settled with the shell in slice 4. The publisher alone writes.
 
 ### Migration
 
@@ -627,7 +631,8 @@ These lines of `AGENTS.md` change as the slices land:
 - **Git's diff, log and blame no longer cover content.** The publish report
   shows what the latest publish changed; history before it lives in Drive's
   revisions.
-- **Local development needs `content pull` first.**
+- **Local development needs the bucket,** read with the developer's own
+  login.
 - **The astro package changes most:** page assembly, listings drawn per
   reader, search, and the build split into a shell. The archive store merged
   for this record's previous revision is not used by any deployment, and the
@@ -640,10 +645,6 @@ These lines of `AGENTS.md` change as the slices land:
   does not, the plan also compares names.
 - **Settled in slices 3 and 4, with tests that would fail if they were
   wrong:**
-  - the expected `md/` hash recorded in the manifest and the map, and the
-    store checked by listing, not one request per object;
-  - a content object's day before deletion counted from when the last
-    manifest that named it was replaced, not from its upload;
   - a limit per client in front of a public deployment's daily search cap;
   - another environment rendering again after a new version, through "Sync
     now" from its deploy;
@@ -653,14 +654,14 @@ These lines of `AGENTS.md` change as the slices land:
   1. The converter runs in `workerd`: the ZIP reader's output limit and the
      Turndown build, with the sync's tests run in `workerd` too.
   2. The store: `text/`, `md/`, `html/`, `files/`, the manifest, the map and
-     the pointer, a bucket name per environment, and `content pull`,
-     replacing the archive.
-  3. The publisher: the probe moved from the directory Worker, and the
-     Workflow writing the store. The site Worker's copy to R2 goes, and AI
-     Search indexes the bucket.
+     the pointer, as `@ctcstack/ctcdocs-sync/store`, replacing the archive
+     and its `content` commands.
+  3. The publisher: the probe moved from the directory Worker, a bucket name
+     per environment, and the Workflow writing the store. The site Worker's
+     copy to R2 goes, and AI Search indexes the bucket.
   4. The renderer and the shell: parts rendered at publish, pages assembled
      by the site Worker, navigation and listings per reader, search through
-     AI Search with its limits.
+     AI Search with its limits, and how the local site reads the bucket.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age.
   6. A deployment's migration: the manifest seeded from Git and checked,
