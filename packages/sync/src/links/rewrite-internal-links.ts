@@ -5,7 +5,11 @@ import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 
-import { permanentLinkPath, PLATFORM_ROUTES } from '@ctcstack/ctcdocs-core';
+import {
+  linearAutolinkLiterals,
+  permanentLinkPath,
+  PLATFORM_ROUTES,
+} from '@ctcstack/ctcdocs-core';
 
 import { unwrapGoogleRedirect } from '../conversion/url-policy.js';
 
@@ -23,6 +27,7 @@ const stringifyOptions = {
 const processor = unified()
   .use(remarkParse)
   .use(remarkGfm)
+  .use(linearAutolinkLiterals)
   .use(remarkStringify, stringifyOptions);
 /*
  * A spreadsheet's tables are written without padding (ADR-046): one long cell

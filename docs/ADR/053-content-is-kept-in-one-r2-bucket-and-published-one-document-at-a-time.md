@@ -475,12 +475,25 @@ the output it gives in Node:
   - a crop decodes at most 2048 × 2048 pixels and image data no larger than
     that of an 8-bit RGBA image of that size, so it fits a Worker; the
     decoder is never given an embedded color profile (ADR-031).
-- **The converter grows faster than its input.** Synthetic exports of 1, 2
-  and 4 MB of HTML took 2.7, 7.8 and 28 seconds in Node; in a Cloudflare
-  remote preview 1 MB took 17 seconds and 2 MB exceeded the Worker's
-  resources. cheerio's `contents()` and Turndown's `trimTrailingNewlines`
-  lead the profile. The real documents stayed within 1.2 seconds, but a long
-  one would not publish until this is fixed.
+- **The converter's time grows with its input.** Synthetic exports of 1,
+  2 and 4 MB of HTML first took 2.7, 7.8 and 28 seconds in Node, and in a Cloudflare remote preview 1 MB took 17
+  seconds and 2 MB exceeded the Worker's resources. Four steps grew with the
+  square of the document: selectors over the body (css-select checks that no
+  context holds another), cheerio's `contents()` over many elements,
+  Turndown's joining of each block to all the text before it, and GFM's
+  literal autolinks, which look up each paragraph's position among all the
+  blocks. The converter now walks the tree itself, gives Turndown the body's
+  blocks in sections, and finds autolinks block by block, with output
+  unchanged byte for byte: 1, 2, 4 and 8 MB take 1.3, 2.5, 5.3 and 11
+  seconds in Node, and 1 and 2 MB take 6 and 14 seconds in the remote
+  preview, byte for byte as Node converts them. At 4 MB the Worker first
+  exceeded its 128 MB of memory: a cheerio tree, a domino tree and the
+  Markdown's syntax tree each take tens of megabytes. Each is now built
+  after the one before can be collected, and the parse that looks for code
+  fences is skipped when no line is one; 4 MB then stops at the remote
+  preview's CPU time instead, which a deployed Worker can raise to five
+  minutes. The largest real document is 158 KB of Markdown, a tenth of what
+  the 2 MB export makes.
 - **A document's whole way through the publish is a few seconds,** most of
   it Drive's export.
 

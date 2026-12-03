@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { createDocument } from '@mixmark-io/domino';
 import * as cheerio from 'cheerio';
-import { Element } from 'domhandler';
+import { type AnyNode, Element, hasChildren } from 'domhandler';
 import TurndownService from 'turndown';
 
 import type { ExtractedZipEntry } from '../archive/safe-zip.js';
@@ -54,6 +54,8 @@ const HTML_REMOVE_WITH_CONTENT = new Set([
   'object',
   'script',
   'style',
+  // Inert: a browser never shows it, so there is nothing to publish.
+  'template',
 ]);
 
 interface ConvertedArchiveAsset {
@@ -300,6 +302,77 @@ function markReplacement(delimiter: string, element: string) {
 }
 
 /**
+ * The body's children Turndown writes with a blank line on each side, which
+ * a section around them keeps as it is. A list item or a table is written
+ * with one line break or none, so a section's edge next to one would add a
+ * blank line.
+ */
+const SECTIONED = new Set([
+  'blockquote',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+  'ol',
+  'p',
+  'pre',
+  'ul',
+]);
+
+/** Below this many children, the body is given to Turndown as it is. */
+const GROUPED_FROM = 256;
+
+/**
+ * The body's HTML for Turndown, with runs of its block children gathered
+ * into sections of about the square root of their number. Turndown joins
+ * each child's text to all the text before it, and reading the end of that
+ * text copies it whole, so a body with many children costs the square of
+ * its length. A section is a block that adds the blank lines its first and
+ * last blocks would add anyway, and collapses no whitespace they do not, so
+ * the text is the same. The sections are written into the HTML, not moved
+ * into a tree: moving a node in a parsed tree costs the length of the list
+ * it leaves.
+ */
+function turndownHtml(
+  $: ReturnType<typeof cheerio.load>,
+  html: string,
+): string {
+  const children = $('body').get(0)?.children ?? [];
+  if (children.length < GROUPED_FROM) {
+    return html;
+  }
+  const size = Math.ceil(Math.sqrt(children.length));
+  const pieces: string[] = [];
+  let run: string[] = [];
+  const close = () => {
+    for (let start = 0; start < run.length; start += size) {
+      const members = run.slice(start, start + size);
+      pieces.push(
+        members.length > 1
+          ? `<section>${members.join('')}</section>`
+          : members.join(''),
+      );
+    }
+    run = [];
+  };
+  for (const child of children) {
+    const piece = $.html(child);
+    if (child instanceof Element && SECTIONED.has(child.name)) {
+      run.push(piece);
+    } else {
+      close();
+      pieces.push(piece);
+    }
+  }
+  close();
+  return pieces.join('').trim();
+}
+
+/**
  * Turndown's input, parsed here rather than by Turndown. A Worker's bundler
  * picks Turndown's browser build, which parses a string with `DOMParser`, and
  * `workerd` has none. Turndown in Node parses with domino and wraps the HTML
@@ -317,6 +390,44 @@ function turndownInput(html: string): TurndownService.Node {
   // domino's own `cloneNode` is read-only, so it is shadowed, not assigned.
   Object.defineProperty(root, 'cloneNode', { value: () => root });
   return root as unknown as TurndownService.Node;
+}
+
+/**
+ * Every node under the body, in document order, in one walk of its tree.
+ *
+ * A selector over the body, such as `body *`, hands css-select each child of
+ * the body as a context, and its check that no context holds another grows
+ * with the square of their number; cheerio's `contents()` over many elements
+ * copies the list it builds for each one. A long document has tens of
+ * thousands of children in its body, so the converter walks the tree itself.
+ */
+function bodyNodes($: ReturnType<typeof cheerio.load>): AnyNode[] {
+  const nodes: AnyNode[] = [];
+  const pending: AnyNode[] = [...($('body').get(0)?.children ?? [])].reverse();
+  while (pending.length > 0) {
+    const current = pending.pop() as AnyNode;
+    nodes.push(current);
+    // Into every node that has children: a template's content is a document
+    // fragment, not an element, and nothing under the body goes unchecked.
+    if (hasChildren(current)) {
+      for (let index = current.children.length - 1; index >= 0; index -= 1) {
+        pending.push(current.children[index] as AnyNode);
+      }
+    }
+  }
+  return nodes;
+}
+
+/** The elements under the body in document order, named one of `names` if given. */
+function bodyElements(
+  $: ReturnType<typeof cheerio.load>,
+  ...names: string[]
+): Element[] {
+  return bodyNodes($).filter(
+    (node): node is Element =>
+      node instanceof Element &&
+      (names.length === 0 || names.includes(node.name)),
+  );
 }
 
 function createTurndownService(): TurndownService {
@@ -555,8 +666,7 @@ function markEmphasis(
   $: ReturnType<typeof cheerio.load>,
   rules: readonly ClassRule[],
 ): void {
-  $('body span')
-    .toArray()
+  bodyElements($, 'span')
     .reverse()
     .forEach((span) => {
       if (!(span instanceof Element)) {
@@ -619,7 +729,7 @@ const CELL_BLOCKS = 'p, ul, ol, pre, blockquote, table, div';
  * cell is the default and is dropped.
  */
 function simplifyTables($: ReturnType<typeof cheerio.load>): void {
-  const tables = $('body table');
+  const tables = $(bodyElements($, 'table'));
   tables
     .find('span')
     .toArray()
@@ -673,7 +783,7 @@ function simplifyTables($: ReturnType<typeof cheerio.load>): void {
 }
 
 function sortAttributes($: ReturnType<typeof cheerio.load>): void {
-  $('body *').each((_, element) => {
+  $(bodyElements($)).each((_, element) => {
     if (!(element instanceof Element)) {
       return;
     }
@@ -685,10 +795,56 @@ function sortAttributes($: ReturnType<typeof cheerio.load>): void {
   });
 }
 
+/** The archive's HTML, sanitized, and what the sanitizing found. */
+interface SanitizedArchive {
+  assets: ConvertedArchiveAsset[];
+  croppedImages: number;
+  hasComplexTables: boolean;
+  sanitizedHtml: string;
+  /** The sanitized HTML as Turndown is given it. */
+  turndownHtml: string;
+  undescribedImages: number;
+  warnings: Set<string>;
+}
+
+/**
+ * Converts an HTML export in three steps, each in its own function so that
+ * the tree one builds can be collected before the next builds its own: a
+ * long document's cheerio tree, Turndown's domino tree and the Markdown's
+ * syntax tree each take tens of megabytes, and a Worker has 128 MB.
+ */
 export function convertHtmlArchive(
   entries: readonly ExtractedZipEntry[],
   options: HtmlArchiveConversionOptions,
 ): HtmlArchiveConversion {
+  const sanitized = sanitizeArchive(entries, options);
+  const markdown = createTurndownService().turndown(
+    turndownInput(sanitized.turndownHtml),
+  );
+  const normalized = normalizeMarkdown(markdown, options.documentTitle, {
+    allowHtml: true,
+    allowImages: true,
+  });
+
+  return {
+    assets: sanitized.assets,
+    body: normalized.body,
+    ...(normalized.description ? { description: normalized.description } : {}),
+    hasComplexTables: sanitized.hasComplexTables,
+    sanitizedHtml: sanitized.sanitizedHtml,
+    undescribedImages: sanitized.undescribedImages,
+    croppedImages: sanitized.croppedImages,
+    warnings: [
+      ...new Set([...sanitized.warnings, ...normalized.warnings]),
+    ].sort(),
+    removedTitleHeading: normalized.removedTitleHeading,
+  };
+}
+
+function sanitizeArchive(
+  entries: readonly ExtractedZipEntry[],
+  options: HtmlArchiveConversionOptions,
+): SanitizedArchive {
   const htmlEntry = selectHtmlEntry(entries);
   let source: string;
   try {
@@ -704,12 +860,10 @@ export function convertHtmlArchive(
   const warnings = new Set<string>();
   // Read before the styles that tell it are removed.
   const crops = new Map(
-    $('body img')
-      .toArray()
-      .flatMap((image) => {
-        const crop = image instanceof Element ? readCrop(image) : undefined;
-        return crop ? [[image, crop] as const] : [];
-      }),
+    bodyElements($, 'img').flatMap((image) => {
+      const crop = readCrop(image);
+      return crop ? [[image, crop] as const] : [];
+    }),
   );
 
   // Read before the classes and styles that draw them are removed.
@@ -723,8 +877,7 @@ export function convertHtmlArchive(
     ),
   );
 
-  $('body *')
-    .toArray()
+  bodyElements($)
     .reverse()
     .forEach((element) => {
       if (!(element instanceof Element)) {
@@ -741,14 +894,9 @@ export function convertHtmlArchive(
       }
       warnings.add('removed_unsupported_html');
     });
-  $('body')
-    .find('*')
-    .addBack()
-    .contents()
-    .filter((_, node) => node.type === 'comment')
-    .remove();
+  $(bodyNodes($).filter((node) => node.type === 'comment')).remove();
 
-  $('body *').each((_, element) => {
+  $(bodyElements($)).each((_, element) => {
     if (!(element instanceof Element)) {
       return;
     }
@@ -778,7 +926,7 @@ export function convertHtmlArchive(
   const assetsByHash = new Map<string, ConvertedArchiveAsset>();
   let undescribedImages = 0;
   let croppedImages = 0;
-  $('body img').each((_, element) => {
+  $(bodyElements($, 'img')).each((_, element) => {
     if (!(element instanceof Element)) {
       return;
     }
@@ -871,42 +1019,28 @@ export function convertHtmlArchive(
    * heading with no words, nothing to show in the table of contents or to link
    * to. It is published as a paragraph with the picture.
    */
-  $('body')
-    .find('h1, h2, h3, h4, h5, h6')
-    .each((_, heading) => {
-      if (
-        $(heading).find('img').length > 0 &&
-        $(heading).text().trim().length === 0
-      ) {
-        $(heading).replaceWith($('<p></p>').append($(heading).contents()));
-      }
-    });
+  $(bodyElements($, 'h1', 'h2', 'h3', 'h4', 'h5', 'h6')).each((_, heading) => {
+    if (
+      $(heading).find('img').length > 0 &&
+      $(heading).text().trim().length === 0
+    ) {
+      $(heading).replaceWith($('<p></p>').append($(heading).contents()));
+    }
+  });
 
   simplifyTables($);
   sortAttributes($);
   const sanitizedHtml = $('body').html()?.trim() ?? '';
-  const hasComplexTables = $('body table')
-    .toArray()
-    .some(
-      (table) => table instanceof Element && isComplexCheerioTable($, table),
-    );
-  const markdown = createTurndownService().turndown(
-    turndownInput(sanitizedHtml),
+  const hasComplexTables = bodyElements($, 'table').some((table) =>
+    isComplexCheerioTable($, table),
   );
-  const normalized = normalizeMarkdown(markdown, options.documentTitle, {
-    allowHtml: true,
-    allowImages: true,
-  });
-
   return {
     assets,
-    body: normalized.body,
-    ...(normalized.description ? { description: normalized.description } : {}),
+    croppedImages,
     hasComplexTables,
     sanitizedHtml,
+    turndownHtml: turndownHtml($, sanitizedHtml),
     undescribedImages,
-    croppedImages,
-    warnings: [...new Set([...warnings, ...normalized.warnings])].sort(),
-    removedTitleHeading: normalized.removedTitleHeading,
+    warnings,
   };
 }

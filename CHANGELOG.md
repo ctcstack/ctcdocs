@@ -41,6 +41,19 @@ All three packages share a version and are released together.
   copied as it is and never inflated (ADR-031). A test bundles the
   converter with Wrangler and compares its output and its refusals of hostile
   archives in `workerd` with Node's.
+- **A long document converts in time that grows with its length,** with
+  the same output byte for byte. The HTML-export converter walks the tree
+  itself instead of running selectors over the body, gives Turndown the
+  body's blocks in sections, and GFM's literal autolinks are found block by
+  block wherever the platform parses Markdown (`linearAutolinkLiterals` in
+  `@ctcstack/ctcdocs-core`). An export of 4 MB of HTML converts in about
+  5 seconds in Node, down from about 30. Its cheerio tree is collected before
+  Turndown parses the HTML, and the parse that restores code fences is
+  skipped when no line of the Markdown is a fence, so a long document fits
+  a Worker's memory.
+- **A `<template>` in an export is removed with its content,** which a
+  browser never shows, and the sanitizer checks every node under the body,
+  a template's content included. Such an export used to fail conversion.
 
 ## 0.32.0
 

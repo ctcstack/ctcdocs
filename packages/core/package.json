@@ -53,6 +53,7 @@
   },
   "dependencies": {
     "cheerio": "1.2.0",
+    "mdast-util-gfm-autolink-literal": "2.0.1",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "remark-stringify": "11.0.0",
