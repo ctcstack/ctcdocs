@@ -129,6 +129,27 @@ export const PLATFORM_WORKERS = {
 export const ACCESS_CLASSES_ROUTE = '/_kb/classes';
 
 /**
+ * How every search of the site ranks its results: Starlight's default, which
+ * its configuration would otherwise hand the search interface
+ * (schemas/pagefind.ts in @astrojs/starlight 0.41.5). The search interface,
+ * the missing-page suggestions and the search check all rank with it, each
+ * index merged in included, so the check proves what readers see.
+ *
+ * Pagefind weighs a word by how rare it is within one index. A class bundle
+ * of a few pages makes every word in it common, so with Pagefind's own
+ * ranking a restricted page sinks below members pages that merely mention
+ * the words; this ranking leans on title and length instead and keeps it
+ * where its title puts it (ADR-039).
+ */
+export const SEARCH_RANKING = {
+  pageLength: 0.1,
+  termFrequency: 0.1,
+  termSaturation: 2,
+  termSimilarity: 9,
+  diacriticSimilarity: 0.8,
+} as const;
+
+/**
  * Where the Worker tells a signed-in person the address they signed in with,
  * for the header's account menu. Answered `{ "email": "..." }`, and only to a
  * person: a machine key has no account to show.
