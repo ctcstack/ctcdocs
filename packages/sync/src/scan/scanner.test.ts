@@ -151,6 +151,16 @@ keywords = ["account"]
     expect(scan(configuration, 'ACCOUNT 123456789012\n')).toHaveLength(1);
   });
 
+  it('lowercases as Go does when it looks for keywords', () => {
+    const configuration = `
+[[rules]]
+id = "digits"
+regex = '''[0-9]{12}'''
+keywords = ["kit"]
+`;
+    expect(scan(configuration, 'K\u0130T 123456789012\n')).toHaveLength(1);
+  });
+
   it('finds an encoded value, on the line it is written on', () => {
     const hidden = btoa('code zebra-a1b2c3d4');
     const percent = [...'zebra-q9w8e7r6']
