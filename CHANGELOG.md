@@ -19,7 +19,7 @@ All three packages share a version and are released together.
   as committed. Every run can
   check the bucket against the manifest by listing each prefix once, rewrite
   stale `md/` objects, and delete what the pointer no longer names: the
-  pointer remembers for an hour the states that stopped being current, so an
+  pointer remembers for at least an hour the states that stopped being current, so an
   isolate still holding one finds its pages. Keys outside a fixed layout are
   refused, and the site Worker will reach the bucket through a wrapper that
   only reads.

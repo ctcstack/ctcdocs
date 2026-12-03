@@ -45,7 +45,7 @@ export interface MdMetadata {
 export interface PublishPlan {
   /**
    * New `text/`, `html/` and `files/` objects. Their bytes may be read only
-   * when each is written, so a large plan holds one object at a time.
+   * when each is written, so a large plan holds a few objects at a time.
    */
   objects: readonly {
     key: string;
@@ -92,9 +92,15 @@ async function eachAtMost<T>(
       }
     }
   };
-  await Promise.all(
+  // Every write in flight ends before the failure is reported, so a retry
+  // never overlaps the run it replaces.
+  const results = await Promise.allSettled(
     Array.from({ length: Math.min(limit, items.length) }, worker),
   );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) {
+    throw failure.reason;
+  }
 }
 
 /** How long the pointer remembers a state that stopped being current. */
@@ -238,6 +244,11 @@ export async function publish(
   if (from && isState(from.pointer)) {
     return { pointer: from.pointer, committed: false };
   }
+  // A retried step whose pointer write landed finds its state in place.
+  const inPlace = await readPointer(bucket);
+  if (inPlace && from?.etag !== inPlace.etag && isState(inPlace.pointer)) {
+    return { pointer: inPlace.pointer, committed: true };
+  }
 
   await eachAtMost(plan.objects, WRITES_AT_ONCE, async (object) => {
     const bytes =
@@ -274,7 +285,7 @@ export async function publish(
     // own state in place: that is its commit, not a rival's.
     const found =
       error instanceof StorePreconditionError
-        ? await readPointer(bucket)
+        ? await readPointer(bucket).catch(() => undefined)
         : undefined;
     if (found && isState(found.pointer)) {
       return { pointer: found.pointer, committed: true };

@@ -87,7 +87,11 @@ describe('the store module', () => {
     for (const name of sources) {
       const source = await readFile(new URL(name, directory), 'utf8');
       const specifiers = [
-        ...source.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/gu),
+        ...source.matchAll(
+          /^(?:import|export)\b[^;]*?\bfrom\s*['"`]([^'"`]+)['"`]/gmu,
+        ),
+        ...source.matchAll(/^import\s*['"`]([^'"`]+)['"`]/gmu),
+        ...source.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/gu),
       ].map((match) => match[1]);
       for (const specifier of specifiers) {
         expect(specifier, name).toMatch(/^\.\/[\w-]+\.js$/u);
