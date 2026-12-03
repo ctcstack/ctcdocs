@@ -34,7 +34,9 @@ function bothWays(
       }
       const incomplete = [
         document.objects.text,
-        document.objects.parts,
+        ...(document.objects.parts === undefined
+          ? []
+          : [document.objects.parts]),
         ...document.objects.files,
       ].some((key) => missing.has(key));
       return {

@@ -200,12 +200,14 @@ async function mapProblems(map: StoreMap): Promise<string[]> {
     ) {
       problems.push(`document-folder:${shortId}`);
     }
-    const partsHash = hashOfContentKey(document.parts);
-    if (
-      partsHash === undefined ||
-      document.parts !== htmlKey(shortId, partsHash)
-    ) {
-      problems.push(`document-parts:${shortId}`);
+    if (document.parts !== undefined) {
+      const partsHash = hashOfContentKey(document.parts);
+      if (
+        partsHash === undefined ||
+        document.parts !== htmlKey(shortId, partsHash)
+      ) {
+        problems.push(`document-parts:${shortId}`);
+      }
     }
   }
   for (const [address, shortId] of Object.entries(map.redirects)) {

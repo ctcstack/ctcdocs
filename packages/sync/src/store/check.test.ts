@@ -161,6 +161,20 @@ describe('checkPublishedState', () => {
     expect(await check(built)).toContain('document-parts:bbbbbb');
   });
 
+  it('accepts a document without parts until the renderer writes them, in both or neither', async () => {
+    const built = await state();
+    const document = built.manifest.documents['doc-team'];
+    if (!document) {
+      throw new Error('The test expected that document.');
+    }
+    const parts = document.objects.parts ?? '';
+    delete document.objects.parts;
+    delete mapDocument(built.map, 'bbbbbb').parts;
+    expect(await check(built)).toEqual([]);
+    mapDocument(built.map, 'bbbbbb').parts = parts;
+    expect(await check(built)).toContain('document-differs:bbbbbb');
+  });
+
   it('refuses a redirect that shadows a live address or names no document', async () => {
     const built = await state();
     built.map.redirects['open/doc-open'] = 'bbbbbb';

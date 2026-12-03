@@ -40,7 +40,8 @@ export interface PublishedMarkdownInput {
   /**
    * The ownership marker the generated file opens with, which is stripped from
    * the published form. It is passed in rather than read from the project so
-   * this stays a pure function of its input.
+   * this stays a pure function of its input. Empty for a body without one,
+   * as the store keeps a document's text (ADR-053).
    */
   ownershipHeader: string;
   sourceUrl: string;
@@ -198,6 +199,9 @@ function projectBody(
 
 function cleanBody(body: string, ownershipHeader: string): string {
   const normalized = body.replace(/\r\n?/gu, '\n');
+  if (ownershipHeader === '') {
+    return normalized.trim();
+  }
   if (
     normalized !== ownershipHeader &&
     !normalized.startsWith(`${ownershipHeader}\n`)

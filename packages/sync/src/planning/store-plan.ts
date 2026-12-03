@@ -106,9 +106,11 @@ function storeFacts(
   missing: ReadonlySet<string>,
 ): ExistingDocumentFacts {
   const { objects } = document;
-  const incomplete = [objects.text, objects.parts, ...objects.files].some(
-    (key) => missing.has(key),
-  );
+  const incomplete = [
+    objects.text,
+    ...(objects.parts === undefined ? [] : [objects.parts]),
+    ...objects.files,
+  ].some((key) => missing.has(key));
   return {
     published: !incomplete,
     folderPath: incomplete ? undefined : document.folderPath,
@@ -128,6 +130,9 @@ export interface StorePlanInput extends Omit<
   readonly selection: InventorySelection;
   readonly heldBefore: ReadonlyMap<string, HeldDocument>;
 }
+
+/** What `planFromStore` decides. */
+export type StorePlan = ReturnType<typeof planFromStore>;
 
 /** The plan of a publish over the store's current manifest. */
 export function planFromStore(input: StorePlanInput) {

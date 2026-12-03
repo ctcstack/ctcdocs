@@ -54,6 +54,19 @@ All three packages share a version and are released together.
   `files/`. The store manifest records the facts a page's frontmatter held
   for a PDF, a spreadsheet or a recording. It runs in `workerd`, checked
   against Node for every kind of document.
+- **The publisher assembles what a publish writes (ADR-053).**
+  `assemblePublish` turns a plan and the documents it converted into the
+  manifest, the map and the `md/` objects to write. Readers follow the rules
+  the sync records them by, now one function both share, so a move that
+  would widen a document's readers waits for a rule in either pipeline. A
+  document's `md/` object is projected again only when its text, title,
+  class or short ID changed, a document it links to moved, or the projection
+  did; any other document's text is not read. `mapOfManifest` derives the
+  map, which the check step still compares apart. A document's rendered
+  parts are optional in the manifest and the map until the renderer writes
+  them, and `publishedMarkdownBody` projects a body without an ownership
+  marker when given an empty one. It runs in `workerd`, checked against
+  Node.
 
 ### Changed
 
