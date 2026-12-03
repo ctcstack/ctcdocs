@@ -795,10 +795,56 @@ function sortAttributes($: ReturnType<typeof cheerio.load>): void {
   });
 }
 
+/** The archive's HTML, sanitized, and what the sanitizing found. */
+interface SanitizedArchive {
+  assets: ConvertedArchiveAsset[];
+  croppedImages: number;
+  hasComplexTables: boolean;
+  sanitizedHtml: string;
+  /** The sanitized HTML as Turndown is given it. */
+  turndownHtml: string;
+  undescribedImages: number;
+  warnings: Set<string>;
+}
+
+/**
+ * Converts an HTML export in three steps, each in its own function so that
+ * the tree one builds can be collected before the next builds its own: a
+ * long document's cheerio tree, Turndown's domino tree and the Markdown's
+ * syntax tree each take tens of megabytes, and a Worker has 128 MB.
+ */
 export function convertHtmlArchive(
   entries: readonly ExtractedZipEntry[],
   options: HtmlArchiveConversionOptions,
 ): HtmlArchiveConversion {
+  const sanitized = sanitizeArchive(entries, options);
+  const markdown = createTurndownService().turndown(
+    turndownInput(sanitized.turndownHtml),
+  );
+  const normalized = normalizeMarkdown(markdown, options.documentTitle, {
+    allowHtml: true,
+    allowImages: true,
+  });
+
+  return {
+    assets: sanitized.assets,
+    body: normalized.body,
+    ...(normalized.description ? { description: normalized.description } : {}),
+    hasComplexTables: sanitized.hasComplexTables,
+    sanitizedHtml: sanitized.sanitizedHtml,
+    undescribedImages: sanitized.undescribedImages,
+    croppedImages: sanitized.croppedImages,
+    warnings: [
+      ...new Set([...sanitized.warnings, ...normalized.warnings]),
+    ].sort(),
+    removedTitleHeading: normalized.removedTitleHeading,
+  };
+}
+
+function sanitizeArchive(
+  entries: readonly ExtractedZipEntry[],
+  options: HtmlArchiveConversionOptions,
+): SanitizedArchive {
   const htmlEntry = selectHtmlEntry(entries);
   let source: string;
   try {
@@ -988,23 +1034,13 @@ export function convertHtmlArchive(
   const hasComplexTables = bodyElements($, 'table').some((table) =>
     isComplexCheerioTable($, table),
   );
-  const markdown = createTurndownService().turndown(
-    turndownInput(turndownHtml($, sanitizedHtml)),
-  );
-  const normalized = normalizeMarkdown(markdown, options.documentTitle, {
-    allowHtml: true,
-    allowImages: true,
-  });
-
   return {
     assets,
-    body: normalized.body,
-    ...(normalized.description ? { description: normalized.description } : {}),
+    croppedImages,
     hasComplexTables,
     sanitizedHtml,
+    turndownHtml: turndownHtml($, sanitizedHtml),
     undescribedImages,
-    croppedImages,
-    warnings: [...new Set([...warnings, ...normalized.warnings])].sort(),
-    removedTitleHeading: normalized.removedTitleHeading,
+    warnings,
   };
 }

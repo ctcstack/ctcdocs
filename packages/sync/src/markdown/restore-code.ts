@@ -234,6 +234,15 @@ function rewriteParagraphRun(
  * fence, so documents without code produce byte-identical output.
  */
 export function restoreCodeFences(source: string): RestoredCode {
+  /*
+   * Every line of a top-level paragraph is a line of the source, its first
+   * one without the indentation of at most three spaces that a fence also
+   * allows, so a source with no fence line has nothing to restore, and the
+   * parse, the largest step of a long document, is skipped.
+   */
+  if (!source.split('\n').some((line) => fenceDelimiter(cleanLine(line)))) {
+    return { markdown: source, warnings: [] };
+  }
   const tree = blockProcessor.parse(source) as Root;
   const warnings = new Set<string>();
   const blocks: string[] = [];
