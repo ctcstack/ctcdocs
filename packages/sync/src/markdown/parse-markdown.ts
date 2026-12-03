@@ -7,11 +7,15 @@
  * given, so the next one sees what the text says.
  */
 import type { Root } from 'mdast';
+import { linearAutolinkLiterals } from '@ctcstack/ctcdocs-core';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
-const processor = unified().use(remarkParse).use(remarkGfm);
+const processor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(linearAutolinkLiterals);
 
 export function parseMarkdown(source: string): Root {
   return processor.parse(source) as Root;

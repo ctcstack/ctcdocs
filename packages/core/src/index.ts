@@ -24,6 +24,7 @@ export {
   generatedSourceHeader,
 } from './ownership-markers.js';
 export { findProjectRoot, ProjectRootError } from './project-root.js';
+export { linearAutolinkLiterals } from './linear-autolinks.js';
 export {
   EVERY_MEMBER,
   parseAccessConfiguration,

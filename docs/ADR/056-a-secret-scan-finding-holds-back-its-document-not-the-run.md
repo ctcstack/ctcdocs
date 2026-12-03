@@ -2,7 +2,9 @@
 
 - Status: Accepted. First written 2026-11-23; revised 2026-12-01: a hold is
   recorded with the scan's setup and kept until Drive or the setup changes,
-  instead of being tried on every run.
+  instead of being tried on every run. Amended by ADR-053 (revised
+  2026-12-02), once its publisher lands: the scan there is a port of the
+  rules, and `scan` digests the port instead of the binary.
 - Date: 2026-11-23
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-018 in part: the clause that the whole run
@@ -126,8 +128,9 @@ document, so its finding is the answer: the scan before the commit stops it.
 
 ### Follow-up
 
-- The publisher ADR-053 proposes must carry the scanner and set
-  `CTCDOCS_GITLEAKS_BINARY` for its sync, or a finding stops its publish
-  instead.
+- ADR-053's publish runs in a Workflow, where no binary runs: it scans with
+  the platform's port of the rules on a linear-time regular expression
+  engine, checked against `gitleaks` in CI, and `scan` digests that port
+  instead of the binary.
 - Consider a notification for a document held for a secret, with ADR-026's
   follow-up for documents out of date for long.

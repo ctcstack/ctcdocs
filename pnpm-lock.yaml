@@ -205,6 +205,9 @@ importers:
       vitest:
         specifier: 4.1.12
         version: 4.1.12(@types/node@22.20.1)(@vitest/coverage-v8@4.1.12)(vite@8.3.5(@types/node@22.20.1)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      wrangler:
+        specifier: 4.142.0
+        version: 4.142.0(@types/node@22.20.1)
 
   fixtures/project:
     dependencies:
@@ -345,6 +348,9 @@ importers:
       cheerio:
         specifier: 1.2.0
         version: 1.2.0
+      mdast-util-gfm-autolink-literal:
+        specifier: 2.0.1
+        version: 2.0.1
       remark-gfm:
         specifier: 4.0.1
         version: 4.0.1(supports-color@10.2.2)
@@ -379,6 +385,9 @@ importers:
       '@ctcstack/ctcdocs-core':
         specifier: workspace:^
         version: link:../core
+      '@mixmark-io/domino':
+        specifier: 2.2.0
+        version: 2.2.0
       cheerio:
         specifier: 1.2.0
         version: 1.2.0

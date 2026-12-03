@@ -3,6 +3,8 @@ import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 
+import { linearAutolinkLiterals } from '@ctcstack/ctcdocs-core';
+
 /**
  * Google Docs has no fenced code block. An author who wants one types the
  * backtick fence as ordinary text, and the Markdown export escapes every
@@ -17,7 +19,10 @@ import { unified } from 'unified';
  * and HTML blocks are never touched.
  */
 
-const blockProcessor = unified().use(remarkParse).use(remarkGfm);
+const blockProcessor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(linearAutolinkLiterals);
 
 /**
  * The four ASCII punctuation ranges, which per CommonMark are the only
@@ -229,6 +234,15 @@ function rewriteParagraphRun(
  * fence, so documents without code produce byte-identical output.
  */
 export function restoreCodeFences(source: string): RestoredCode {
+  /*
+   * Every line of a top-level paragraph is a line of the source, its first
+   * one without the indentation of at most three spaces that a fence also
+   * allows, so a source with no fence line has nothing to restore, and the
+   * parse, the largest step of a long document, is skipped.
+   */
+  if (!source.split('\n').some((line) => fenceDelimiter(cleanLine(line)))) {
+    return { markdown: source, warnings: [] };
+  }
   const tree = blockProcessor.parse(source) as Root;
   const warnings = new Set<string>();
   const blocks: string[] = [];

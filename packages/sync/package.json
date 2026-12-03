@@ -36,6 +36,10 @@
     "./probe": {
       "types": "./dist/probe/index.d.ts",
       "default": "./dist/probe/index.js"
+    },
+    "./store": {
+      "types": "./dist/store/index.d.ts",
+      "default": "./dist/store/index.js"
     }
   },
   "files": [
@@ -56,6 +60,7 @@
   },
   "dependencies": {
     "@ctcstack/ctcdocs-core": "workspace:^",
+    "@mixmark-io/domino": "2.2.0",
     "cheerio": "1.2.0",
     "domhandler": "5.0.3",
     "fast-png": "8.0.0",

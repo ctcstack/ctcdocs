@@ -3,6 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { SHORT_ID_PATTERN, type DocumentFormat } from '@ctcstack/ctcdocs-core';
 import { z } from 'zod';
 
+import {
+  manifestHeldSchema,
+  manifestRedirectSchema,
+} from './store/manifest.js';
+
 const MANIFEST_SCHEMA_VERSION = 3 as const;
 export const CONVERTER_VERSION = 'hybrid-v4';
 export const NORMALIZER_VERSION = 'remark-html-v3';
@@ -118,42 +123,6 @@ const manifestFolderSchema = legacyManifestFolderSchema.extend({
   /** Present for every folder with an address, as for documents. */
   shortId: z.string().regex(SHORT_ID_PATTERN).optional(),
 });
-
-const manifestRedirectSchema = z.object({
-  googleFileId: z.string().min(1),
-  targetSlug: z.string().min(1),
-  createdAt: z.iso.datetime(),
-});
-
-/*
- * A document a run could not export for a reason of its own (ADR-026), and
- * the Drive version it failed at. The next run leaves it held, without
- * exporting it again, until Drive reports a newer version (ADR-053). A
- * document held for a secret scan finding also records the scan's setup, and
- * is tried again once that changes (ADR-056).
- */
-const manifestHeldSchema = z
-  .object({
-    reason: z.enum([
-      'export-too-large',
-      'download-restricted',
-      'content-rejected',
-      'secret-found',
-    ]),
-    detail: z.string().min(1).optional(),
-    googleModifiedTime: z.iso.datetime(),
-    scan: z
-      .string()
-      .regex(/^[a-f0-9]{16}$/u)
-      .optional(),
-  })
-  .refine(
-    (held) => (held.reason === 'secret-found') === (held.scan !== undefined),
-    {
-      message:
-        'A hold records the scan setup exactly when a secret is the reason.',
-    },
-  );
 
 const manifestCommonSchema = {
   converterVersion: z.string().min(1),

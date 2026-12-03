@@ -2,6 +2,70 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Added
+
+- **The content store, laid out by document (ADR-053).**
+  `@ctcstack/ctcdocs-sync/store`, web-standard, is the bucket the publisher
+  will write and the site Worker read: each document's own Markdown under
+  `text/` and its rendered parts under `html/`, both named by their hash, its
+  files under `files/`, its projection for agents under `md/`, and the
+  manifest and the map behind one pointer, `state/current.json`. A publish
+  writes content first, then `md/`, then the manifest and the map, and moves
+  the pointer with one conditional write, so a publish cut short at any write
+  opens nothing to anyone, may hide a changed projection until the next run,
+  and is completed by it; a retry that finds its own state in place counts
+  as committed. Every run can
+  check the bucket against the manifest by listing each prefix once, rewrite
+  stale `md/` objects, and delete what the pointer no longer names: the
+  pointer remembers for at least an hour the states that stopped being current, so an
+  isolate still holding one finds its pages. Keys outside a fixed layout are
+  refused, and the site Worker will reach the bucket through a wrapper that
+  only reads.
+- **The published manifest and the access map, with classes named by rules
+  (ADR-053).** The store gains the schemas of the manifest a publish keeps,
+  which holds no time of the run and whose store index is derived from its
+  documents, and of the map the site Worker reads. A class names the access
+  rules its readers come from, and a waiting move's groups, never readers of
+  its own: `deployedAccess` turns it into groups from the configuration the
+  site was deployed with, drops a group that configuration does not name,
+  and admits admins only to a document whose class does not name the rules
+  on its folder chain. `checkPublishedState`, the publish's check step,
+  computes each document's readers again from the manifest alone and refuses
+  a map that disagrees with it or with itself. Nothing uses them yet.
+
+### Changed
+
+- **The converter runs in `workerd` too (ADR-053),** with the same output as
+  in Node. ZIP entries and PNG image data are inflated with 64 KiB of room,
+  which `workerd`'s `node:zlib` needs because it refused some outputs within a
+  limit set at their own size, and the output is measured against the limit
+  itself.
+  Turndown is given HTML parsed with domino, as it parses it itself in Node,
+  so a Worker bundle that picks its browser build, which needs `DOMParser`,
+  converts the same, from one tree as in Node. A crop decodes at most
+  2048 × 2048 pixels, down from 4096 × 4096, and image data no larger than
+  that of an 8-bit RGBA image of that size, so a decode fits a Worker's
+  memory; Google's exports stay under 2,000 pixels a side. The decoder is
+  given only the chunks that draw the pixels, so an embedded color profile is
+  copied as it is and never inflated (ADR-031). A test bundles the
+  converter with Wrangler and compares its output and its refusals of hostile
+  archives in `workerd` with Node's.
+- **A long document converts in time that grows with its length,** with
+  the same output byte for byte. The HTML-export converter walks the tree
+  itself instead of running selectors over the body, gives Turndown the
+  body's blocks in sections, and GFM's literal autolinks are found block by
+  block wherever the platform parses Markdown (`linearAutolinkLiterals` in
+  `@ctcstack/ctcdocs-core`). An export of 4 MB of HTML converts in about
+  5 seconds in Node, down from about 30. Its cheerio tree is collected before
+  Turndown parses the HTML, and the parse that restores code fences is
+  skipped when no line of the Markdown is a fence, so a long document fits
+  a Worker's memory.
+- **A `<template>` in an export is removed with its content,** which a
+  browser never shows, and the sanitizer checks every node under the body,
+  a template's content included. Such an export used to fail conversion.
+
 ## 0.32.2
 
 ### Fixed

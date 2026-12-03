@@ -8,10 +8,10 @@
  * codec is plain JavaScript, so a file comes out byte for byte the same on
  * any machine.
  */
-import { inflateSync } from 'node:zlib';
 
 import { convertIndexedToRgb, decode, encode } from 'fast-png';
 
+import { inflateWithin } from '../archive/inflate.js';
 import { PNG_SIGNATURE } from './validate-asset.js';
 
 /** How the export draws a cropped image in its frame, in CSS pixels. */
@@ -40,11 +40,29 @@ export interface PixelRectangle {
 }
 
 /**
- * A file larger than this is not decoded: decoding holds four bytes per
- * pixel, and a small file can declare an enormous size. Google's export keeps
- * images under 2,000 pixels on a side, so a genuine one is far below it.
+ * A file larger than this is not decoded: a small file can declare an
+ * enormous size. The limit keeps a
+ * decode within a Worker's 128 MB (ADR-053). Google's export keeps images
+ * under 2,000 pixels on a side, so a genuine one stays below it.
  */
-export const MAX_DECODED_PIXELS = 4096 * 4096;
+export const MAX_DECODED_PIXELS = 2048 * 2048;
+
+/**
+ * Image data inflating beyond this is not decoded: an 8-bit RGBA image of
+ * 2048 × 2048 pixels, with a filter byte a row. The decoder holds about twice
+ * the inflated data while it reads it, and then the pixels, so a 16-bit image
+ * near the pixel limit would not fit a Worker; it is published as it is.
+ */
+export const MAX_INFLATED_BYTES = 2048 * (1 + 2048 * 4);
+
+/** The chunks the decoder is given: what draws the pixels, nothing more. */
+const DECODED_CHUNKS: ReadonlySet<string> = new Set([
+  'IHDR',
+  'PLTE',
+  'tRNS',
+  'IDAT',
+  'IEND',
+]);
 
 /** Absorbs floating-point error at an edge that falls on a whole pixel. */
 const EDGE_EPSILON = 1e-6;
@@ -214,21 +232,24 @@ export function cropPng(
    * could inflate to far more than its pixels. It is inflated here first, up
    * to what the header describes, and refused beyond it.
    */
+  const inflated = inflatedSize(
+    width,
+    height,
+    samples * bitDepth,
+    header.bytes[20] === 1,
+  );
+  if (inflated > MAX_INFLATED_BYTES) {
+    return undefined;
+  }
   try {
-    inflateSync(
+    inflateWithin(
+      'zlib',
       Buffer.concat(
         chunks
           .filter((chunk) => chunk.type === 'IDAT')
           .map((chunk) => chunk.bytes.subarray(8, chunk.bytes.length - 4)),
       ),
-      {
-        maxOutputLength: inflatedSize(
-          width,
-          height,
-          samples * bitDepth,
-          header.bytes[20] === 1,
-        ),
-      },
+      inflated,
     );
   } catch {
     return undefined;
@@ -238,9 +259,21 @@ export function cropPng(
     return undefined;
   }
 
+  /*
+   * The decoder also inflates an embedded color profile, without a limit. It
+   * is given only the chunks that draw the pixels; the color chunks are
+   * copied into the result as they are, never decoded.
+   */
   let decoded: ReturnType<typeof decode>;
   try {
-    decoded = decode(png);
+    decoded = decode(
+      Buffer.concat([
+        Uint8Array.from(PNG_SIGNATURE),
+        ...chunks
+          .filter((chunk) => DECODED_CHUNKS.has(chunk.type))
+          .map((chunk) => chunk.bytes),
+      ]),
+    );
   } catch {
     return undefined;
   }
