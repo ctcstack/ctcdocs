@@ -40,11 +40,12 @@ export interface PixelRectangle {
 }
 
 /**
- * A file larger than this is not decoded: decoding holds four bytes per
- * pixel, and a small file can declare an enormous size. Google's export keeps
- * images under 2,000 pixels on a side, so a genuine one is far below it.
+ * A file larger than this is not decoded: decoding holds up to eight bytes
+ * per pixel, and a small file can declare an enormous size. The limit keeps a
+ * decode within a Worker's 128 MB (ADR-053). Google's export keeps images
+ * under 2,000 pixels on a side, so a genuine one stays below it.
  */
-export const MAX_DECODED_PIXELS = 4096 * 4096;
+export const MAX_DECODED_PIXELS = 2048 * 2048;
 
 /** Absorbs floating-point error at an edge that falls on a whole pixel. */
 const EDGE_EPSILON = 1e-6;

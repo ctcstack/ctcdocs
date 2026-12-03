@@ -312,6 +312,10 @@ function turndownInput(html: string): TurndownService.Node {
   if (!root) {
     throw new HtmlArchiveConversionError('HTML could not be parsed.');
   }
+  // Turndown copies a tree it is given, and keeps the copy, as it keeps the
+  // tree it parses from a string: one tree, then, as in Node, not two.
+  // domino's own `cloneNode` is read-only, so it is shadowed, not assigned.
+  Object.defineProperty(root, 'cloneNode', { value: () => root });
   return root as unknown as TurndownService.Node;
 }
 

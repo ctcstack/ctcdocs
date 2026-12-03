@@ -6,11 +6,15 @@
  */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unstable_dev, type Unstable_DevWorker } from 'wrangler';
 
-import { createStoredZipFixture } from '../test-support/create-zip-fixture.js';
+import {
+  crc32,
+  createStoredZipFixture,
+} from '../test-support/create-zip-fixture.js';
 import { gridPng } from '../test-support/png-fixture.js';
 import { convertedForComparison } from '../test-support/workerd-converter.worker.js';
 
@@ -37,6 +41,43 @@ function documentOfSize(size: number): string {
   return `${head}${paragraphs.join('')}${filler}${tail}`;
 }
 
+/**
+ * A PNG whose header says 20 × 20 while its image data is that of 200 × 200:
+ * its data inflates far beyond what the header allows, so no crop is made.
+ */
+function pngLargerThanItsHeader(): Uint8Array {
+  const png = Buffer.from(gridPng(200, 200));
+  // The IHDR chunk follows the signature: length, type, then width and height.
+  png.writeUInt32BE(20, 16);
+  png.writeUInt32BE(20, 20);
+  png.writeUInt32BE(crc32(png.subarray(12, 29)), 29);
+  return png;
+}
+
+/** Archives Node refuses, which workerd must refuse the same way. */
+function hostileArchives(): [string, Uint8Array][] {
+  const html = documentOfSize(70_000);
+  return [
+    [
+      'an entry larger than it declares',
+      createStoredZipFixture(
+        [{ path: 'document.html', bytes: html, declaredBytes: 69_000 }],
+        { deflate: true },
+      ),
+    ],
+    [
+      'an entry whose deflated stream is cut short',
+      createStoredZipFixture([
+        {
+          path: 'document.html',
+          bytes: html,
+          deflated: deflateRawSync(Buffer.from(html)).subarray(0, 1_000),
+        },
+      ]),
+    ],
+  ];
+}
+
 async function archives(): Promise<[string, Uint8Array][]> {
   const crop = await readFile(
     new URL('google-image-crop.html', htmlFixtureDirectory),
@@ -61,7 +102,29 @@ async function archives(): Promise<[string, Uint8Array][]> {
         { deflate: true },
       ),
     ],
+    [
+      'an image whose data is larger than its header says',
+      createStoredZipFixture(
+        [
+          { path: 'document.html', bytes: crop },
+          { path: 'images/image1.png', bytes: pngLargerThanItsHeader() },
+          { path: 'images/image2.gif', bytes: Buffer.from('GIF89a synthetic') },
+        ],
+        { deflate: true },
+      ),
+    ],
   ];
+}
+
+/** Node's answer for `archive`, in the shape the Worker answers with. */
+function nodeAnswer(archive: Uint8Array): unknown {
+  try {
+    return convertedForComparison(archive);
+  } catch (error: unknown) {
+    return {
+      error: error instanceof Error ? `${error.name}: ${error.message}` : '',
+    };
+  }
 }
 
 describe('the converter in workerd', () => {
@@ -76,7 +139,10 @@ describe('the converter in workerd', () => {
         compatibilityDate: '2026-09-01',
         compatibilityFlags: ['nodejs_compat'],
         logLevel: 'error',
-        experimental: { disableExperimentalWarning: true },
+        experimental: {
+          disableExperimentalWarning: true,
+          disableDevRegistry: true,
+        },
       },
     );
   }, 120_000);
@@ -93,6 +159,18 @@ describe('the converter in workerd', () => {
       });
       const converted: unknown = await response.json();
       expect(converted, name).toEqual(convertedForComparison(archive));
+    }
+  }, 120_000);
+
+  it('refuses each hostile export as Node does', async () => {
+    for (const [name, archive] of hostileArchives()) {
+      const response = await worker.fetch('/', {
+        method: 'POST',
+        body: archive,
+      });
+      const { error } = (await response.json()) as { error?: string };
+      expect(response.status, name).toBe(500);
+      expect({ error }, name).toEqual(nodeAnswer(archive));
     }
   }, 120_000);
 });

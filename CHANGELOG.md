@@ -28,8 +28,11 @@ All three packages share a version and are released together.
   limit set at their own size, so an HTML export or a crop failed there.
   Turndown is given HTML parsed with domino, as it parses it itself in Node,
   so a Worker bundle that picks its browser build, which needs `DOMParser`,
-  converts the same. A test bundles the converter with Wrangler and compares
-  its output in `workerd` with Node's.
+  converts the same, from one tree as in Node. A crop decodes at most
+  2048 × 2048 pixels, down from 4096 × 4096, so a decode fits a Worker's
+  memory; Google's exports stay under 2,000 pixels a side. A test bundles the
+  converter with Wrangler and compares its output and its refusals of hostile
+  archives in `workerd` with Node's.
 
 ## 0.32.0
 
