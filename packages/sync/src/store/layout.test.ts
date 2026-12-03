@@ -77,6 +77,12 @@ describe('the store layout', () => {
   });
 });
 
+/** Packages the store may import: each runs on web-standard APIs alone. */
+const WEB_STANDARD_PACKAGES = new Set([
+  '@ctcstack/ctcdocs-core/document-format',
+  'zod',
+]);
+
 describe('the store module', () => {
   it('imports nothing from Node, so a Worker can run it', async () => {
     const directory = new URL('./', import.meta.url);
@@ -94,7 +100,9 @@ describe('the store module', () => {
         ...source.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/gu),
       ].map((match) => match[1]);
       for (const specifier of specifiers) {
-        expect(specifier, name).toMatch(/^\.\/[\w-]+\.js$/u);
+        if (!WEB_STANDARD_PACKAGES.has(specifier ?? '')) {
+          expect(specifier, name).toMatch(/^\.\/[\w-]+\.js$/u);
+        }
       }
       expect(source, name).not.toMatch(/\bBuffer\b|\brequire\(|\bprocess\./u);
     }
