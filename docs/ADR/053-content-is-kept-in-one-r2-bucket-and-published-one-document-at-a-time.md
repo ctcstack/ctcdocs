@@ -5,9 +5,13 @@
   probe); revised 2026-12-02: each changed document is published on its own
   by a Workflow into one bucket, which the Worker serves pages from and AI
   Search indexes. No container, and no site build or deploy for an edit.
-- Date: 2026-12-02
+  Revised 2026-12-03: the store is one of two modes a project chooses; the
+  Git pipeline stays the other, and neither costs a project of the other
+  mode time or money.
+- Date: 2026-12-03
 - Owners: CTCStack
-- Supersedes, as the slices that build it land:
+- Supersedes, as the slices that build it land, and for a project in the
+  store mode only:
   - ADR-002 and ADR-009 in full: no schedule is left; the publisher's daily
     run is the backstop;
   - ADR-003 in part: the orchestration in GitHub Actions and the state kept
@@ -23,7 +27,7 @@
     page that names its groups goes;
   - ADR-041 in part: the site Worker no longer copies documents to R2;
   - ADR-042 in part: the objects AI Search indexes are written by the publish.
-- Amends, once the publisher lands:
+- Amends, once the publisher lands, for a project in the store mode:
   - ADR-040: the directory Worker reads the groups its deployed
     configuration names, and gives the probe back;
   - ADR-050: a publish record joins the kinds of record;
@@ -91,6 +95,47 @@ derive from the same converted text.
   `sharp`, no Vite.
 
 ## Decision
+
+### Two modes, one per project
+
+**A project keeps its content in one of two modes,** named once in its
+configuration:
+
+- **`git`:** the pipeline ADR-002, ADR-003 and ADR-039 describe. The sync
+  runs in GitHub Actions and commits the content, the site is built and
+  deployed with it, and Pagefind searches it. It stays as it is.
+- **`store`:** the bucket and the publisher this record decides.
+
+A project chooses by what it needs and what it pays for: the Git mode costs
+Actions minutes for each sync and keeps the content in the repository; the
+store mode costs Workers, Workflows and AI Search, and keeps the content in
+Cloudflare. A project may move from Git to the store (see Migration).
+
+**Neither mode costs a project of the other anything.** The rules:
+
+1. **The mode is read once,** by the build and the deploy, from
+   `site.config.json`. Nothing in a hot path, such as a request, a
+   document or a Workflow step, branches on it.
+2. **Each mode has its own entry points:** the sync's CLI and workflows for
+   Git; the publisher Worker, its Workflow and the store's site Worker for
+   the store. A deployment bundles and runs only its mode's code, and a test
+   checks each mode's bundles hold none of the other's.
+3. **The shared core is plain functions both modes call,** with no layer
+   between: the plan (`planRun`), a document's conversion
+   (`convertDocument`), the access rules and the directory. A mode gives
+   them what it read, in the shape they take.
+4. **A change to the shared core slows neither mode.** Each mode records
+   the time of its phases: the sync already does, and the publisher records
+   each step's. A change that makes either slower is not merged without a
+   reason.
+5. **The platform's CI pays once.** One job, not one per mode, so the setup
+   is paid once; each mode's checks run only when a path they depend on
+   changes, and a change to the shared core runs both, one after the other.
+   A change to documentation alone runs none.
+
+**Parity is not promised.** What the store makes possible, such as titles
+hidden from readers who cannot open them, is built for the store; the Git
+mode keeps working and is changed only where a change is cheap.
 
 ### One bucket, one text, two views
 
@@ -225,6 +270,9 @@ groups its deployed configuration names: the admins and the groups of the
 access rules. A group kept only by a readers history is read by neither
 Worker, so its members lose that access: both fail closed alike.
 
+**In a Git project the probe stays in the directory Worker** and starts the
+sync workflow, as ADR-057 says; nothing below changes it.
+
 **Production runs the probe.** Another environment has its own bucket,
 publisher and AI Search instance, and publishes only when "Sync now" asks.
 
@@ -317,10 +365,11 @@ port instead of the binary.
 Resizing and WebP through the Images binding is a slice of its own,
 measured against today's page weight.
 
-**No second pipeline.** A failed publish leaves the site and the pointer as
-they were, and the probe tries again. A GitHub workflow that could publish
-instead would be a second implementation to keep working, and would put the
-content on GitHub's runners again.
+**One pipeline per deployment.** A failed publish leaves the site and the
+pointer as they were, and the probe tries again. A GitHub workflow that
+could publish a store project's content instead would be a second
+implementation to keep in step, and would put the content on GitHub's
+runners again. The Git mode is another project's choice, not a fallback.
 
 **Content health shows the probe's age:** the time of its last tick and of
 the last publish that succeeded, also as a machine-readable status an
@@ -397,7 +446,9 @@ for a sync that was not started.
 
 ### Checks
 
-- **Code checks run in CI:** formatting, lint, types and unit tests; the
+- **The store's code checks run in CI,** in the one job the Git mode's
+  checks run in (rule 5 under Two modes): formatting, lint, types and unit
+  tests; the
   fixture corpus published into a local bucket; the denial suite, the search
   check and the browser and accessibility suites run against the site
   Worker serving it; the rendered parts, navigation and listings compared
@@ -421,7 +472,9 @@ The publisher alone writes.
 
 ### Migration
 
-**The first manifest in R2 is the one in Git.** A deployment's move seeds
+**A move is a project's choice,** made once; a project that never moves
+keeps the Git mode as it is. **The first manifest in R2 is the one in
+Git.** A deployment's move seeds
 the bucket's manifest from its repository's, with the readers history, the
 redirects and the short IDs, and checks the two equal before anything else
 runs: a publisher that started from nothing would widen every waiting move
@@ -566,7 +619,9 @@ document, with 60 documents of which 10 in a second class:
 
 ### The invariants this changes
 
-These lines of `AGENTS.md` change as the slices land:
+For a project in the store mode, these lines of `AGENTS.md` change as the
+slices land; for a Git project they stand as they are, and `AGENTS.md`
+says which mode each line is about:
 
 - **"Technical source of truth"** becomes the text, projections, rendered
   parts, files, manifest and map in the environment's R2 bucket.
@@ -608,6 +663,8 @@ These lines of `AGENTS.md` change as the slices land:
 
 ### Positive
 
+For a project in the store mode; a Git project keeps what it has.
+
 - **The content leaves GitHub,** and with it the history, the clones and the
   apps that read the repository.
 - **Access by group holds everywhere from one map:** pages, files, listings,
@@ -631,6 +688,10 @@ These lines of `AGENTS.md` change as the slices land:
 
 ### Negative
 
+- **The platform keeps two modes.** A change to the shared core is checked
+  in both, and a feature for the store is not in the Git mode unless it is
+  cheap to bring there. Nothing of either reaches the other's deployments,
+  builds or CI time (the rules under Two modes).
 - **The platform draws its own pages around Starlight's markup.** The shell
   is Starlight's, but the navigation, the listings and the assembly are the
   platform's, and a Starlight upgrade that changes its markup must be
@@ -707,8 +768,9 @@ These lines of `AGENTS.md` change as the slices land:
            its layout in the store, tested in `workerd`;
         2. the publisher Worker and its Workflow, and a bucket name per
            environment;
-        3. the probe moved from the directory Worker, which starts the
-           GitHub sync as well until slice 6;
+        3. the probe in the publisher of a store project, which starts the
+           GitHub sync as well while the project migrates; a Git project's
+           probe stays in its directory Worker;
         4. the platform's port of the secret scan rules, in the Workflow's
            step that publishes a document, before the bucket is indexed;
      4. MCP and AI Search on the bucket, and the site Worker's copy to R2
@@ -722,10 +784,11 @@ These lines of `AGENTS.md` change as the slices land:
      AI Search with its limits, and how the local site reads the bucket.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age.
-  6. A deployment's migration: the manifest seeded from Git and checked,
-     both pipelines side by side and compared, the switch, then a repository
-     without content or its history, and the GitHub App and the federated
-     login removed.
+  6. A project's move to the store, for a project that chooses it: the
+     manifest seeded from Git and checked, both pipelines side by side and
+     compared, the switch, then a repository without content or its
+     history, and the GitHub App and the federated login removed from that
+     project. The Git mode stays for every project that does not move.
 - **Now, in each deployment:** check each AI Search instance's sync interval
   and set it to 15 minutes, as ADR-041 says.
 - **Measure** the time a page takes with its bucket read, the number of
