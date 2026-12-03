@@ -85,8 +85,8 @@ derive from the same converted text.
 - **Every Google identity is read-only.**
 - **The Worker fails closed,** and decides every request against the access
   map.
-- **Output is deterministic,** and a publish cut short changes nothing a
-  reader sees.
+- **Output is deterministic,** and a publish cut short opens nothing to
+  anyone.
 - **A Worker runs no binary and no full Astro build:** no `gitleaks`, no
   `sharp`, no Vite.
 
@@ -107,7 +107,7 @@ the Workers' names are. The bucket holds:
 | `state/manifest-<hash>.json`   | The manifest                                                    |
 | `state/map-<hash>.json`        | The access map the site Worker reads                            |
 | `state/current.json`           | The pointer to the current and the previous manifest and map    |
-| `runs/<run ID>/…`              | A run's working files                                           |
+| `runs/<run ID>/<name>`         | A run's working files                                           |
 | `reports/…`                    | Content health and the latest publish report                    |
 
 - **`text/` is the canonical text,** without front matter: the facts front
@@ -116,8 +116,9 @@ the Workers' names are. The bucket holds:
 - **`md/` is derived from `text/`** by the projection ADR-010, ADR-042 and
   ADR-046 define, without front matter. AI Search indexes it with `class`,
   `title`, `short_id` and `hash` as metadata, where `hash` digests the
-  projection's bytes with its class, title and short ID, as ADR-041's copy
-  does: a rename, a move or a new projection changes it. MCP `fetch` and the
+  projection's bytes with its class, title and short ID, like ADR-041's
+  copy with the short ID added: a rename, a move or a new projection changes
+  it. MCP `fetch` and the
   Markdown projection serve it.
 - **`text/`, `html/` and `files/` are named by the hash of their bytes** and
   never change. A part carries no script or style and links no layout asset,
@@ -167,8 +168,10 @@ document for a while, and never opens one.
    pointer just written.
 
 A publish cut short before write 3 leaves the map where it was: what it wrote
-is either unnamed or refused by its hash, and the next run, which still sees
-the change in Drive, does the work again. A publish over unchanged Drive
+is either unnamed or refused by its hash, so it opens nothing, though a
+projection it rewrote or deleted is hidden until the next run, which still
+sees the change in Drive and does the work again. A retry that finds its own
+state already in place counts as committed. A publish over unchanged Drive
 writes nothing.
 
 **Every run checks the store against the current manifest.** Every object
@@ -182,14 +185,14 @@ or a pointer set back by hand, is repaired by the next run.
 - **Manifests and maps for 90 days,** whatever else is deleted: they are
   small, and they keep the state Drive cannot give back.
 - **Content objects while a state the pointer knows names them.** The
-  pointer records when each state became current, and remembers for an hour
-  the states that stopped being current, and when. Garbage collection reads
+  pointer records when each state became current, and remembers for at
+  least an hour the states that stopped being current, and when. Garbage collection reads
   the pointer and deletes `text/`, `html/` and `files/` objects, and `runs/`
   files, that none of its states names and that were uploaded more than a
   day ago: the hour covers an isolate still holding an older map, the day a
   run counted dead while still writing. It never deletes a `state/` object
-  younger than 90 days, the pointer, or a key outside the layout, which it
-  counts instead.
+  younger than 90 days, the pointer, or a key outside the layout under the
+  prefixes it lists, which it counts instead.
 - **Reports:** the latest, replaced by each run.
 
 **Recovery is a code rollback.** A run under a deployed version that differs
@@ -283,7 +286,7 @@ and an editor's long session no longer holds back other documents.
    path, holding no text and no reader, and kept 90 days.
 
 A document that fails for a reason of its own keeps its previous version;
-any other failure stops the run, which then changes nothing. The probe
+any other failure stops the run, which then opens nothing. The probe
 terminates a run still going after an hour, and counts it as failed.
 
 **A Workflow keeps nothing it should not.** A step returns identifiers,
@@ -411,7 +414,8 @@ for a sync that was not started.
 
 **The local site reads the environment's bucket,** with the developer's
 own Cloudflare login, through the same wrapper that only reads; how it
-reaches it, a copy or a remote binding, is settled with the shell in slice 4. The publisher alone writes.
+reaches it, a copy or a remote binding, is settled with the shell in slice 4.
+The publisher alone writes.
 
 ### Migration
 
@@ -435,13 +439,14 @@ stand:
   it again only when that changes; a file held for a secret scan finding is
   also tried again when the scan's setup changes (ADR-056).
 - Until a deployment moves, its GitHub sync exports eight documents at a
-  time and runs the content gate on the tree it commits.
+  time and runs the content gate on the tree it commits, and its CI runs the
+  browser suite against its content once a week.
 
 ### What the spike measured
 
 A spike on 2026-12-02 ran the parts of this design against one deployment's
 real content: 309 documents in 105 folders, 415 Markdown pages counting the
-folder pages. Its Cloudflare resources and every copy of the content were
+folder pages and the hand-authored ones. Its Cloudflare resources and every copy of the content were
 deleted afterwards.
 
 **The converter runs in a Worker.** The sync's conversion of 274 documents
@@ -459,11 +464,23 @@ the output it gives in Node:
 - The 48 heaviest documents, up to a 20.8 MB PDF and a 9.2 MB HTML export,
   converted one at a time within the runtime's limits in a Cloudflare remote
   preview.
-- Two changes are needed. `inflateRawSync` from `node:zlib` with
-  `maxOutputLength` throws "Memory limit exceeded" in `workerd` for output
-  within the limit, which the ZIP reader relies on. And a Worker bundle
-  picks Turndown's browser build, which needs `DOMParser`; the Node build
-  with its own DOM works.
+- Three changes were needed, and slice 1 made them:
+  - `inflateRawSync` from `node:zlib` with `maxOutputLength` throws "Memory
+    limit exceeded" in `workerd` for output within the limit: it grows its
+    buffer 64 KiB at a time. The converter now gives it 64 KiB of room and
+    measures the output against the limit itself;
+  - a Worker bundle picks Turndown's browser build, which needs
+    `DOMParser`. The converter now gives Turndown a tree parsed by domino,
+    as Turndown parses it in Node;
+  - a crop decodes at most 2048 × 2048 pixels and image data no larger than
+    that of an 8-bit RGBA image of that size, so it fits a Worker; the
+    decoder is never given an embedded color profile (ADR-031).
+- **The converter grows faster than its input.** Synthetic exports of 1, 2
+  and 4 MB of HTML took 2.7, 7.8 and 28 seconds in Node; in a Cloudflare
+  remote preview 1 MB took 17 seconds and 2 MB exceeded the Worker's
+  resources. cheerio's `contents()` and Turndown's `trimTrailingNewlines`
+  lead the profile. The real documents stayed within 1.2 seconds, but a long
+  one would not publish until this is fixed.
 - **A document's whole way through the publish is a few seconds,** most of
   it Drive's export.
 
@@ -651,14 +668,20 @@ These lines of `AGENTS.md` change as the slices land:
   - the credential the shadow publisher needs to read the Git manifest
     during a migration, and its removal after the switch.
 - **Slices, each one reviewable:**
-  1. The converter runs in `workerd`: the ZIP reader's output limit and the
-     Turndown build, with the sync's tests run in `workerd` too.
-  2. The store: `text/`, `md/`, `html/`, `files/`, the manifest, the map and
-     the pointer, as `@ctcstack/ctcdocs-sync/store`, replacing the archive
-     and its `content` commands.
-  3. The publisher: the probe moved from the directory Worker, a bucket name
-     per environment, and the Workflow writing the store. The site Worker's
-     copy to R2 goes, and AI Search indexes the bucket.
+  1. The converter runs in `workerd`: the ZIP reader's room, the Turndown
+     tree and the crop's limits, with a `workerd` test of the HTML-export
+     converter, the ZIP reader and the crop against Node's output, hostile
+     archives included. Then, before slice 3, the converter's time made to
+     grow with its input, and the largest export a Worker converts measured.
+  2. The store, `@ctcstack/ctcdocs-sync/store`: the layout, the bucket and its
+     read-only wrapper, the pointer and a manifest's store index, the
+     publish's writes and commit, the check and repair of `md/`, and garbage
+     collection; the archive, its `content` commands and the unreleased
+     `deployment.contentBucket` go.
+  3. The publisher: the manifest's and the map's schemas, classes named by
+     rules, a bucket name per environment, the probe moved from the directory
+     Worker, and the Workflow writing the store. The site Worker's copy to R2
+     goes, and AI Search indexes the bucket.
   4. The renderer and the shell: parts rendered at publish, pages assembled
      by the site Worker, navigation and listings per reader, search through
      AI Search with its limits, and how the local site reads the bucket.
@@ -674,8 +697,9 @@ These lines of `AGENTS.md` change as the slices land:
   classes, and the cost of AI Search with people searching too, after a
   month.
 - **As the slices land:** mark ADR-002 and ADR-009 superseded, ADR-003,
-  ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise ADR-040,
-  ADR-050, ADR-056 and ADR-057; update `AGENTS.md`, `README.md`,
+  ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise the bodies of
+  ADR-040, ADR-050, ADR-056 and ADR-057, which carry their amendment notes
+  already; update `AGENTS.md`, `README.md`,
   `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`,
   `docs/CONFIGURATION.md`, `docs/CLOUDFLARE_SETUP.md` and
   `docs/LOCAL_DEVELOPMENT.md`.
