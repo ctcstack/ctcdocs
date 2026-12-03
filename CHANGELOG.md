@@ -23,9 +23,10 @@ All three packages share a version and are released together.
 - **Node.js 22.15 or newer,** below 23: the archive is compressed with the
   zstd of `node:zlib`.
 - **The converter runs in `workerd` too (ADR-053),** with the same output as
-  in Node. ZIP entries and PNG image data are inflated under a limit that
-  `workerd`'s `node:zlib` does not misread: it refused some outputs within a
-  limit set at their own size, so an HTML export or a crop failed there.
+  in Node. ZIP entries and PNG image data are inflated with 64 KiB of room,
+  which `workerd`'s `node:zlib` needs because it refused some outputs within a
+  limit set at their own size, and the output is measured against the limit
+  itself.
   Turndown is given HTML parsed with domino, as it parses it itself in Node,
   so a Worker bundle that picks its browser build, which needs `DOMParser`,
   converts the same, from one tree as in Node. A crop decodes at most
