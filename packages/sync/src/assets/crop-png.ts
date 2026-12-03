@@ -40,8 +40,8 @@ export interface PixelRectangle {
 }
 
 /**
- * A file larger than this is not decoded: decoding holds up to eight bytes
- * per pixel, and a small file can declare an enormous size. The limit keeps a
+ * A file larger than this is not decoded: a small file can declare an
+ * enormous size. The limit keeps a
  * decode within a Worker's 128 MB (ADR-053). Google's export keeps images
  * under 2,000 pixels on a side, so a genuine one stays below it.
  */
