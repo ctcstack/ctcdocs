@@ -134,7 +134,8 @@ export async function publishedState(
           : { held: { chain: [...seed.chain], rules: '0123456789abcdef' } }),
       },
       class: id,
-      links: [],
+      folderPath: [],
+      links: { permanent: [], google: [], addresses: [] },
       objects: {
         text: textKey(hash(seed.shortId[0] ?? '0')),
         md: hash('e'),
@@ -149,12 +150,20 @@ export async function publishedState(
     driveId: 'drive',
     rootFolderId: 'root',
     documents,
-    folders: Object.fromEntries(
-      Object.entries(FOLDERS).map(([id, folder]) => [
-        id,
-        { ...folder, googleName: folder.label },
-      ]),
-    ),
+    folders: {
+      root: {
+        googleParentId: null,
+        googleName: 'Published',
+        label: 'Published',
+        order: null,
+      },
+      ...Object.fromEntries(
+        Object.entries(FOLDERS).map(([id, folder]) => [
+          id,
+          { ...folder, googleName: folder.label },
+        ]),
+      ),
+    },
     redirects: {
       'old/team-page': {
         googleFileId: 'doc-team',

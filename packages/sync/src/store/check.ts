@@ -107,7 +107,7 @@ function manifestAccess(
         break;
       }
       const parent = Object.hasOwn(manifest.folders, folder)
-        ? manifest.folders[folder]?.googleParentId
+        ? (manifest.folders[folder]?.googleParentId ?? undefined)
         : undefined;
       if (parent === undefined) {
         break;
@@ -276,6 +276,10 @@ function agreementProblems(
     }
   }
   for (const [id, folder] of Object.entries(manifest.folders)) {
+    // The map names the root as `root`, not among its folders.
+    if (id === manifest.rootFolderId) {
+      continue;
+    }
     const entry = Object.hasOwn(map.folders, id) ? map.folders[id] : undefined;
     if (
       entry === undefined ||

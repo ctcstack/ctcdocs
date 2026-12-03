@@ -34,6 +34,16 @@ All three packages share a version and are released together.
   on its folder chain. `checkPublishedState`, the publish's check step,
   computes each document's readers again from the manifest alone and refuses
   a map that disagrees with it or with itself. Nothing uses them yet.
+- **The publisher plans a publish from the store (ADR-053).**
+  `@ctcstack/ctcdocs-sync/publisher` plans over the manifest the publisher
+  keeps in the store, and confirms the plan against a second Drive listing,
+  holding back an exported document whose name or folders changed meanwhile.
+  The sync and the publisher plan with one function, `planRun`, which reads
+  nothing itself: the sync gives it the facts it reads from each published
+  page, the publisher the same facts from its manifest, so the two cannot
+  drift apart while they run side by side. Both run in `workerd`, checked
+  against Node. The store manifest also records each document's folder path,
+  what its links point at, and the root folder.
 
 ### Changed
 
