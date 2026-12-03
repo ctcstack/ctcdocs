@@ -9,7 +9,10 @@
   Git pipeline stays the other, and neither costs a project of the other
   mode time or money. Revised again 2026-12-03, as the publisher landed:
   one document to a Workflow step until a measurement says otherwise, and
-  how the configuration names the mode and the buckets.
+  how the configuration names the mode and the buckets. Revised again
+  2026-12-03, as the probe moved: it starts the GitHub sync only from the
+  migration on (slice 6), and keeps the Drive-wide quiet period until the
+  quiet period per document lands.
 - Date: 2026-12-03
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -308,6 +311,12 @@ and an editor's long session no longer holds back other documents.
 - **A held change is not forgotten:** the run returns when its earliest held
   change becomes due, and the probe starts a run at the first tick after
   that, whether or not Drive changed again.
+
+Until the quiet period per document lands, the publisher's probe keeps the
+Git probe's over the whole Drive: a run starts once Drive has been still for
+five minutes, or a change has waited twenty. "Sync now" reaches the probe's
+Durable Object, which starts every run, so a request and a tick never start
+two.
 
 **A publish is a Workflow:**
 
@@ -797,9 +806,10 @@ For a project in the store mode; a Git project keeps what it has.
            uses, tested in Node and `workerd`; then the Worker, the
            Workflow, the mode and the bucket in the configuration, and a
            whole publish run locally;
-        3. the probe in the publisher of a store project, which starts the
-           GitHub sync as well while the project migrates; a Git project's
-           probe stays in its directory Worker;
+        3. the probe in the publisher of a store project, which starts its
+           Workflow; a Git project's probe stays in its directory Worker.
+           Starting the GitHub sync as well while a project migrates comes
+           with the move, in slice 6, where it is needed;
         4. the platform's port of the secret scan rules, in the Workflow's
            step that publishes a document, before the bucket is indexed;
      4. MCP and AI Search on the bucket, and the site Worker's copy to R2
@@ -816,7 +826,8 @@ For a project in the store mode; a Git project keeps what it has.
      in D1 (its step 7).
   6. A project's move to the store, for a project that chooses it: the
      manifest seeded from Git and checked, both pipelines side by side and
-     compared, the switch, then a repository without content or its
+     compared, the publisher's probe starting the GitHub sync beside its
+     Workflow meanwhile, the switch, then a repository without content or its
      history, and the GitHub App and the federated login removed from that
      project. The Git mode stays for every project that does not move.
 - **Now, in each deployment:** check each AI Search instance's sync interval

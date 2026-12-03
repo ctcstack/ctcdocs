@@ -8,6 +8,7 @@ import {
   dispatchFailed,
   initialState,
   observe,
+  requestRun,
   runEnded,
   type ProbeSettings,
   type ProbeState,
@@ -286,5 +287,39 @@ describe('the probe governor', () => {
 
     state = observe(state, 'c', START + 5 * MINUTE);
     expect(decide(state, START + 10 * MINUTE, SETTINGS).reason).toBe('running');
+  });
+
+  it('starts a requested run over an unchanged Drive once it is still', () => {
+    const now = START + 120 * MINUTE;
+    const requested = observe(requestRun(settled(), now), 'a', now);
+
+    expect(decide(requested, now, SETTINGS)).toEqual({
+      action: 'dispatch',
+      reason: 'still',
+    });
+    expect(decide(observe(settled(), 'a', now), now, SETTINGS)).toEqual({
+      action: 'wait',
+      reason: 'idle',
+    });
+  });
+
+  it('leaves a run going alone when another is requested', () => {
+    const going = dispatched(
+      observe(initialState(START), 'a', START),
+      1,
+      START,
+    );
+
+    expect(requestRun(going, START + MINUTE)).toBe(going);
+  });
+
+  it('makes a request before the first reading pending once Drive is read', () => {
+    const requested = observe(
+      requestRun(initialState(START), START),
+      'a',
+      START,
+    );
+
+    expect(requested.pendingSince).toBe(START);
   });
 });

@@ -1,5 +1,6 @@
 // The publisher's bindings for its workerd test: a local R2 bucket and a
-// local Workflow, which Wrangler's development server simulates.
+// local Workflow and the probe's Durable Object, which Wrangler's
+// development server simulates.
 {
   "name": "publisher-test",
   "main": "./test-support.worker.ts",
@@ -9,5 +10,9 @@
   "workflows": [
     { "name": "publisher-test", "binding": "PUBLISH", "class_name": "Publish" },
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "PROBE", "class_name": "PublisherProbe" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],
   "vars": { "GOOGLE_DRIVE_ID": "drive", "GOOGLE_ROOT_FOLDER_ID": "root" },
 }

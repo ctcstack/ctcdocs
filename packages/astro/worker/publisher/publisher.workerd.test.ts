@@ -1,7 +1,8 @@
 /**
  * A whole publish in `workerd` (ADR-053): the publisher Worker, bundled by
  * Wrangler as a deployment bundles it, runs its Workflow over a synthetic
- * Drive into a local R2 bucket, and the bucket is checked after.
+ * Drive into a local R2 bucket, started by its probe's Durable Object, and
+ * the bucket is checked after.
  */
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +22,7 @@ describe('the publisher Worker in workerd', () => {
       experimental: {
         disableExperimentalWarning: true,
         disableDevRegistry: true,
+        testScheduled: true,
       },
     });
   }, 120_000);
@@ -34,7 +36,7 @@ describe('the publisher Worker in workerd', () => {
       method: 'POST',
     });
     expect(started.status).toBe(202);
-    const { id } = (await started.json()) as { id: string };
+    const { instance: id } = (await started.json()) as { instance: string };
     for (let attempt = 0; attempt < 120; attempt += 1) {
       const response = await worker.fetch(
         `http://publisher/publish?id=${encodeURIComponent(id)}`,
@@ -66,12 +68,18 @@ describe('the publisher Worker in workerd', () => {
     });
   }, 120_000);
 
-  it('publishes nothing new over an unchanged Drive', async () => {
-    const status = await publishAndWait();
-
-    expect(status).toMatchObject({
-      status: 'complete',
-      output: { documents: 2, held: 0 },
+  it('starts no second run within a minute of the last', async () => {
+    const again = await worker.fetch('http://publisher/publish', {
+      method: 'POST',
     });
-  }, 120_000);
+
+    expect(again.status).toBe(429);
+    expect(await again.json()).toEqual({ started: false, reason: 'too-soon' });
+  });
+
+  it('runs the probe on its cron', async () => {
+    const response = await worker.fetch('http://publisher/__scheduled');
+
+    expect(response.status).toBe(200);
+  });
 });

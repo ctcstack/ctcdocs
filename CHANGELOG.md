@@ -6,6 +6,16 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **The probe in the publisher (ADR-053, ADR-057).** A store-mode
+  project's publisher runs the Drive probe on its own five-minute cron, in
+  one Durable Object, and starts the publish Workflow when what the sync
+  would select changes, at the first tick of a new deployed version, and
+  once a day without a change. It keeps the Git probe's quiet period and
+  backoff through the same governor, without the pause between runs or the
+  Actions budget, terminates a run still going after an hour, and counts it
+  as failed. "Sync now" (`POST /publish`) asks the same object, so a request
+  and a tick never start two runs; it starts at most one a minute. A Git
+  project's probe stays in its directory Worker.
 - **The content store, laid out by document (ADR-053).**
   `@ctcstack/ctcdocs-sync/store`, web-standard, is the bucket the publisher
   will write and the site Worker read: each document's own Markdown under

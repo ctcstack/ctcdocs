@@ -199,6 +199,22 @@ export function dispatched(
   };
 }
 
+/**
+ * A run is wanted whether or not Drive changed: a new deployed version, or
+ * the daily backstop. What was last started counts as pending again, so the
+ * usual rules decide when it starts; a run going is left alone.
+ */
+export function requestRun(state: ProbeState, now: number): ProbeState {
+  if (state.run) {
+    return state;
+  }
+  const rest = without(state, 'started');
+  // Without a reading yet, the first one makes the request pending.
+  return rest.seen === undefined
+    ? rest
+    : { ...rest, pendingSince: state.pendingSince ?? now };
+}
+
 /** GitHub refused a dispatch, or could not be reached. */
 export function dispatchFailed(state: ProbeState, now: number): ProbeState {
   return {
