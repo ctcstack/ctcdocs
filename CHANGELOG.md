@@ -23,6 +23,17 @@ All three packages share a version and are released together.
   isolate still holding one finds its pages. Keys outside a fixed layout are
   refused, and the site Worker will reach the bucket through a wrapper that
   only reads.
+- **The published manifest and the access map, with classes named by rules
+  (ADR-053).** The store gains the schemas of the manifest a publish keeps,
+  which holds no time of the run and whose store index is derived from its
+  documents, and of the map the site Worker reads. A class names the access
+  rules its readers come from, and a waiting move's groups, never readers of
+  its own: `deployedAccess` turns it into groups from the configuration the
+  site was deployed with, drops a group that configuration does not name,
+  and admits admins only to a document whose class does not name the rules
+  on its folder chain. `checkPublishedState`, the publish's check step,
+  computes each document's readers again from the manifest alone and refuses
+  a map that disagrees with it or with itself. Nothing uses them yet.
 
 ### Changed
 

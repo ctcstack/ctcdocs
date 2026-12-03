@@ -691,10 +691,20 @@ These lines of `AGENTS.md` change as the slices land:
      publish's writes and commit, the check and repair of `md/`, and garbage
      collection; the archive, its `content` commands and the unreleased
      `deployment.contentBucket` go.
-  3. The publisher: the manifest's and the map's schemas, classes named by
-     rules, a bucket name per environment, the probe moved from the directory
-     Worker, and the Workflow writing the store. The site Worker's copy to R2
-     goes, and AI Search indexes the bucket.
+  3. The publisher, in four parts:
+     1. the manifest's and the map's schemas, classes named by rules, the
+        readers the deployed configuration gives them, and the check step;
+     2. the plan and its reconciliation with Drive, off the file system, so
+        the Workflow runs them against the store;
+     3. the publisher Worker and its Workflow, a bucket name per environment,
+        and the probe moved from the directory Worker, which starts the
+        GitHub sync as well until slice 6;
+     4. MCP and AI Search on the bucket, and the site Worker's copy to R2
+        removed.
+
+     Nothing is deployed for slices 3 to 5: they are tested in `workerd`
+     with a local bucket, and deployed once when slice 5 is done.
+
   4. The renderer and the shell: parts rendered at publish, pages assembled
      by the site Worker, navigation and listings per reader, search through
      AI Search with its limits, and how the local site reads the bucket.

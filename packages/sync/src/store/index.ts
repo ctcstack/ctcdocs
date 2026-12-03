@@ -4,6 +4,20 @@
  * only; it must never import from Node.
  */
 export {
+  type AccessRules,
+  classId,
+  type DeployedAccess,
+  deployedAccess,
+  EVERY_MEMBER,
+  type FolderTree,
+  intersectReaders,
+  normalClass,
+  type Readers,
+  rulesOnChain,
+  type StoreClass,
+  type TreeFolder,
+} from './access.js';
+export {
   checkedStorePrefix,
   memoryStoreBucket,
   r2StoreBucket,
@@ -17,6 +31,7 @@ export {
   type StoredObject,
 } from './bucket.js';
 export { CanonicalJsonError, canonicalJson, sha256Hex } from './canonical.js';
+export { checkPublishedState } from './check.js';
 export {
   checkedStoreKey,
   fileKey,
@@ -33,6 +48,27 @@ export {
   StoreKeyError,
   textKey,
 } from './layout.js';
+export {
+  type ManifestHeldDocument,
+  type ManifestRedirect,
+  parsePublishedManifest,
+  type PublishedDocument,
+  type PublishedFolder,
+  type PublishedManifest,
+  PublishedManifestError,
+  serializePublishedManifest,
+  STORE_MANIFEST_SCHEMA_VERSION,
+  storeIndexOfDocuments,
+} from './manifest.js';
+export {
+  MAP_SCHEMA_VERSION,
+  type MapDocument,
+  type MapFolder,
+  parseStoreMap,
+  serializeStoreMap,
+  type StoreMap,
+  StoreMapError,
+} from './map.js';
 export {
   checkStore,
   collectGarbage,
