@@ -143,6 +143,26 @@ const AGENT_ROUTES: Readonly<Record<string, readonly string[]>> = {
   [MCP_METADATA]: ['GET', 'HEAD', 'OPTIONS'],
 };
 
+/** A request the build does not list, handed to a store project's content. */
+export interface StoreRequest {
+  readonly request: Request;
+  readonly url: URL;
+  /** Canonical, as `canonicalPath` gives it. */
+  readonly path: string;
+  readonly reader: Reader;
+  readonly stale: boolean;
+  /** The site's answer to an unknown address. */
+  readonly notFound: () => Promise<Response>;
+}
+
+/**
+ * A store project's content (ADR-053): what answers a path the build does
+ * not list, decided by the store's map. A Git project has none.
+ */
+export interface StoreContent {
+  serve(request: StoreRequest): Promise<Response>;
+}
+
 export interface WorkerContext {
   readonly map: AccessMapFile;
   readonly assets: { fetch(request: Request): Promise<Response> };
@@ -158,6 +178,8 @@ export interface WorkerContext {
   /** Present when the deployment runs the MCP server and has its bindings. */
   readonly agents?: AgentContext | undefined;
   readonly state?: StateContext | undefined;
+  /** Present in a store project. */
+  readonly store?: StoreContent | undefined;
 }
 
 function cookies(request: Request): Map<string, string> {
@@ -771,22 +793,10 @@ async function route(
     }
   }
   if (fileClass === undefined) {
-    /*
-     * The 404 page is asked for by its canonical address: with
-     * `auto-trailing-slash`, `/404.html` answers a redirect to `/404`, which
-     * the gate does not follow. A store without that handling answers `/404`
-     * with the same page through its 404 handling.
-     */
-    const missing = await context.assets.fetch(
-      new Request(new URL('/404', environment.origin), { redirect: 'manual' }),
-    );
-    const page = missing.ok || missing.status === 404;
-    return withPolicy(
-      page
-        ? new Response(missing.body, { status: 404, headers: missing.headers })
-        : new Response('Not found', { status: 404 }),
-      { path: '/404.html', policy: 'content', map },
-    );
+    const notFound = () => notFoundPage(context, environment.origin);
+    return context.store
+      ? context.store.serve({ request, url, path, reader, stale, notFound })
+      : notFound();
   }
   if (!mayRead(map, reader, fileClass, stale)) {
     context.log({ event: 'refused', reader: reader.kind, stale });
@@ -798,6 +808,28 @@ async function route(
   }
 
   return serveFile(context, environment.origin, request, path);
+}
+
+/**
+ * The site's 404 page, asked for by its canonical address: with
+ * `auto-trailing-slash`, `/404.html` answers a redirect to `/404`, which the
+ * gate does not follow. A store without that handling answers `/404` with
+ * the same page through its 404 handling.
+ */
+async function notFoundPage(
+  context: WorkerContext,
+  origin: string,
+): Promise<Response> {
+  const missing = await context.assets.fetch(
+    new Request(new URL('/404', origin), { redirect: 'manual' }),
+  );
+  const page = missing.ok || missing.status === 404;
+  return withPolicy(
+    page
+      ? new Response(missing.body, { status: 404, headers: missing.headers })
+      : new Response('Not found', { status: 404 }),
+    { path: '/404.html', policy: 'content', map: context.map },
+  );
 }
 
 /**

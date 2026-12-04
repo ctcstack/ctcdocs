@@ -1,0 +1,45 @@
+// Not a file a project has: this fixture keeps its content in Git. CI
+// dry-runs it so that the site Worker a store-mode project deploys
+// (ADR-053) is bundled and checked; it never serves this configuration.
+//
+// The gate is the Git project's, with the documents read from the bucket
+// the publisher writes, by the map it commits. It binds that bucket as
+// CONTENT and only ever reads it, and is bundled with the build's access
+// map, for the site and its own files, and with site.config.json, whose
+// `access` section turns the map's classes into groups.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "example-docs",
+  "main": "node_modules/@ctcstack/ctcdocs/worker/store/index.ts",
+  "compatibility_date": "2026-07-30",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "triggers": {
+    "crons": ["*/5 * * * *"],
+  },
+  "workers_dev": false,
+  "preview_urls": false,
+  "alias": {
+    "ctcdocs-access-map": "./.ctcdocs/access-map.json",
+    "ctcdocs-site-configuration": "./site.config.json",
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "env": {
+    "production": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [{ "pattern": "docs.example.com", "custom_domain": true }],
+      "kv_namespaces": [
+        { "binding": "KB_STATE", "id": "00000000000000000000000000000000" },
+      ],
+      "r2_buckets": [
+        { "binding": "CONTENT", "bucket_name": "example-docs-content" },
+      ],
+    },
+  },
+}

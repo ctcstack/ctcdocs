@@ -1,0 +1,141 @@
+/**
+ * What a store's map means for the gate (ADR-053): every path the site
+ * answers from the bucket, the class it is decided by, and what serves it.
+ *
+ * A document's class names rules; the configuration the Worker was deployed
+ * with turns them into groups (`deployedAccess`), so a group it does not
+ * name admits no one and a document whose class does not match its place is
+ * read by admins only. The readers it finds are written as the classes the
+ * gate already decides (`decide.ts`): every member is the members class,
+ * no group is the admins class, and any other set of groups is a class of
+ * its own, named by the store's class.
+ *
+ * A file shown by several documents takes all of their classes, and is
+ * admitted for any of them, as an image shown on several pages is in a
+ * Git project. Web-standard only.
+ */
+import {
+  deployedAccess,
+  EVERY_MEMBER,
+  mdKey,
+  type AccessRules,
+  type Readers,
+  type StoreMap,
+} from '@ctcstack/ctcdocs-sync/store';
+
+import {
+  ADMINS_CLASS,
+  MEMBERS_CLASS,
+  PERMANENT_LINK_PREFIX,
+  type FileClass,
+} from '../access-map.js';
+
+/** What answers a path the map names. */
+type StoreTarget =
+  /** A document's page, assembled from its parts. */
+  | { readonly kind: 'page'; readonly shortId: string }
+  /** A document's Markdown projection, served while it carries `hash`. */
+  | {
+      readonly kind: 'markdown';
+      readonly key: string;
+      readonly hash: string;
+    }
+  /** An image or file a document shows. */
+  | { readonly kind: 'file'; readonly key: string }
+  /** A permanent link or an old address, to where the document is now. */
+  | { readonly kind: 'redirect'; readonly location: string };
+
+export interface StoreEntry {
+  readonly class: FileClass;
+  readonly target: StoreTarget;
+}
+
+export interface StoreView {
+  /** The readers of each class the entries name beyond members and admins. */
+  readonly classes: Readonly<
+    Record<string, { readonly id: string; readonly readers: Readers }>
+  >;
+  /** By canonical path, as `canonicalPath` gives it. */
+  readonly entries: ReadonlyMap<string, StoreEntry>;
+}
+
+/** The class prefix that keeps a store class apart from a build's. */
+const STORE_CLASS_PREFIX = 'store-';
+
+/** The gate's class for a document read by `readers`. */
+function gateClass(readers: Readers, storeClass: string): string {
+  if (readers === EVERY_MEMBER) {
+    return MEMBERS_CLASS;
+  }
+  return readers.length === 0
+    ? ADMINS_CLASS
+    : `${STORE_CLASS_PREFIX}${storeClass}`;
+}
+
+/** The view of `map` under the deployed `access` section. */
+export function storeView(
+  map: StoreMap,
+  access: AccessRules | undefined,
+): StoreView {
+  const deployed = deployedAccess(
+    { root: map.root, folders: map.folders },
+    access,
+  );
+  const classes: Record<string, { id: string; readers: Readers }> = {};
+  const entries = new Map<string, StoreEntry>();
+  const fileClasses = new Map<string, Set<string>>();
+  const pageClass = new Map<string, { address: string; class: string }>();
+
+  for (const [shortId, document] of Object.entries(map.documents)) {
+    const storeClass = Object.hasOwn(map.classes, document.class)
+      ? map.classes[document.class]
+      : undefined;
+    const readers = deployed.readers(document.folder, storeClass);
+    const cls = gateClass(readers, document.class);
+    if (cls.startsWith(STORE_CLASS_PREFIX)) {
+      // Every document of a class that matches its place has its readers.
+      classes[cls] = { id: cls, readers };
+    }
+    pageClass.set(shortId, { address: document.address, class: cls });
+    entries.set(`/${document.address}/`, {
+      class: cls,
+      target: { kind: 'page', shortId },
+    });
+    entries.set(`/${document.address}/index.md`, {
+      class: cls,
+      target: { kind: 'markdown', key: mdKey(shortId), hash: document.md },
+    });
+    for (const key of document.files) {
+      const found = fileClasses.get(key) ?? new Set<string>();
+      found.add(cls);
+      fileClasses.set(key, found);
+    }
+  }
+
+  for (const [key, found] of fileClasses) {
+    const sorted = [...found].sort();
+    entries.set(`/${key}`, {
+      class: sorted.length === 1 ? (sorted[0] ?? ADMINS_CLASS) : sorted,
+      target: { kind: 'file', key },
+    });
+  }
+
+  const redirect = (path: string, shortId: string) => {
+    const page = pageClass.get(shortId);
+    // A path a document answers is never taken over by a redirect.
+    if (page !== undefined && !entries.has(path)) {
+      entries.set(path, {
+        class: page.class,
+        target: { kind: 'redirect', location: `/${page.address}/` },
+      });
+    }
+  };
+  for (const shortId of pageClass.keys()) {
+    redirect(`${PERMANENT_LINK_PREFIX}${shortId}/`, shortId);
+  }
+  for (const [address, shortId] of Object.entries(map.redirects)) {
+    redirect(`/${address}/`, shortId);
+  }
+
+  return { classes, entries };
+}

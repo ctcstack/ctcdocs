@@ -1,0 +1,270 @@
+/**
+ * The platform's Worker for a private deployment (ADR-038): the Cloudflare
+ * side of the web-standard gate in `handler.ts`, which each mode's entry
+ * point builds (`index.ts` for a Git project, `store/index.ts` for a store
+ * project, ADR-053).
+ *
+ * Only this file knows it runs on Cloudflare: the asset binding, the KV
+ * namespace holding the directory snapshot and the machine keys, and the
+ * secrets; and, for the MCP server (ADR-041), the OAuth library with its own
+ * namespace, the bucket of documents and the AI Search instance; and, for
+ * insights (ADR-051), the database of operational state (ADR-050). Its
+ * schedule keeps that bucket in step with the build, reports last week and
+ * deletes the records the database no longer keeps.
+ */
+import builtMap from 'ctcdocs-access-map';
+
+import type { AccessMapFile } from './access-map.js';
+import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
+import type { DocumentIndex, DocumentStore } from './agents/documents.js';
+import { searchFilter, type SearchFilter } from './agents/search-filter.js';
+import { publishDocuments } from './agents/publish.js';
+import { handle, type AgentContext, type StoreContent } from './handler.js';
+import { maintainState } from './insights/schedule.js';
+import { MACHINE_KEYS_KEY } from './machine-keys.js';
+import { GoogleKeys } from './oidc.js';
+import {
+  isSnapshot,
+  SNAPSHOT_KEY,
+  type DirectorySnapshot,
+} from './snapshot.js';
+import type { StateDatabase } from './state/database.js';
+import { RecordLimit, SITE_SEARCHES_PER_MINUTE } from './state/limit.js';
+
+/** The part of an AI Search instance binding the Worker uses. */
+interface AiSearch {
+  search(request: {
+    query: string;
+    ai_search_options: {
+      retrieval: {
+        max_num_results: number;
+        match_threshold: number;
+        keyword_match_mode: 'and' | 'or';
+        context_expansion: number;
+        filters?: SearchFilter;
+      };
+      reranking: { enabled: boolean; model: string; match_threshold: number };
+    };
+  }): Promise<{
+    chunks?: {
+      text?: string;
+      item: { key: string; metadata?: Record<string, unknown> };
+      scoring_details?: { reranking_score?: number };
+    }[];
+  }>;
+  readonly jobs: { create(): Promise<unknown> };
+}
+
+export interface SiteEnv {
+  readonly ASSETS: { fetch(request: Request): Promise<Response> };
+  readonly KB_STATE: { get(key: string, type: 'json'): Promise<unknown> };
+  readonly OAUTH_KV?: unknown;
+  readonly KB_DOCUMENTS?: DocumentStore;
+  readonly KB_SEARCH?: AiSearch;
+  readonly KB_STATE_DB?: StateDatabase;
+  readonly GOOGLE_CLIENT_ID?: string;
+  readonly GOOGLE_CLIENT_SECRET?: string;
+  readonly SESSION_SECRET?: string;
+  readonly SESSION_SECRET_PREVIOUS?: string;
+}
+
+const accessMap: AccessMapFile = builtMap;
+
+/** The snapshot and the machine keys are read at most once a minute per isolate. */
+const STATE_CACHE_MS = 60_000;
+let cached: { at: number; value: DirectorySnapshot | undefined } | undefined;
+let cachedKeys: { at: number; value: unknown } | undefined;
+
+/** Records of use one person writes a minute, in this isolate (ADR-051). */
+const recordLimits = {
+  calls: new RecordLimit(),
+  searches: new RecordLimit(SITE_SEARCHES_PER_MINUTE),
+};
+
+const googleKeys = new GoogleKeys(
+  (input, init) => fetch(input, init),
+  () => Date.now(),
+);
+
+const log = (event: Readonly<Record<string, unknown>>) =>
+  console.log(JSON.stringify(event));
+
+/** A filter AI Search accepts: none rather than an empty one. */
+const withFilter = (filters: SearchFilter) =>
+  Object.keys(filters).length > 0 ? { filters } : {};
+
+function documentIndex(search: AiSearch): DocumentIndex {
+  return {
+    // As the project's `mcp.search` says (ADR-042).
+    search: async (query, classes, settings, restriction) => {
+      const response = await search.search({
+        query,
+        ai_search_options: {
+          retrieval: {
+            max_num_results: settings.chunks,
+            match_threshold: settings.vectorThreshold,
+            keyword_match_mode: settings.keywordMatch,
+            context_expansion: settings.contextChunks,
+            // Within AI Search's limits; the Worker judges every chunk anyway.
+            ...withFilter(
+              searchFilter(
+                Object.keys(accessMap.classes),
+                classes,
+                restriction,
+              ),
+            ),
+          },
+          reranking: {
+            enabled: settings.reranking.enabled,
+            model: settings.reranking.model,
+            match_threshold: settings.reranking.threshold,
+          },
+        },
+      });
+      return (response.chunks ?? []).map((chunk) => {
+        const cls = chunk.item.metadata?.class;
+        const score = chunk.scoring_details?.reranking_score;
+        return {
+          key: chunk.item.key,
+          text: chunk.text ?? '',
+          class: typeof cls === 'string' ? cls : undefined,
+          score: typeof score === 'number' ? score : undefined,
+        };
+      });
+    },
+    sync: async () => {
+      await search.jobs.create();
+    },
+  };
+}
+
+function agentsFor(
+  env: SiteEnv,
+  ctx: ExecutionContextLike,
+): AgentContext | undefined {
+  const { OAUTH_KV, KB_DOCUMENTS, KB_SEARCH } = env;
+  if (accessMap.site.mcp !== true || !OAUTH_KV || !KB_DOCUMENTS || !KB_SEARCH) {
+    return undefined;
+  }
+  return {
+    oauth: (origin) =>
+      agentOAuth({
+        env: { OAUTH_KV },
+        ctx,
+        origin,
+        site: accessMap.site.title,
+        log,
+      }),
+    store: KB_DOCUMENTS,
+    index: documentIndex(KB_SEARCH),
+  };
+}
+
+export interface SiteWorkerOptions<E extends SiteEnv> {
+  /** A store project's content, built once an isolate from its bindings. */
+  readonly store?: (env: E, map: AccessMapFile) => StoreContent;
+}
+
+/** The site Worker's handlers, for a project of either mode. */
+export function siteWorker<E extends SiteEnv = SiteEnv>(
+  options: SiteWorkerOptions<E> = {},
+) {
+  let store: StoreContent | undefined;
+  return {
+    async fetch(
+      request: Request,
+      env: E,
+      ctx: ExecutionContextLike,
+    ): Promise<Response> {
+      if (options.store) {
+        store ??= options.store(env, accessMap);
+      }
+      return handle(request, {
+        map: accessMap,
+        assets: env.ASSETS,
+        snapshot: async () => {
+          const now = Date.now();
+          if (!cached || now - cached.at > STATE_CACHE_MS) {
+            const value = await env.KB_STATE.get(SNAPSHOT_KEY, 'json');
+            cached = { at: now, value: isSnapshot(value) ? value : undefined };
+          }
+          return cached.value;
+        },
+        machineKeys: async () => {
+          const now = Date.now();
+          if (!cachedKeys || now - cachedKeys.at > STATE_CACHE_MS) {
+            cachedKeys = {
+              at: now,
+              value: await env.KB_STATE.get(MACHINE_KEYS_KEY, 'json'),
+            };
+          }
+          return cachedKeys.value;
+        },
+        secrets: {
+          googleClientId: env.GOOGLE_CLIENT_ID,
+          googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+          sessionSecret: env.SESSION_SECRET,
+          previousSessionSecret: env.SESSION_SECRET_PREVIOUS,
+        },
+        fetch: (input, init) => fetch(input, init),
+        now: () => Date.now(),
+        googleKeys,
+        log,
+        agents: agentsFor(env, ctx),
+        state: env.KB_STATE_DB
+          ? {
+              database: env.KB_STATE_DB,
+              schedule: (write) => ctx.waitUntil(write),
+              limits: recordLimits,
+            }
+          : undefined,
+        store,
+      });
+    },
+
+    /**
+     * Reports last week, deletes the records of use past their retention, and
+     * publishes the build's documents for the MCP server when it has changed.
+     */
+    async scheduled(
+      _controller: unknown,
+      env: SiteEnv,
+      ctx: ExecutionContextLike,
+    ): Promise<void> {
+      ctx.waitUntil(
+        maintainState({
+          insights: accessMap.site.insights,
+          database: env.KB_STATE_DB,
+          now: Date.now(),
+          log,
+        }),
+      );
+      const origin = Object.values(accessMap.site.environments)[0]?.origin;
+      // A store project's documents are in its bucket, not in the build.
+      if (
+        options.store !== undefined ||
+        accessMap.site.mcp !== true ||
+        !env.KB_DOCUMENTS ||
+        !env.KB_SEARCH ||
+        !origin
+      ) {
+        return;
+      }
+      ctx.waitUntil(
+        publishDocuments({
+          map: accessMap,
+          assets: env.ASSETS,
+          store: env.KB_DOCUMENTS,
+          index: documentIndex(env.KB_SEARCH),
+          origin,
+          log,
+        }).catch((error: unknown) => {
+          log({
+            event: 'agents-publish-failed',
+            error: error instanceof Error ? error.name : 'unknown',
+          });
+        }),
+      );
+    },
+  };
+}

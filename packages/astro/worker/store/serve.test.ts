@@ -1,0 +1,264 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+
+import type { AccessMapFile } from '../access-map.js';
+import { fakeGoogle, type FakeGoogle } from '../google-test-support.js';
+import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
+import { GoogleKeys } from '../oidc.js';
+import { seal, sealKeys } from '../seal.js';
+import type { DirectorySnapshot } from '../snapshot.js';
+import { storeContent } from './serve.js';
+import {
+  ACCESS,
+  ALPHA_IMAGE,
+  DRAWING,
+  MD_HASH,
+  memoryContent,
+  SHARED_IMAGE,
+  SHORT_ID,
+  STORE_MAP,
+  type StoredTestObject,
+} from './test-support.js';
+import { storeView, type StoreView } from './view.js';
+
+const ORIGIN = 'https://docs.example.com';
+const NOW = Date.parse('2026-12-04T12:00:00Z');
+const SESSION_KEY = 'a-session-key-long-enough-to-be-accepted-0123456789';
+
+const map: AccessMapFile = {
+  schemaVersion: 1,
+  site: {
+    environments: {
+      production: {
+        origin: ORIGIN,
+        hostname: 'docs.example.com',
+        visibility: 'private',
+      },
+    },
+    workspaceDomains: ['example.com'],
+    title: 'Example',
+    insights: { enabled: false, retentionDays: 90 },
+  },
+  csp: { scriptHashes: [] },
+  enabled: true,
+  admins: ['admins@example.com'],
+  classes: {
+    members: { id: 'members', readers: '*' },
+    admins: { id: 'admins', readers: [] },
+  },
+  bundles: {},
+  files: {
+    '/': 'members',
+    '/404.html': 'members',
+    '/_astro/app.js': 'platform',
+  },
+};
+
+const snapshot = (takenAt = NOW - 5 * 60_000): DirectorySnapshot => ({
+  schemaVersion: 1,
+  takenAt: new Date(takenAt).toISOString(),
+  users: { 'user-member': true, 'user-team': true, 'user-admin': true },
+  groups: {
+    'team@example.com': { id: 'g1', members: ['user-team'] },
+    'admins@example.com': { id: 'g2', members: ['user-admin'] },
+  },
+});
+
+const text = (value: string) => new TextEncoder().encode(value);
+
+const objects = new Map<string, StoredTestObject>([
+  [
+    `md/${SHORT_ID.alpha}.md`,
+    { bytes: text('# Alpha\n'), etag: 'a', metadata: { hash: MD_HASH.alpha } },
+  ],
+  [
+    `md/${SHORT_ID.beta}.md`,
+    { bytes: text('# Beta\n'), etag: 'b', metadata: { hash: MD_HASH.beta } },
+  ],
+  // An object the publish has not caught up with yet.
+  [
+    `md/${SHORT_ID.gamma}.md`,
+    { bytes: text('# Old\n'), etag: 'c', metadata: { hash: '0'.repeat(64) } },
+  ],
+  [SHARED_IMAGE, { bytes: text('png'), etag: 's', contentType: 'image/png' }],
+  [ALPHA_IMAGE, { bytes: text('png'), etag: 'i', contentType: 'image/png' }],
+  [DRAWING, { bytes: text('<svg/>'), etag: 'd', contentType: 'image/svg+xml' }],
+]);
+
+let google: FakeGoogle;
+
+beforeAll(async () => {
+  google = await fakeGoogle();
+});
+
+function gate(
+  overrides: Partial<WorkerContext> = {},
+  /** `null`: the store has no map. */
+  view: StoreView | null = storeView(STORE_MAP, ACCESS),
+): WorkerContext & { events: unknown[] } {
+  const events: unknown[] = [];
+  const fetcher = google.fetch(() => Promise.reject(new Error('no token')));
+  const log = (event: Readonly<Record<string, unknown>>) => events.push(event);
+  return {
+    map,
+    assets: {
+      fetch: async (request: Request) =>
+        new Response(`asset ${new URL(request.url).pathname}`, {
+          status: new URL(request.url).pathname === '/404' ? 404 : 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    },
+    snapshot: async () => snapshot(),
+    machineKeys: async () => null,
+    secrets: {
+      googleClientId: 'client-id.apps.googleusercontent.com',
+      googleClientSecret: 'client-secret',
+      sessionSecret: SESSION_KEY,
+      previousSessionSecret: undefined,
+    },
+    fetch: fetcher,
+    now: () => NOW,
+    googleKeys: new GoogleKeys(fetcher, () => NOW),
+    log,
+    events,
+    store: storeContent({
+      map,
+      view: async () => view ?? undefined,
+      content: memoryContent(objects).content,
+      log,
+    }),
+    ...overrides,
+  };
+}
+
+async function as(sub: string): Promise<Record<string, string>> {
+  const keys = await sealKeys('session', SESSION_KEY);
+  const value = await seal(keys, {
+    aud: ORIGIN,
+    exp: Math.floor(NOW / 1000) + 3600,
+    iat: Math.floor(NOW / 1000),
+    sub,
+    email: `${sub}@example.com`,
+  });
+  return { Cookie: `${SESSION_COOKIE}=${value}` };
+}
+
+async function get(
+  path: string,
+  sub: string,
+  context = gate(),
+  method = 'GET',
+): Promise<Response> {
+  return handle(
+    new Request(`${ORIGIN}${path}`, { method, headers: await as(sub) }),
+    context,
+  );
+}
+
+const NOT_FOUND = 'asset /404';
+
+describe('a store project behind the gate', () => {
+  it('serves a projection to its readers, and answers anyone else as an unknown address', async () => {
+    const team = await get('/guides/team/beta/index.md', 'user-team');
+    expect(team.status).toBe(200);
+    expect(team.headers.get('Content-Type')).toBe(
+      'text/markdown; charset=utf-8',
+    );
+    expect(team.headers.get('Cache-Control')).toBe('no-store');
+    expect(await team.text()).toBe('# Beta\n');
+
+    const member = await get('/guides/team/beta/index.md', 'user-member');
+    const unknown = await get('/guides/team/nothing/index.md', 'user-member');
+    expect(member.status).toBe(404);
+    expect(await member.text()).toBe(NOT_FOUND);
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toBe(NOT_FOUND);
+  });
+
+  it('opens a misplaced document to admins alone', async () => {
+    // Gamma's projection lags the map, so even an admin is not given it.
+    expect((await get('/guides/team/gamma/index.md', 'user-team')).status).toBe(
+      404,
+    );
+    expect(
+      (await get('/guides/team/gamma/index.md', 'user-admin')).status,
+    ).toBe(404);
+    expect(
+      (await get(`/d/${SHORT_ID.gamma}/`, 'user-admin')).headers.get(
+        'Location',
+      ),
+    ).toBe('/guides/team/gamma/');
+    expect((await get(`/d/${SHORT_ID.gamma}/`, 'user-team')).status).toBe(404);
+  });
+
+  it('serves a file to a reader of any document that shows it', async () => {
+    const shared = await get(`/${SHARED_IMAGE}`, 'user-member');
+    expect(shared.status).toBe(200);
+    expect(shared.headers.get('Content-Type')).toBe('image/png');
+    expect(shared.headers.get('X-Content-Type-Options')).toBe('nosniff');
+
+    const head = await get(`/${ALPHA_IMAGE}`, 'user-team', gate(), 'HEAD');
+    expect(head.status).toBe(200);
+    expect(head.headers.get('Content-Length')).toBe('3');
+    expect(await head.text()).toBe('');
+  });
+
+  it('leads a permanent link, an old address and a missing slash for readers only', async () => {
+    const link = await get(`/d/${SHORT_ID.beta}/?q=1`, 'user-team');
+    expect(link.status).toBe(302);
+    expect(link.headers.get('Location')).toBe('/guides/team/beta/?q=1');
+    expect((await get(`/d/${SHORT_ID.beta}/`, 'user-member')).status).toBe(404);
+
+    expect(
+      (await get('/old/alpha/', 'user-member')).headers.get('Location'),
+    ).toBe('/guides/alpha/');
+    const slash = await get('/guides/team/beta', 'user-team');
+    expect(slash.status).toBe(308);
+    expect(slash.headers.get('Location')).toBe('/guides/team/beta/');
+    expect((await get('/guides/team/beta', 'user-member')).status).toBe(404);
+  });
+
+  it('leads to an address in any script, encoded', async () => {
+    const link = await get(`/d/${SHORT_ID.notes}/`, 'user-member');
+    expect(link.headers.get('Location')).toBe(
+      `/guides/${encodeURIComponent('заметки')}/`,
+    );
+  });
+
+  it('serves a drawing that can run and load nothing', async () => {
+    const drawing = await get(`/${DRAWING}`, 'user-member');
+    expect(drawing.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
+  });
+
+  it('admits members only to what every member reads while the directory is stale', async () => {
+    const context = gate({
+      snapshot: async () => snapshot(NOW - 7 * 24 * 60 * 60_000),
+    });
+    expect(
+      (await get('/guides/alpha/index.md', 'user-team', context)).status,
+    ).toBe(200);
+    expect(
+      (await get('/guides/team/beta/index.md', 'user-team', context)).status,
+    ).toBe(404);
+  });
+
+  it('serves the build’s own files as before', async () => {
+    const script = await get('/_astro/app.js', 'user-member');
+    expect(await script.text()).toBe('asset /_astro/app.js');
+  });
+
+  it('admits no one to the store without a map', async () => {
+    const response = await get(
+      '/guides/alpha/index.md',
+      'user-admin',
+      gate({}, null),
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('answers a document’s page as unknown until the shell serves it', async () => {
+    expect((await get('/guides/alpha/', 'user-member')).status).toBe(404);
+  });
+});
