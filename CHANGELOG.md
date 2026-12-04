@@ -6,6 +6,16 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **The publisher's renderer (ADR-053).** A document's stored Markdown
+  rendered as the site's build renders it, without Astro: Astro's Markdown
+  pipeline step for step, the platform's remark plugins, Starlight's asides,
+  directives and heading links, and Expressive Code's frames with no
+  stylesheet or script of their own. Its parts are one object of three
+  `<template>` elements: the body, its contents and its title and
+  description. `pnpm fixtures:render`, part of `pnpm verify`, renders each of
+  the fixture's Google Docs and compares it with the built page. The
+  publish does not write the parts yet.
+
 - **The secret scan, ported from gitleaks (ADR-053).**
   `@ctcstack/ctcdocs-sync/scan`, web-standard, scans a file as
   `gitleaks dir --ignore-gitleaks-allow` 8.30.1 does, so the publisher can
@@ -131,6 +141,10 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **Code blocks are highlighted by Shiki's JavaScript engine,** not its
+  WebAssembly one, in the site's build as in the publisher's renderer, so
+  the two never tokenize a block differently. The site's Expressive Code
+  options now live in one module both read.
 - **The converter runs in `workerd` too (ADR-053),** with the same output as
   in Node. ZIP entries and PNG image data are inflated with 64 KiB of room,
   which `workerd`'s `node:zlib` needs because it refused some outputs within a

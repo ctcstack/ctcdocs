@@ -23,6 +23,7 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import type { AstroUserConfig } from 'astro';
 
+import { PLATFORM_CODE_FRAMES } from './lib/code-frames.js';
 import { normalizeFolderName } from './lib/folder-anchor.js';
 import { remarkEmptyHeadings } from './lib/remark-empty-headings.js';
 import { remarkExternalLinks } from './lib/remark-external-links.js';
@@ -159,11 +160,8 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
     // brand.css alone.
     customCss: ['./src/styles/brand.css', '@ctcstack/ctcdocs/styles.css'],
     /*
-     * Only what differs from Starlight's own Expressive Code defaults, which
-     * already resolve to the site's monospace family at 0.875rem. The frame
-     * takes the reference's geometry — a hairline box at the page radius on
-     * the sunken ground — and code sets tighter than prose, because 1.75
-     * leading on a fixed-width face reads as a list rather than a block.
+     * The platform's frames, shared with the publisher's renderer (see
+     * lib/code-frames.ts).
      *
      * The syntax themes are deliberately not overridden. Naming a `themes`
      * pair here makes Starlight emit one Expressive Code stylesheet and link a
@@ -177,27 +175,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
      * change to them changes the Expressive Code stylesheet's hash, which a
      * project's cached content store would keep linking by its old name.
      */
-    expressiveCode: {
-      styleOverrides: {
-        borderColor: 'var(--sl-color-hairline)',
-        borderRadius: '0.5rem',
-        codeBackground: 'var(--kb-surface-sunken)',
-        codeLineHeight: '1.625',
-        frames: {
-          editorTabBarBackground: 'transparent',
-          editorTabBarBorderBottomColor: 'var(--sl-color-hairline)',
-          editorActiveTabBackground: 'transparent',
-          editorActiveTabBorderColor: 'transparent',
-          editorActiveTabIndicatorTopColor: 'transparent',
-          editorActiveTabForeground: 'var(--sl-color-white)',
-          terminalBackground: 'var(--kb-surface-sunken)',
-          terminalTitlebarBackground: 'transparent',
-          terminalTitlebarBorderBottomColor: 'var(--sl-color-hairline)',
-          terminalTitlebarForeground: 'var(--sl-color-gray-3)',
-          frameBoxShadowCssValue: 'none',
-        },
-      },
-    },
+    expressiveCode: structuredClone(PLATFORM_CODE_FRAMES),
     components: {
       // Source provenance moved from the footer to under the title.
       EditLink: '@ctcstack/ctcdocs/components/NoEditLink.astro',
