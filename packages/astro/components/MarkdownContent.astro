@@ -80,18 +80,12 @@ const title = shellKind ? pageShellValue('title') : entry.data.title;
 interface PdfFrame {
   href?: string | undefined;
   facts: string;
-  /** Whether its text is unfolded: it is all the page carries. */
-  textOpen: boolean;
-  /** Whether its text is wrapped: a PDF without text has none to fold. */
-  text: boolean;
 }
 const pdfFrame: PdfFrame | undefined =
   shellKind === 'pdf' || shellKind === 'pdf-large'
     ? {
         href: shellKind === 'pdf' ? pageShellValue('pdf-file') : undefined,
         facts: pageShellValue('pdf-facts'),
-        textOpen: shellKind === 'pdf-large',
-        text: true,
       }
     : !shellKind && pdf && googleFileId
       ? {
@@ -99,9 +93,19 @@ const pdfFrame: PdfFrame | undefined =
             ? `/assets/generated/${encodeURIComponent(googleFileId)}/${encodeURIComponent(pdf.file)}`
             : undefined,
           facts: pdfFactsLabel(pdf.bytes, pdf.pages),
-          textOpen: !pdf.file,
-          text: Boolean(entry.body?.trim()),
         }
+      : undefined;
+
+/*
+ * A PDF's text is folded under its file, and unfolded when the file is too
+ * large to serve and the text is all the page carries. A PDF without text
+ * has none to fold; a shell's fold is hidden by the stylesheet then.
+ */
+const pdfText: { open: boolean } | undefined =
+  shellKind === 'pdf' || shellKind === 'pdf-large'
+    ? { open: shellKind === 'pdf-large' }
+    : !shellKind && pdf && entry.body?.trim()
+      ? { open: !pdf.file }
       : undefined;
 
 interface MediaFrame {
@@ -158,8 +162,8 @@ const sheet = shellKind ? shellKind === 'sheet' : sourceType === 'drive-sheet';
   {
     rows ? (
       <SectionListing rows={rows} />
-    ) : pdfFrame?.text ? (
-      <details class="pdf-text" open={pdfFrame.textOpen}>
+    ) : pdfText ? (
+      <details class="pdf-text" open={pdfText.open}>
         <summary>Text of the PDF</summary>
         <slot />
       </details>

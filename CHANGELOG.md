@@ -185,6 +185,13 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **`PdfFile.astro` and `MediaFile.astro` take what they show from their
+  caller.** `PdfFile` takes `title`, `href`, `facts` and `sourceUrl` in
+  place of `googleFileId`, `file`, `bytes` and `pages`; `MediaFile` takes
+  `playerUrl` and `shape` in place of `googleFileId`, `width` and `height`.
+  `lib/format-frames.ts` gives each, so a store project's shell draws the
+  same frames (ADR-053).
+
 - **Code is highlighted in a short list of languages.** Shell, CSS, CSV,
   diff, Dockerfile, Go, GraphQL, HTML, HTTP, INI, Java, JavaScript, JSON,
   JSX, Markdown, PHP, PowerShell, Python, Ruby, SQL, TOML, TSX, TypeScript,
