@@ -6,6 +6,17 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's site search goes through AI Search (ADR-053).** A
+  store project's site Worker answers `GET /_kb/search?q=` for a signed-in
+  reader with at most ten documents they may open, judged by the store's
+  map as MCP judges them, each with its page's path and an excerpt cut
+  around the query's first word. It asks with `mcp.search`, which a store
+  build writes into the access map as `siteSearch` whether MCP is on or
+  not, so a store project binds `KB_SEARCH` either way, and holds each
+  reader to `SEARCH_LIMIT`, a Rate Limiting binding, answering 429 past
+  it and 503 without its bindings. The search component keeps Starlight's
+  dialog and draws its results in Pagefind's classes; it searches on Enter
+  and when typing pauses. A store build writes no Pagefind bundle.
 - **A store project's MCP server reads its content bucket (ADR-053).** A
   store project's site Worker serves `/mcp` from the map: each document is
   judged by the class its page is, `fetch` reads its `md/` object while

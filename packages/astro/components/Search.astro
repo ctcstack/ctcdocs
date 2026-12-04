@@ -9,7 +9,9 @@
  * ranking Starlight's configuration would supply is stated here, because the
  * preset turns Starlight's own Pagefind run off; the trailing-slash option the
  * platform does not use is gone; with insights on, each settled search is
- * reported to the Worker (ADR-051). Keep it in step with Starlight on upgrade.
+ * reported to the Worker (ADR-051); a store project asks the Worker, which
+ * searches AI Search for the reader, and draws the results in Pagefind's
+ * classes (ADR-053). Keep it in step with Starlight on upgrade.
  */
 import { Icon } from '@astrojs/starlight/components';
 
@@ -28,8 +30,11 @@ const pagefindTranslations = {
 const dataAttributes: DOMStringMap = {
   'data-translations': JSON.stringify(pagefindTranslations),
 };
+// A store project has no Pagefind bundles: the Worker searches for it.
+const storeSearch = siteConfiguration.content.mode === 'store';
+if (storeSearch) dataAttributes['data-store-search'] = '';
 // Without restricted classes there is nothing to merge, and nothing to ask.
-if (hasRestrictedClasses) dataAttributes['data-access-classes'] = '';
+else if (hasRestrictedClasses) dataAttributes['data-access-classes'] = '';
 // Only a deployment that records site searches says what was searched.
 if (
   siteConfiguration.mcp?.enabled === true &&
@@ -106,6 +111,7 @@ if (
 <script>
   import { beacon, SearchReporter } from '../scripts/search-beacon';
   import { readableBundles, SEARCH_RANKING } from '../scripts/search-bundles';
+  import { mountSiteSearch } from '../scripts/site-search-ui';
 
   class SiteSearch extends HTMLElement {
     constructor() {
@@ -162,7 +168,7 @@ if (
         }
       });
 
-      let translations = {};
+      let translations: Record<string, string> = {};
       try {
         translations = JSON.parse(this.dataset.translations || '{}');
       } catch {
@@ -171,6 +177,7 @@ if (
 
       const formatURL = (path: string) => path;
       const askForClasses = this.dataset.accessClasses !== undefined;
+      const storeSearch = this.dataset.storeSearch !== undefined;
       const recordSearches = this.dataset.recordSearches !== undefined;
 
       /*
@@ -210,6 +217,12 @@ if (
         const onIdle =
           window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
         onIdle(async () => {
+          if (storeSearch) {
+            const frame = this.querySelector<HTMLElement>('#starlight__search');
+            if (frame) mountSiteSearch(frame, translations);
+            if (recordSearches) reportSearches();
+            return;
+          }
           // @ts-expect-error — Missing types for @pagefind/default-ui package.
           const { PagefindUI } = await import('@pagefind/default-ui');
           const extra = askForClasses ? await readableBundles() : [];

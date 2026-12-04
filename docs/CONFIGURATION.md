@@ -308,6 +308,10 @@ Every setting is optional, and the defaults are the values shown:
 | `mcp.recent.results`             | Documents a call to `recent` may ask for at most.                                                                                                                                                                                                                       |
 | `mcp.language`                   | Optional. The language the documents are written in, a language tag such as `en`. The server tells assistants to search in it, which the index stems and reranks best; unset, it says nothing of the language.                                                          |
 
+A store project's site search (ADR-053) asks AI Search with the same
+`mcp.search` settings, whether `mcp.enabled` is on or not, and lists ten
+documents at most, each with a short excerpt.
+
 The build writes the resolved values into the access map, so a change takes
 effect with the project's next deploy. ADR-042 records what each setting did
 when the defaults were first measured, and what AI Search does with the

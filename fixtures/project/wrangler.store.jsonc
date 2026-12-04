@@ -12,6 +12,10 @@
 // searches through the KB_SEARCH AI Search instance, which indexes the
 // CONTENT bucket's `md/**` objects the publisher writes; it copies nothing,
 // so it binds no KB_DOCUMENTS bucket.
+//
+// The site's search asks the same KB_SEARCH instance whether MCP is on or
+// not, in place of Pagefind, and holds each reader to the SEARCH_LIMIT rate
+// limit: 30 searches a minute, counted in each Cloudflare location.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs",
@@ -48,6 +52,13 @@
       ],
       "ai_search": [
         { "binding": "KB_SEARCH", "instance_name": "example-docs-search" },
+      ],
+      "ratelimits": [
+        {
+          "name": "SEARCH_LIMIT",
+          "namespace_id": "1001",
+          "simple": { "limit": 30, "period": 60 },
+        },
       ],
     },
   },

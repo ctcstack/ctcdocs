@@ -24,6 +24,7 @@ import {
   fetchCharacterLimit,
   INSIGHTS_DEFAULTS,
   loadSiteConfiguration,
+  MCP_DEFAULTS,
   MEMBERS_CLASS,
   PROJECT_LAYOUT,
   readCorpusStructure,
@@ -443,15 +444,16 @@ export async function writeBuildOutput({
   /*
    * Every class with searchable pages gets a bundle, and the members class
    * always does, so the search interface finds its runtime even when no page
-   * is open to every member.
+   * is open to every member. A store project searches its bucket through AI
+   * Search (ADR-053), so its build writes no bundle.
    */
+  const store = site.content.mode === 'store';
   const files = new Map<string, FileClass>(Object.entries(map.files));
   const bundles: Record<string, string> = {};
   const bundleSizes: Record<string, number> = {};
-  const classesToIndex = new Set([
-    MEMBERS_CLASS,
-    ...Object.keys(map.searchPages),
-  ]);
+  const classesToIndex = new Set(
+    store ? [] : [MEMBERS_CLASS, ...Object.keys(map.searchPages)],
+  );
   /*
    * A bundle's directory is cleared before it is written, so it must hold
    * nothing the build made: a folder whose address a bundle takes would lose
@@ -517,8 +519,7 @@ export async function writeBuildOutput({
   const mcp = site.mcp?.enabled === true;
   const agents = mcp
     ? await buildAgentCatalog({
-        documents:
-          site.content.mode === 'store' ? [] : [...corpus.documents.values()],
+        documents: store ? [] : [...corpus.documents.values()],
         folders: corpus.folders,
         files,
         pages,
@@ -595,6 +596,8 @@ export async function writeBuildOutput({
     admins: model.admins,
     classes: model.classes,
     bundles,
+    // How a store project's site search asks AI Search (ADR-053).
+    ...(store ? { siteSearch: site.mcp?.search ?? MCP_DEFAULTS.search } : {}),
     files: Object.fromEntries(
       [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     ),

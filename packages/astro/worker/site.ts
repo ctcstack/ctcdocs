@@ -27,6 +27,7 @@ import { publishDocuments } from './agents/publish.js';
 import { handle, type AgentContext, type StoreContent } from './handler.js';
 import { maintainState } from './insights/schedule.js';
 import { MACHINE_KEYS_KEY } from './machine-keys.js';
+import type { SiteSearchContext } from './search/site-search.js';
 import { GoogleKeys } from './oidc.js';
 import {
   isSnapshot,
@@ -67,6 +68,10 @@ export interface SiteEnv {
   readonly KB_DOCUMENTS?: DocumentStore;
   readonly KB_SEARCH?: AiSearch;
   readonly KB_STATE_DB?: StateDatabase;
+  /** A store project's limit on each reader's site searches (ADR-053). */
+  readonly SEARCH_LIMIT?: {
+    limit(options: { key: string }): Promise<{ success: boolean }>;
+  };
   readonly GOOGLE_CLIENT_ID?: string;
   readonly GOOGLE_CLIENT_SECRET?: string;
   readonly SESSION_SECRET?: string;
@@ -176,6 +181,21 @@ function agentsFor(
   };
 }
 
+/**
+ * A store project's site search, when it has the index and the limit bound:
+ * the index is needed whether the MCP server runs or not (ADR-053).
+ */
+function siteSearchFor(env: SiteEnv): SiteSearchContext | undefined {
+  const { KB_SEARCH, SEARCH_LIMIT } = env;
+  if (!accessMap.siteSearch || !KB_SEARCH || !SEARCH_LIMIT) {
+    return undefined;
+  }
+  return {
+    index: documentIndex(KB_SEARCH),
+    allow: async (key) => (await SEARCH_LIMIT.limit({ key })).success,
+  };
+}
+
 export interface SiteWorkerOptions<E extends SiteEnv> {
   /** A store project's content, built once an isolate from its bindings. */
   readonly store?: (env: E, map: AccessMapFile) => StoreContent;
@@ -235,6 +255,7 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
             }
           : undefined,
         store,
+        siteSearch: store ? siteSearchFor(env) : undefined,
         schedule: (write) => ctx.waitUntil(write),
       });
     },

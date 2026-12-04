@@ -1,8 +1,10 @@
+import { MCP_DEFAULTS } from '@ctcstack/ctcdocs-core';
 import type { MapDocument } from '@ctcstack/ctcdocs-sync/store';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { PageShellKind } from '../../lib/page-shell.js';
-import type { AccessMapFile } from '../access-map.js';
+import { SITE_SEARCH_ROUTE, type AccessMapFile } from '../access-map.js';
+import { FixedIndex } from '../agents/test-support.js';
 import { fakeGoogle, type FakeGoogle } from '../google-test-support.js';
 import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
 import { GoogleKeys } from '../oidc.js';
@@ -13,6 +15,7 @@ import type { StoreCache } from './state.js';
 import {
   ACCESS,
   ALPHA_IMAGE,
+  CLASS,
   BETA_PARTS,
   BETA_PARTS_TEXT,
   DRAWING,
@@ -829,5 +832,62 @@ describe('a store project behind the gate', () => {
     await Promise.all(writes);
     expect([...kept.keys()]).toEqual([`https://store.invalid/${BETA_PARTS}`]);
     expect(bucket.reads.filter((key) => key === BETA_PARTS)).toHaveLength(1);
+  });
+});
+
+describe("a store project's site search behind the gate", () => {
+  const searchMap: AccessMapFile = { ...map, siteSearch: MCP_DEFAULTS.search };
+  const index = () =>
+    new FixedIndex(
+      [SHORT_ID.alpha, SHORT_ID.beta].map((id) => ({
+        key: `md/${id}.md`,
+        text: `About the plan in ${id}.`,
+        class: id === SHORT_ID.alpha ? CLASS.guides : CLASS.team,
+      })),
+    );
+  const searching = (overrides: Partial<WorkerContext> = {}) =>
+    gate({
+      map: searchMap,
+      siteSearch: { index: index(), allow: async () => true },
+      ...overrides,
+    });
+  const route = `${SITE_SEARCH_ROUTE}?q=plan`;
+
+  it('answers a reader with the pages they may open, never stored', async () => {
+    const titles = async (sub: string) => {
+      const response = await get(route, sub, searching());
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      const { results } = (await response.json()) as {
+        results: { title: string }[];
+      };
+      return results.map((result) => result.title);
+    };
+    expect(await titles('user-member')).toEqual(['Alpha']);
+    expect(await titles('user-team')).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('asks a request without a reader to sign in', async () => {
+    const response = await handle(
+      new Request(`${ORIGIN}${route}`),
+      searching(),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it('is unavailable without its bindings, and absent from a build without it', async () => {
+    expect(
+      (await get(route, 'user-member', searching({ siteSearch: undefined })))
+        .status,
+    ).toBe(503);
+    const absent = await get(route, 'user-member', gate());
+    expect(absent.status).toBe(404);
+    expect(await absent.text()).toBe(NOT_FOUND);
+  });
+
+  it('takes only GET and HEAD', async () => {
+    expect((await get(route, 'user-member', searching(), 'POST')).status).toBe(
+      405,
+    );
   });
 });
