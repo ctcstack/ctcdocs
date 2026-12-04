@@ -231,11 +231,12 @@ document for a while, and never opens one.
    `state/current.json`: the publish's single commit point.
 4. An AI Search sync, in a step of its own, only when the commit wrote a
    new state. A sync the instance refuses, because one is running or it is
-   cooling down, is owed: the run still finishes, its output says so, and
-   the probe starts the sync on each tick after it until the instance takes
-   it. A run that failed or was terminated owes one too, as it may have
-   failed after its commit. The 15-minute interval below is the backstop
-   for a probe that cannot.
+   cooling down, or that does not start within 30 seconds, is owed: the
+   run still finishes, its output says so, and in production the probe
+   starts the sync on each tick after it until the instance takes it. A
+   run that failed or was terminated owes one too, as it may have failed
+   after its commit. The 15-minute interval below is the backstop for a
+   probe that cannot, and for another environment, which runs no probe.
 5. The deletion of `runs/<run ID>/`, then garbage collection against the
    pointer just written.
 

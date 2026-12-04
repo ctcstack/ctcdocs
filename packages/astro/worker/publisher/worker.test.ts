@@ -1,9 +1,14 @@
 import { readFileSync } from 'node:fs';
 
 import { PublishStepError } from '@ctcstack/ctcdocs-sync/publisher';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { failureCode, publisherSettings } from './worker.js';
+import {
+  failureCode,
+  INDEX_SYNC_TIMEOUT_MILLISECONDS,
+  indexOf,
+  publisherSettings,
+} from './worker.js';
 
 const fixture = JSON.parse(
   readFileSync(
@@ -75,5 +80,32 @@ describe('a step failure as a code', () => {
       failureCode(Object.assign(new Error(), { name: 'Text with spaces' })),
     ).toBe('Error');
     expect(failureCode('a string')).toBe('unknown');
+  });
+});
+
+describe('the bound index', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('starts a sync as a job of the bound instance, and is off without one', async () => {
+    const create = vi.fn(() => Promise.resolve({}));
+
+    await indexOf({ KB_SEARCH: { jobs: { create } } })?.sync();
+
+    expect(create).toHaveBeenCalledOnce();
+    expect(indexOf({})).toBeUndefined();
+  });
+
+  it('takes a sync that does not start in time as refused', async () => {
+    vi.useFakeTimers();
+    const index = indexOf({
+      KB_SEARCH: { jobs: { create: () => new Promise(() => undefined) } },
+    });
+
+    const sync = expect(index?.sync()).rejects.toThrow(/in time/u);
+    await vi.advanceTimersByTimeAsync(INDEX_SYNC_TIMEOUT_MILLISECONDS);
+
+    await sync;
   });
 });

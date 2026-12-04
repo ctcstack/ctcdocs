@@ -32,10 +32,12 @@ All three packages share a version and are released together.
   starts the sync of the AI Search instance bound as `KB_SEARCH`, in a step
   of its own, and its output says `started`, `owed`, `unchanged` or `off`.
   A sync the instance refuses, because one is running or it is cooling
-  down, is owed, as is one after a run that failed: the probe starts it on
-  each tick after the run until the instance takes it. A store-mode project's `wrangler.publisher.jsonc` binds
-  the instance it set to index `md/**` with the `class`, `title`, `short_id`
-  and `hash` metadata fields; without the binding, the instance's own
+  down, or that does not start within 30 seconds, is owed, as is one after
+  a run that failed: in production the probe starts it on each tick after
+  the run until the instance takes it. A store-mode project's
+  `wrangler.publisher.jsonc` binds the instance it set to index `md/**`
+  with the `class`, `title`, `short_id` and `hash` metadata fields; without
+  the binding, or in an environment without the probe, the instance's own
   interval keeps the index.
 - **The probe in the publisher (ADR-053, ADR-057).** A store-mode
   project's publisher runs the Drive probe on its own five-minute cron, in
