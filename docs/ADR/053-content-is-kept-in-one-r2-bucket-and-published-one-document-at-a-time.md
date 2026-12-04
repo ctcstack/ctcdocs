@@ -74,8 +74,12 @@
   Worker over it, signed in through the real gate; a store build leaves
   out a generated corpus its repository still holds; and the developer's
   local site
-  reads the real bucket through a remote binding, not a copy.
-- Date: 2026-12-04
+  reads the real bucket through a remote binding, not a copy. Revised
+  2026-12-05, as the local site landed: it is built once and served by the
+  store site Worker at a local address, with a copy of the access map that
+  names only that address, a real Google sign-in through a development
+  client of the developer's own, and the database left unbound.
+- Date: 2026-12-05
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
   store mode only:
@@ -830,6 +834,28 @@ own Cloudflare login, through the same wrapper that only reads. It binds
 the bucket remotely rather than copying it, so no copy of the content
 lands on a laptop and nothing goes stale. The publisher alone writes.
 
+**`ctcdocs-store-dev` runs it.** It builds the site once, as the deploy
+does, and serves it with the project's own store site Worker under
+Wrangler's development server at `https://localhost:<port>`, with the
+content bucket, the AI Search instance and the namespace holding the
+directory snapshot bound remotely. A change to a component needs a
+restart; a rebuild on every change would cost more than it saves for
+work that is mostly about content the bucket already holds.
+
+The reader signs in with Google for real, so what the site shows is what
+that person may read. The gate answers only on its map's hostnames and
+builds the sign-in callback from that origin, so the Worker is bundled
+with a copy of the build's map whose one environment is the local
+address: Google returns the reader to the machine, never to the
+deployment, and the copy answers no other host, so a copy deployed by
+mistake admits no one. No Worker code knows it runs locally. The Google
+client is a development client of the developer's own, with only the
+local redirect URI, never the environment's; the session secret is drawn
+for each run; and the command hands all three to Wrangler through its
+environment, never a file, so the environment's secrets stay in
+Cloudflare. The database is not bound, so no record of use lands in the
+environment's, and the MCP server's OAuth state stays local.
+
 **CI runs the store's pages and search the way a reader meets them.** The
 publisher Worker, with only its Drive made up, publishes the fixture
 corpus from the same synthetic Drive the Git corpus is generated from into
@@ -1198,7 +1224,7 @@ For a project in the store mode; a Git project keeps what it has.
         accessibility suites run against the store's pages and search, in
         two pull requests: first the store suite in CI over a local bucket
         the publisher fills; then the developer's local site over the
-        environment's bucket through a remote binding.
+        environment's bucket through a remote binding. Both are in.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish
      in D1 (its step 7).

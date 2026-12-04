@@ -63,6 +63,7 @@ the ones the reusable workflows call.
 | `ctcdocs-sync sync --reseed-slug <id>`             | Change one stable URL and leave a redirect behind                                                                  |
 | `ctcdocs-verify-search`                            | Exercise the built Pagefind index, one bundle per access class                                                     |
 | `ctcdocs-verify-gate`                              | Ask the platform's gate for every built file as different readers, offline                                         |
+| `ctcdocs-store-dev --env production`               | A store project's site, built once and served locally over the environment's bucket                                |
 | `ctcdocs-access-smoke --preflight`                 | Prove the boundary before deploying                                                                                |
 | `ctcdocs-access-smoke --post-deploy`               | Prove the deployed surface answers as its visibility declares                                                      |
 | `ctcdocs-access-smoke --anonymous`                 | Prove only that anonymous requests are refused                                                                     |
@@ -110,10 +111,50 @@ already holds, so CI is never affected by a stray file.
 The Worker's own secrets live in Cloudflare, set with `wrangler secret put`,
 never in a file, and machine keys are records in the environment's KV
 namespace. The gate answers only on the hostnames the configuration
-names, so it is exercised locally through `ctcdocs-verify-gate`, which runs the
-real gate against the real build with made-up readers, rather than through
-`wrangler dev`. If you do run `wrangler dev`, its `.dev.vars` stays ignored and
-holds placeholders, never an environment's secrets.
+names, so a Git project exercises it locally through `ctcdocs-verify-gate`,
+which runs the real gate against the real build with made-up readers, rather
+than through `wrangler dev`. If you do run `wrangler dev`, its `.dev.vars`
+stays ignored and holds placeholders, never an environment's secrets.
+
+### A store project's local site
+
+A store project's pages are assembled from its environment's bucket
+(ADR-053), so `astro dev` shows only the shell. `ctcdocs-store-dev` builds
+the site once and serves it with the project's store site Worker under
+Wrangler's development server at `https://localhost:4330/`, reading the
+environment's content bucket, AI Search instance and directory snapshot
+through remote bindings, with your own Cloudflare login (`wrangler login`).
+No copy of the content lands on the machine, and the Worker only reads.
+
+```bash
+pnpm exec ctcdocs-store-dev --env production
+```
+
+`--port` changes the port and `--config` names the site Worker's Wrangler
+file, `wrangler.jsonc` by default. After changing a component, stop it and
+run it again: it builds once.
+
+You sign in with Google for real, through a development OAuth client of
+your own, never the environment's: in the Google Cloud project, create a
+second **Web application** client as in
+[Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#sign-in), with the one
+redirect URI `https://localhost:4330/auth/callback`, and put its ID and
+secret in the project root's `.env`:
+
+```text
+CTCDOCS_DEV_GOOGLE_CLIENT_ID
+CTCDOCS_DEV_GOOGLE_CLIENT_SECRET
+```
+
+The command passes them to Wrangler through its environment, with a session
+secret drawn anew for every run; none of them is written to a file. The
+Worker is bundled with a copy of the build's access map whose one
+environment is `localhost`, so Google returns you to this machine and the
+copy answers no other host. Records of use are not written and the MCP
+server's OAuth state stays local. Wrangler serves HTTPS with a certificate
+of its own, which the browser asks you to accept once. The generated
+configuration, the map's copy and the local state are kept in
+`.ctcdocs/store-dev/`, which Git ignores with the rest of `.ctcdocs/`.
 
 Deployment, which Wrangler reads from its own `.env` in the directory holding
 `wrangler.jsonc`:

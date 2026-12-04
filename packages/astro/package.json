@@ -43,6 +43,7 @@
     "ctcdocs-insights": "./bin/insights.mjs",
     "ctcdocs-machine-key": "./bin/machine-key.mjs",
     "ctcdocs-preview": "./bin/preview.mjs",
+    "ctcdocs-store-dev": "./bin/store-dev.mjs",
     "ctcdocs-verify-gate": "./bin/verify-gate.mjs",
     "ctcdocs-verify-search": "./bin/verify-search.mjs"
   },

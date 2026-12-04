@@ -124,7 +124,10 @@ Its binaries:
 - `ctcdocs-eval-search` measures the MCP server's search against a project's
   own questions;
 - `ctcdocs-insights` prints a week's insights report from the deployment's
-  database, and writes its misses as candidate questions.
+  database, and writes its misses as candidate questions;
+- `ctcdocs-store-dev` builds a store project once and serves it locally over
+  its environment's bucket, with a real Google sign-in through a development
+  client.
 
 ## Documentation
 
