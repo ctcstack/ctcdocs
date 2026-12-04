@@ -33,6 +33,13 @@ export {
 } from './document.js';
 export { googlePublisherDrive } from './drive.js';
 export {
+  type DocumentScanInput,
+  type PublisherScan,
+  type PublisherScanFiles,
+  publisherScan,
+  ScanExemptionError,
+} from './scan.js';
+export {
   finishPublish,
   type Holds,
   MAX_ROUNDS,

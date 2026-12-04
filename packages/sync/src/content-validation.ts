@@ -15,7 +15,11 @@ import {
 import { parse as parseJsonWithComments } from 'jsonc-parser';
 import { z } from 'zod';
 
-import { gitleaksExemptPatterns } from './gitleaks-configuration.js';
+import {
+  gitleaksExemptPatterns,
+  pathAndFolders,
+} from './gitleaks-configuration.js';
+import { gitleaksScanner } from './scan/index.js';
 import type { SyncContext } from './project-context.js';
 
 const runCommand = promisify(execFile);
@@ -716,6 +720,43 @@ async function validateHeaders(
 }
 
 /**
+ * A store-mode project's publisher scans each document with the platform's
+ * port of the gitleaks rules, bundled with the project's `.gitleaks.toml` and
+ * `.gitleaksignore` (ADR-053). A configuration the port refuses would stop
+ * every publish once deployed, and a missing ignore file would stop the
+ * bundle, so both are reported here first.
+ */
+async function validatePublisherScanFiles(
+  repositoryRoot: string,
+): Promise<string[]> {
+  const configurationPath = resolve(
+    repositoryRoot,
+    PROJECT_LAYOUT.gitleaksConfigurationFile,
+  );
+  const ignorePath = resolve(repositoryRoot, PROJECT_LAYOUT.gitleaksIgnoreFile);
+  if (!(await pathExists(ignorePath))) {
+    return [
+      `${PROJECT_LAYOUT.gitleaksIgnoreFile} is missing; the publisher is bundled with it, so a store-mode project keeps one, empty if it ignores nothing`,
+    ];
+  }
+  if (!(await pathExists(configurationPath))) {
+    // Reported as missing already.
+    return [];
+  }
+  try {
+    gitleaksScanner({
+      configuration: await readFile(configurationPath, 'utf8'),
+      ignore: await readFile(ignorePath, 'utf8'),
+    });
+  } catch (error: unknown) {
+    return [
+      `${PROJECT_LAYOUT.gitleaksConfigurationFile} is refused by the publisher's secret scan: ${error instanceof Error ? error.message : 'it cannot be read'}`,
+    ];
+  }
+  return [];
+}
+
+/**
  * The secret scanner's path allowlist applies to history as well as to the
  * working directory, so an exempt path that Git tracks is a file secrets could
  * hide in. This is the check that keeps the exemption honest, and it replaces
@@ -765,7 +806,11 @@ async function validateSecretScanExemptions(
   }
 
   for (const path of tracked) {
-    if (patterns.some((pattern) => pattern.test(path))) {
+    if (
+      pathAndFolders(path).some((walked) =>
+        patterns.some((pattern) => pattern.test(walked)),
+      )
+    ) {
       errors.push(
         `Git tracks ${path}, which the secret scanner is configured to ignore. Remove it from the index and rotate anything it exposed.`,
       );
@@ -975,6 +1020,9 @@ export async function validateRepositoryContent(
   }
 
   errors.push(...(await validateSecretScanExemptions(repositoryRoot)));
+  if (site.content.mode === 'store') {
+    errors.push(...(await validatePublisherScanFiles(repositoryRoot)));
+  }
   checkedFiles += 1;
 
   if (

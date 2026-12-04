@@ -5,6 +5,7 @@ import {
   caseDrive,
   directSteps,
   type PublishCase,
+  SCAN_FILES,
   SETTINGS,
   TEXTS,
 } from '../test-support/publisher-run-fixture.js';
@@ -23,6 +24,11 @@ import {
   runPublish,
   writePublish,
 } from './run.js';
+import {
+  type PublisherScanFiles,
+  publisherScan,
+  ScanExemptionError,
+} from './scan.js';
 
 const NOW = new Date('2026-12-03T10:00:00.000Z');
 
@@ -44,7 +50,14 @@ async function published(bucket: StoreBucket) {
   };
 }
 
-async function run(bucket: StoreBucket, input: PublishCase, runId = 'run-1') {
+const SCAN = await publisherScan(SCAN_FILES);
+
+async function run(
+  bucket: StoreBucket,
+  input: PublishCase,
+  runId = 'run-1',
+  scanFiles: PublisherScanFiles = SCAN_FILES,
+) {
   const drive = caseDrive(input);
   const steps = directSteps();
   const result = await runPublish(steps, {
@@ -52,6 +65,7 @@ async function run(bucket: StoreBucket, input: PublishCase, runId = 'run-1') {
     drive,
     settings: SETTINGS,
     runId,
+    scan: await publisherScan(scanFiles),
     now: () => NOW,
   });
   return { result, steps: steps.names, exported: drive.exported };
@@ -158,7 +172,13 @@ describe('a publish run', () => {
     const bucket = memoryStoreBucket(() => NOW);
     const added = [...BASE, item('doc-d', 'Delta', 'guides')];
     const drive = caseDrive({ listings: [BASE, added], texts: TEXTS });
-    const common = { bucket, drive, settings: SETTINGS, runId: 'run-1' };
+    const common = {
+      bucket,
+      drive,
+      settings: SETTINGS,
+      runId: 'run-1',
+      scan: SCAN,
+    };
 
     const first = await planPublish({ ...common, now: NOW });
     const again = await planPublish({ ...common, now: new Date() });
@@ -175,7 +195,7 @@ describe('a publish run', () => {
     const bucket = memoryStoreBucket(() => NOW);
     const drive = caseDrive(BASE_CASE);
     const common = { bucket, settings: SETTINGS, runId: 'run-1' };
-    await planPublish({ ...common, drive, now: NOW });
+    await planPublish({ ...common, drive, scan: SCAN, now: NOW });
 
     await expect(
       writePublish({ ...common, holds: {}, now: NOW }),
@@ -187,9 +207,20 @@ describe('a publish run', () => {
     const bucket = memoryStoreBucket(() => NOW);
     const drive = caseDrive(BASE_CASE);
     const common = { bucket, settings: SETTINGS, runId: 'run-1' };
-    const { exports } = await planPublish({ ...common, drive, now: NOW });
+    const { exports } = await planPublish({
+      ...common,
+      drive,
+      scan: SCAN,
+      now: NOW,
+    });
     for (const { fileId } of exports) {
-      await publishDocument({ ...common, drive, fileId, holds: {} });
+      await publishDocument({
+        ...common,
+        drive,
+        fileId,
+        holds: {},
+        scan: SCAN,
+      });
     }
     const confirmed = await confirmPublish({ ...common, drive, holds: {} });
     expect(confirmed.exports).toEqual([]);
@@ -199,5 +230,178 @@ describe('a publish run', () => {
     await writePublish({ ...common, holds: confirmed.holds, now: NOW });
 
     expect((await published(bucket)).key).toBe(first.key);
+  });
+});
+
+describe('the secret scan in a publish run', () => {
+  const FLAGGED = 'zebra-a1b2c3d4';
+  const withSecret: PublishCase = {
+    ...BASE_CASE,
+    texts: {
+      ...TEXTS,
+      'doc-b': `# Beta\n\nFor the team.\n\nKey ${FLAGGED}.\n`,
+    },
+  };
+  const bumped = (fileId: string, modifiedTime: string) =>
+    BASE.map((entry) =>
+      entry.id === fileId ? { ...entry, modifiedTime } : entry,
+    );
+  const objectsHolding = (bucket: StoreBucket & { keys(): string[] }) =>
+    Promise.all(
+      bucket.keys().map(async (key) => {
+        const bytes = (await bucket.get(key))?.bytes;
+        return bytes && new TextDecoder().decode(bytes).includes(FLAGGED)
+          ? key
+          : undefined;
+      }),
+    ).then((keys) => keys.filter((key) => key !== undefined));
+
+  it('holds a document with a finding, writes none of it, and publishes the rest', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const { result } = await run(bucket, withSecret);
+
+    expect(result).toMatchObject({ committed: true, documents: 2, held: 1 });
+    const { manifest } = await published(bucket);
+    expect(manifest.held['doc-b']).toEqual({
+      reason: 'secret-found',
+      // Lines count in the stored text, which has no title heading.
+      detail: 'zebra at line 3',
+      googleModifiedTime: BASE.find((entry) => entry.id === 'doc-b')
+        ?.modifiedTime,
+      scan: SCAN.setup,
+    });
+    expect(shortIdOf(manifest, 'doc-b')).toBeUndefined();
+    expect(await objectsHolding(bucket)).toEqual([]);
+  });
+
+  it('keeps it held without export while Drive and the scan are unchanged', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    await run(bucket, withSecret);
+
+    const again = await run(bucket, withSecret, 'run-2');
+
+    expect(again.exported).toEqual([]);
+    // Held by the plan, from the manifest: no step of this run held it.
+    expect(again.result).toMatchObject({ documents: 2, held: 0 });
+    expect((await published(bucket)).manifest.held['doc-b']).toMatchObject({
+      reason: 'secret-found',
+      scan: SCAN.setup,
+    });
+  });
+
+  it('tries it again when the project ignores the finding, and publishes it', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    await run(bucket, withSecret);
+
+    const ignored = {
+      ...SCAN_FILES,
+      ignore: 'src/content/docs/_generated/doc-b.md:zebra:3\n',
+    };
+    const again = await run(bucket, withSecret, 'run-2', ignored);
+
+    expect(again.exported).toEqual(['doc-b']);
+    expect(again.result).toMatchObject({ documents: 3, held: 0 });
+    expect((await published(bucket)).manifest.held).toEqual({});
+  });
+
+  it('names a finding in the title by where it is', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const listing = BASE.map((entry) =>
+      entry.id === 'doc-c' ? { ...entry, name: `Gamma ${FLAGGED}` } : entry,
+    );
+
+    await run(bucket, { ...BASE_CASE, listings: [listing] });
+
+    expect((await published(bucket)).manifest.held['doc-c']?.detail).toBe(
+      'zebra in the title',
+    );
+  });
+
+  it('does not hold a document back for a value it already published', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const noRule = {
+      configuration: '[extend]\nuseDefault = true\n',
+      ignore: '',
+    };
+    await run(bucket, withSecret, 'run-1', noRule);
+
+    // Edited in Drive to the same text: nothing new to scan.
+    const edited = bumped('doc-b', '2026-12-03T09:00:00.000Z');
+    const same = await run(
+      bucket,
+      { ...withSecret, listings: [edited] },
+      'run-2',
+    );
+    expect(same.exported).toEqual(['doc-b']);
+    expect(same.result).toMatchObject({ documents: 3, held: 0 });
+
+    // A new text with the value is held, and the published version stays.
+    const before = (await published(bucket)).manifest.documents['doc-b'];
+    const changed = await run(
+      bucket,
+      {
+        listings: [bumped('doc-b', '2026-12-03T09:30:00.000Z')],
+        texts: { ...withSecret.texts, 'doc-b': `# Beta\n\nNew ${FLAGGED}.\n` },
+      },
+      'run-3',
+    );
+    expect(changed.result).toMatchObject({ documents: 3, held: 1 });
+    const after = await published(bucket);
+    expect(after.manifest.documents['doc-b']?.objects.text).toBe(
+      before?.objects.text,
+    );
+    // The first paragraph is the description as well.
+    expect(after.manifest.held['doc-b']?.detail).toBe(
+      'zebra at line 1, zebra in the description',
+    );
+  });
+
+  it('stops when the project exempts a file it would scan', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const drive = caseDrive(BASE_CASE);
+    const common = { bucket, settings: SETTINGS, runId: 'run-1' };
+    const exempting = await publisherScan({
+      configuration: `${SCAN_FILES.configuration}\n[[allowlists]]\npaths = ['''_generated/''']\n`,
+      ignore: '',
+    });
+    const { exports } = await planPublish({
+      ...common,
+      drive,
+      scan: exempting,
+      now: NOW,
+    });
+
+    await expect(
+      publishDocument({
+        ...common,
+        drive,
+        fileId: exports[0]?.fileId ?? '',
+        holds: {},
+        scan: exempting,
+      }),
+    ).rejects.toThrow(ScanExemptionError);
+  });
+
+  it('stops a document step whose scan is not the one the run planned with', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const drive = caseDrive(BASE_CASE);
+    const common = { bucket, settings: SETTINGS, runId: 'run-1' };
+    const { exports } = await planPublish({
+      ...common,
+      drive,
+      scan: SCAN,
+      now: NOW,
+    });
+    const other = await publisherScan({ ...SCAN_FILES, ignore: '# new\n' });
+
+    await expect(
+      publishDocument({
+        ...common,
+        drive,
+        fileId: exports[0]?.fileId ?? '',
+        holds: {},
+        scan: other,
+      }),
+    ).rejects.toThrow(new PublishStepError('scan-setup-changed'));
   });
 });

@@ -3,6 +3,10 @@
 // (ADR-053) is bundled and checked; it never runs against this
 // configuration, whose content.mode it would refuse.
 //
+// It is bundled with the project's site.config.json, .gitleaks.toml and
+// .gitleaksignore, which each document's secret scan reads (ADR-056). A
+// store-mode project keeps a .gitleaksignore, empty if it ignores nothing.
+//
 // Its one secret, set with `wrangler secret put --config
 // wrangler.publisher.jsonc --env production`, is PUBLISHER_DRIVE_KEY, the
 // key of the service account that reads Drive. Never write it into `vars`.
@@ -16,6 +20,8 @@
   "preview_urls": false,
   "alias": {
     "ctcdocs-site-configuration": "./site.config.json",
+    "ctcdocs-gitleaks-configuration": "./.gitleaks.toml",
+    "ctcdocs-gitleaks-ignore": "./.gitleaksignore",
   },
   // The probe's state: one Durable Object, which starts every run.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],

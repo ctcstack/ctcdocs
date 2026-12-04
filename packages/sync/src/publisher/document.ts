@@ -75,6 +75,8 @@ export interface StoredDocument {
     readonly key: string;
     readonly bytes: Uint8Array;
     readonly contentType: string;
+    /** Where a Git project writes it, which the secret scan reads it as. */
+    readonly path: string;
   }[];
   readonly facts: ConvertedFacts;
   /** What the title report needs (ADR-030), as the sync reports it. */
@@ -189,7 +191,7 @@ export async function storeDocument(
   );
   const files = new Map<
     string,
-    { key: string; bytes: Uint8Array; contentType: string }
+    { key: string; bytes: Uint8Array; contentType: string; path: string }
   >();
   for (const asset of converted.assets) {
     const extension = extensionOf(asset.repositoryPath);
@@ -198,6 +200,7 @@ export async function storeDocument(
       key,
       bytes: asset.bytes,
       contentType: CONTENT_TYPES[extension] ?? 'application/octet-stream',
+      path: asset.repositoryPath,
     });
   }
   const sortedFiles = [...files.values()].sort((left, right) =>

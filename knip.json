@@ -9,6 +9,8 @@
     "prettier-plugin-astro",
     "ctcdocs-access-map",
     "ctcdocs-site-configuration",
+    "ctcdocs-gitleaks-configuration",
+    "ctcdocs-gitleaks-ignore",
     "cloudflare"
   ],
   "workspaces": {

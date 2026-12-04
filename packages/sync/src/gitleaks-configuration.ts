@@ -22,3 +22,12 @@ export function gitleaksExemptPatterns(content: string): string[] {
       : [];
   });
 }
+
+/**
+ * A file and every folder above it. gitleaks skips a folder an allowlist path
+ * matches, with everything in it, so a file is exempt when any of them is.
+ */
+export function pathAndFolders(path: string): string[] {
+  const parts = path.split('/');
+  return parts.map((_, index) => parts.slice(0, index + 1).join('/'));
+}

@@ -317,6 +317,86 @@ describe('repository content validation', () => {
     expect(result.errors).toEqual([expect.stringContaining('Git tracks .env')]);
   });
 
+  describe("a store-mode project's publisher scan", () => {
+    const storeContext = (root: string) =>
+      createSyncContext(
+        root,
+        parseSiteConfiguration({
+          ...TEST_SITE_CONFIGURATION_INPUT,
+          content: { mode: 'store' },
+          deployment: {
+            ...TEST_SITE_CONFIGURATION_INPUT.deployment,
+            environments: {
+              production: {
+                ...TEST_SITE_CONFIGURATION_INPUT.deployment.environments
+                  .production,
+                bucket: 'example-docs-content',
+              },
+            },
+          },
+        }),
+      );
+    const scanErrors = (errors: readonly string[]) =>
+      errors.filter((error) => /gitleaks/u.test(error));
+
+    it('accepts a configuration the port reads and an ignore file', async () => {
+      const root = await createProject();
+      await writeFile(join(root, PROJECT_LAYOUT.gitleaksIgnoreFile), '');
+
+      const result = await validateRepositoryContent(storeContext(root));
+
+      expect(scanErrors(result.errors)).toEqual([]);
+    });
+
+    it('needs the ignore file the publisher is bundled with', async () => {
+      const root = await createProject();
+
+      const result = await validateRepositoryContent(storeContext(root));
+
+      expect(scanErrors(result.errors)).toEqual([
+        expect.stringContaining('.gitleaksignore is missing'),
+      ]);
+      // A Git-mode project scans with the binary, which needs neither.
+      expect(
+        scanErrors(
+          (await validateRepositoryContent(testSyncContext(root))).errors,
+        ),
+      ).toEqual([]);
+    });
+
+    it('reports a configuration the port refuses, by what it refuses', async () => {
+      const root = await createProject({
+        gitleaks: '[extend]\npath = "other.toml"\n',
+      });
+      await writeFile(join(root, PROJECT_LAYOUT.gitleaksIgnoreFile), '');
+
+      const result = await validateRepositoryContent(storeContext(root));
+
+      expect(scanErrors(result.errors)).toEqual([
+        expect.stringMatching(
+          /refused by the publisher's secret scan: .*useDefault/u,
+        ),
+      ]);
+    });
+  });
+
+  it('rejects an exemption of a folder that holds a tracked file', async () => {
+    const root = await createProject({
+      gitleaks: `${GITLEAKS_CONFIGURATION}\n[[allowlists]]\npaths = ['''^notes$''']\n`,
+    });
+    await runCommand('git', ['init', '--quiet'], { cwd: root });
+    await writeFile(join(root, '.gitignore'), '.ctcdocs/\n');
+    await mkdir(join(root, 'notes'));
+    await writeFile(join(root, 'notes', 'plan.md'), '# Plan\n');
+    await runCommand('git', ['add', 'notes/plan.md'], { cwd: root });
+
+    const result = await validateRepositoryContent(testSyncContext(root));
+
+    expect(result.errors).toEqual([
+      expect.stringContaining('Git tracks notes/plan.md'),
+    ]);
+  });
+
   it('reports a missing secret-scanner configuration', async () => {
     const root = await createProject();
     await rm(join(root, PROJECT_LAYOUT.gitleaksConfigurationFile));
