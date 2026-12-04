@@ -578,6 +578,14 @@ export async function writeBuildOutput({
             folderPages: site.navigation.sectionIndexPages,
             navigation: shell.navigation,
             listing: shell.listing,
+            home: {
+              ...shell.home,
+              recentLimit: site.home.recentLimit,
+              ...(site.home.start === undefined
+                ? {}
+                : { startPage: site.home.start }),
+            },
+            documents: shell.documents,
           },
         }),
     enabled: model.enabled,

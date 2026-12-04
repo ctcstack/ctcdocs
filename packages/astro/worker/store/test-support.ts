@@ -11,9 +11,13 @@ import {
   navigationToken,
   pageShellMarker,
   pageShellValue,
+  siteShellMarker,
   type PageShellKind,
+  type ShellCorpus,
+  type ShellHome,
   type ShellListing,
   type ShellNavigation,
+  type SiteShellKind,
 } from '../../lib/page-shell.js';
 import type { ContentReader } from './state.js';
 import type { ViewNavigation } from './view.js';
@@ -101,7 +105,10 @@ const FRAMES: Readonly<Record<PageShellKind, string>> = {
 };
 
 /** A shell of `kind` with every slot, as the build places them. */
-export function testShell(kind: PageShellKind): string {
+export function testShell(kind: PageShellKind | SiteShellKind): string {
+  if (kind === 'home' || kind === 'documents') {
+    return testSiteShell(kind);
+  }
   if (kind === 'folder') {
     return [
       `<html><head><title>${pageShellValue('title')} | Site</title>`,
@@ -138,6 +145,26 @@ export function testShell(kind: PageShellKind): string {
   ].join('');
 }
 
+/** A site shell of `kind` with every slot, as the build places them. */
+export function testSiteShell(kind: SiteShellKind): string {
+  return kind === 'home'
+    ? [
+        '<html><head><title>Site</title></head><body>',
+        `<div class="hero">${siteShellMarker('stat')}${siteShellMarker('start')}</div>`,
+        siteShellMarker('categories'),
+        siteShellMarker('recent'),
+        siteShellMarker('index'),
+        `<p class="agents"><code>/&lt;document&gt;/index.md</code>${siteShellMarker('example')}</p>`,
+        '</body></html>',
+      ].join('')
+    : [
+        '<html><head><title>All documents | Site</title></head><body>',
+        `<nav data-hash="${pageShellValue('navigation-hash')}"><ul class="top-level"><li>Documentation</li>${siteShellMarker('navigation')}</ul></nav>`,
+        `<main>${siteShellMarker('main')}</main>`,
+        '</body></html>',
+      ].join('');
+}
+
 /** A Google Doc's shell. */
 export const TEST_SHELL = testShell('document');
 
@@ -167,6 +194,41 @@ export const TEST_LISTING: ShellListing = {
   page: '<svg class="icon"></svg>',
   format: `<span class="icon kb-format kb-format-${token('format')}"></span>`,
   description: `<p class="description">${token('text')}</p>`,
+};
+
+const TEST_ICONS = (list: string) => ({
+  page: `<svg class="${list}-icon"></svg>`,
+  format: `<span class="${list}-icon kb-format kb-format-${token('format')}"></span>`,
+});
+
+/** The full index's templates, shaped as the build cuts them. */
+export const TEST_CORPUS: ShellCorpus = {
+  section: `<section class="corpus">${token('entries')}</section>`,
+  group: `<section aria-labelledby="${token('id')}"><h2 id="${token('id')}">${token('label')}</h2><ul>${token('entries')}</ul></section>`,
+  entry: `<li><a href="${token('href')}"><span>${token('icon')}${token('label')}</span>${token('qualifier')}<time datetime="${token('modified')}">${token('date')}</time></a></li>`,
+  qualifier: `<span class="qualifier">${token('text')}</span>`,
+  icons: TEST_ICONS('corpus'),
+  empty:
+    '<section class="corpus"><p class="corpus-empty">No documents</p></section>',
+};
+
+/** The home page's templates, shaped as the build cuts them. */
+export const TEST_HOME: ShellHome = {
+  stat: `<p class="stat"><strong>${token('count')}</strong>${token('text')}</p>`,
+  start: `<p class="start">Start with <a href="${token('href')}">${token('label')}</a>.</p>`,
+  categories: `<section class="categories"><ul>${token('entries')}</ul></section>`,
+  card: `<li><a class="card" href="${token('href')}"><span class="scale">${token('count')}</span><time datetime="${token('modified')}">${token('date')}</time><h3>${token('label')}</h3><div class="body">${token('body')}</div><span class="foot">${token('foot')}</span></a></li>`,
+  description: `<p class="description">${token('text')}</p>`,
+  preview: `<ul class="preview">${token('entries')}</ul>`,
+  previewItem: `<li>${token('icon')}<span>${token('label')}</span></li>`,
+  previewIcons: TEST_ICONS('preview'),
+  recent: `<section class="recent"><ul>${token('entries')}</ul></section>`,
+  recentItem: `<li><a href="${token('href')}"><span>${token('icon')}${token('label')}</span><span class="folder">${token('folder')}</span><time datetime="${token('modified')}">${token('date')}</time></a></li>`,
+  recentIcons: TEST_ICONS('recent'),
+  index: {
+    link: `<p class="full-index"><a href="/documents/">${token('text')}</a></p>`,
+  },
+  example: ` — for example <a href="${token('href')}">${token('label')}</a>`,
 };
 
 /** The project's landing titles. */

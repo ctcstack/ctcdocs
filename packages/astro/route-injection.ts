@@ -17,13 +17,8 @@ import type { AstroIntegration } from 'astro';
 import { PAGE_SHELL_PATH } from './lib/page-shell.js';
 
 const ROUTES = [
-  { entrypoint: '@ctcstack/ctcdocs/routes/index.astro', pattern: '/' },
   // Replaces Starlight's own, which is switched off in the preset.
   { entrypoint: '@ctcstack/ctcdocs/routes/404.astro', pattern: '/404' },
-  {
-    entrypoint: '@ctcstack/ctcdocs/routes/documents/index.astro',
-    pattern: `/${PLATFORM_ROUTES.fullIndex}`,
-  },
   {
     entrypoint: '@ctcstack/ctcdocs/routes/content-health.astro',
     pattern: `/${PLATFORM_ROUTES.contentHealth}`,
@@ -40,10 +35,16 @@ const ROUTES = [
 ] as const;
 
 /**
- * The `llms.txt` indexes (ADR-033). A store project's site Worker writes
+ * The pages that list the corpus: the home page, the full index (ADR-017)
+ * and the `llms.txt` indexes (ADR-033). A store project's site Worker draws
  * them for each reader from the map (ADR-053), so its build has none.
  */
-const AGENT_INDEXES = [
+const CORPUS_PAGES = [
+  { entrypoint: '@ctcstack/ctcdocs/routes/index.astro', pattern: '/' },
+  {
+    entrypoint: '@ctcstack/ctcdocs/routes/documents/index.astro',
+    pattern: `/${PLATFORM_ROUTES.fullIndex}`,
+  },
   { entrypoint: '@ctcstack/ctcdocs/routes/llms.txt.ts', pattern: '/llms.txt' },
   {
     entrypoint: '@ctcstack/ctcdocs/routes/[...section]/llms.txt.ts',
@@ -66,13 +67,24 @@ const ACCESS_REVIEW = {
 
 /**
  * The pages a store project's Worker places each document in (ADR-053),
- * one for each frame. A Git project builds its documents' pages and has
- * none.
+ * one for each frame, and those it draws the home page and the full index
+ * in. A Git project builds those pages and has none.
  */
-const PAGE_SHELL = {
-  entrypoint: '@ctcstack/ctcdocs/routes/page-shell.astro',
-  pattern: `${PAGE_SHELL_PATH}[...kind]`,
-} as const;
+const PAGE_SHELLS = [
+  {
+    entrypoint: '@ctcstack/ctcdocs/routes/page-shell.astro',
+    pattern: `${PAGE_SHELL_PATH}[...kind]`,
+  },
+  // The home page's and the full index's, drawn over a sample corpus.
+  {
+    entrypoint: '@ctcstack/ctcdocs/routes/home-shell.astro',
+    pattern: `${PAGE_SHELL_PATH}home`,
+  },
+  {
+    entrypoint: '@ctcstack/ctcdocs/routes/documents-shell.astro',
+    pattern: `${PAGE_SHELL_PATH}documents`,
+  },
+] as const;
 
 export interface CtcdocsRoutesOptions {
   /** The generated sidebar, without the project's prefix. */
@@ -117,7 +129,7 @@ export function ctcdocsRoutes({
         });
         for (const route of [
           ...ROUTES,
-          ...(store ? [PAGE_SHELL] : AGENT_INDEXES),
+          ...(store ? PAGE_SHELLS : CORPUS_PAGES),
           ...(accessRules ? [ACCESS_REVIEW] : []),
         ]) {
           injectRoute({

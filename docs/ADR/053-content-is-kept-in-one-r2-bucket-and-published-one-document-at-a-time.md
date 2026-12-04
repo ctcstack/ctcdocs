@@ -54,6 +54,11 @@
   Worker writes the site's index and each top-level section's from the
   map's tree for the reader's classes, so a store build writes neither;
   the home page's lists and the full index follow in one more pull request.
+  Revised again 2026-12-04, as the home page and the full index were drawn
+  per reader: the build cuts both from the platform's own components over
+  a sample corpus, and the site Worker fills them with the part of the
+  map's corpus a reader's classes may read, so a store build injects
+  neither page; the four pull requests of navigation and listings are in.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -671,6 +676,23 @@ holds back a narrower document's. The
 Worker escapes the map's text as the build does, with core's one function,
 and parses no Markdown.
 
+**The home page and the full index are drawn from the map, for their
+reader.** A store build injects neither `/` nor the full index; it renders
+the platform's home page and full index over a sample corpus into two site
+shells and cuts each list into templates the access map carries, beside
+the project's number of recent documents and its start page. Both pages
+are read by every member. The site Worker draws them from the corpus of
+the map's navigation, grouped by top-level folder as a Git project groups
+it, the Drive root's documents under a heading of their own: a reader sees
+the count and the latest edit of what they may read, a folder's card only
+while it holds such a document, counted, dated and previewed by those
+alone, its description only from a landing document they may read, the
+start page only if they may read it, and the most recently edited of
+their documents. The full index lists the same corpus, under the
+navigation the reader's document pages show. A reader's corpus and the
+lists drawn from it are kept per set of classes until the map changes.
+The words around a count are the components', repeated in the Worker.
+
 **There is a shell for each frame a page has:** a Google Doc's, a
 spreadsheet's, whose tables sort and filter, a PDF's the site serves and
 one too large to serve, a video's, an audio file's and a Google Vids
@@ -1094,7 +1116,8 @@ For a project in the store mode; a Git project keeps what it has.
      3. navigation and listings per reader, folder pages among them, in
         four pull requests: the sidebar and the previous and next links;
         folder pages, their addresses and the trail's links to them;
-        `llms.txt`; the home page's lists and the full index;
+        `llms.txt`; the home page's lists and the full index. All four
+        are in;
      4. search through AI Search with its limits, and MCP over the bucket
         with the site Worker's copy to R2 removed;
      5. how the local site reads the bucket.

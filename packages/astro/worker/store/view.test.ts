@@ -22,6 +22,17 @@ describe('storeView', () => {
   const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
   const entry = (path: string) => view.entries.get(path);
 
+  it('opens the home page and the full index to every member, each drawn for its reader', () => {
+    expect(entry('/')).toEqual({
+      class: MEMBERS_CLASS,
+      target: { kind: 'home' },
+    });
+    expect(entry('/documents/')).toEqual({
+      class: MEMBERS_CLASS,
+      target: { kind: 'documents' },
+    });
+  });
+
   it("decides each document by its class's rules in the deployed configuration", () => {
     expect(entry('/guides/alpha/')).toEqual({
       class: MEMBERS_CLASS,

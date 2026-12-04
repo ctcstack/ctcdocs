@@ -26,6 +26,7 @@ import {
   pageShellKind,
   pageShellMarker,
   pageShellValue,
+  siteShellAddress,
 } from '../lib/page-shell';
 import { hasMarkdownProjection } from '../lib/projection';
 import { structuredData, type StructuredPage } from '../lib/structured-data';
@@ -78,6 +79,27 @@ if (shell) {
   );
 }
 
+/*
+ * A store project's home page and full index are drawn into a site shell
+ * (ADR-053), which names the page it is drawn into rather than its own
+ * address, so the head is the page's.
+ */
+const shellAddress = siteShellAddress(Astro.url);
+if (shellAddress !== undefined && Astro.site) {
+  const own = new URL(Astro.url.pathname, Astro.site).href;
+  const page = new URL(shellAddress, Astro.site).href;
+  Astro.locals.starlightRoute.head = Astro.locals.starlightRoute.head.map(
+    (line) => {
+      const attrs = line.attrs ?? {};
+      return attrs.href === own
+        ? { ...line, attrs: { ...attrs, href: page } }
+        : attrs.content === own
+          ? { ...line, attrs: { ...attrs, content: page } }
+          : line;
+    },
+  );
+}
+
 const base = import.meta.env.BASE_URL.replace(/\/?$/u, '/');
 const withBase = (path: string) => `${base}${path.replace(/^\//u, '')}`;
 const markdownPath =
@@ -85,7 +107,7 @@ const markdownPath =
     ? withBase(markdownProjectionPath(entry.id))
     : undefined;
 
-const { pathname } = Astro.url;
+const pathname = shellAddress ?? Astro.url.pathname;
 const isHome = pathname === base || `${pathname}/` === base;
 const page: StructuredPage | undefined = shell
   ? undefined

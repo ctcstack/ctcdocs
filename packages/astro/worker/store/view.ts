@@ -42,7 +42,11 @@ import {
   pdfFactsLabel,
   sourceLabel,
 } from '../../lib/format-frames.js';
-import type { PageShellKind } from '../../lib/page-shell.js';
+import {
+  SITE_SHELL_ADDRESSES,
+  type PageShellKind,
+} from '../../lib/page-shell.js';
+import { storeCorpus, type StoreCorpus } from './corpus.js';
 import type { FolderFacts, PageFacts, TrailFolder } from './page.js';
 import {
   ADMINS_CLASS,
@@ -75,6 +79,9 @@ type StoreTarget =
    * or a top-level folder's, which `path` names.
    */
   | { readonly kind: 'index'; readonly path: string }
+  /** The home page or the full index, which list the reader's corpus. */
+  | { readonly kind: 'home' }
+  | { readonly kind: 'documents' }
   /** A folder's page, which lists what the folder holds (`listings`). */
   | {
       readonly kind: 'folder';
@@ -177,6 +184,8 @@ export interface StoreView {
   readonly listings: ReadonlyMap<string, readonly ListingEntry[]>;
   /** Each served document, by its address, as an index lists it. */
   readonly indexed: ReadonlyMap<string, IndexedEntry>;
+  /** The documents the home page and the full index list. */
+  readonly corpus: StoreCorpus;
 }
 
 /** Where the site's `llms.txt` is served. */
@@ -680,6 +689,19 @@ export function storeView(
     }
   };
   collect(tree);
+
+  /*
+   * The home page and the full index are read by every member and list
+   * for each reader what they may read, as the site's index does.
+   */
+  for (const [kind, path] of [
+    ['home', SITE_SHELL_ADDRESSES.home],
+    ['documents', SITE_SHELL_ADDRESSES.documents],
+  ] as const) {
+    if (!entries.has(path)) {
+      entries.set(path, { class: MEMBERS_CLASS, target: { kind } });
+    }
+  }
   return {
     classes,
     entries,
@@ -687,5 +709,6 @@ export function storeView(
     navigationClasses: [...navigationClasses].sort(),
     listings: folderListings(map, children, classOf, counts, pages),
     indexed,
+    corpus: storeCorpus(map, tree, navigation.landingTitles),
   };
 }
