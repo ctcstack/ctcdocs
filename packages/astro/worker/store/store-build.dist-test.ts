@@ -7,7 +7,7 @@
  * It reads the store build, so it runs after it: `pnpm fixtures:store`,
  * then `pnpm fixtures:render`.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
@@ -57,6 +57,19 @@ describe('a store build', () => {
     expect(map.agents?.documents).toEqual([]);
     expect(map.agents?.fetchCharacters).toBeGreaterThan(0);
     expect(map.agents?.search.results).toBeGreaterThan(0);
+  });
+
+  it('searches through the Worker, with no Pagefind bundle of its own', () => {
+    // The site's search asks AI Search with the MCP server's settings.
+    expect(map.siteSearch).toEqual(map.agents?.search);
+    expect(
+      readdirSync(new URL('dist/', project)).filter((entry) =>
+        entry.startsWith('pagefind'),
+      ),
+    ).toEqual([]);
+    expect(existsSync(new URL('dist/pagefind/', project))).toBe(false);
+    // The search component knows to ask the Worker.
+    expect(read('dist/404.html')).toContain('data-store-search');
   });
 
   it("gives the home page's shell and templates the Worker fills for each reader", () => {

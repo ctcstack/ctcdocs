@@ -32,6 +32,8 @@ export const STATUS_ROUTE = '/_kb/status';
 export const INSIGHTS_ROUTE = '/_kb/insights.json';
 /** Where the page reports a settled site search (ADR-051). */
 export const INSIGHTS_SEARCH_ROUTE = '/_kb/insights/search';
+/** Where a store project's page searches its documents (ADR-053). */
+export const SITE_SEARCH_ROUTE = '/_kb/search';
 /** A document's permanent link is this, its short ID and a slash (ADR-022). */
 export const PERMANENT_LINK_PREFIX = '/d/';
 
@@ -185,6 +187,12 @@ export interface AccessMapFile {
   >;
   readonly bundles: Readonly<Record<string, string>>;
   readonly files: Readonly<Record<string, FileClass>>;
+  /**
+   * How a store project's site search asks the index (ADR-053): the
+   * project's `mcp.search`, or its defaults while MCP is off. Absent in a
+   * Git project, whose search is Pagefind's.
+   */
+  readonly siteSearch?: AgentSearchSettings;
   /** Present when the MCP server is on. */
   readonly agents?: {
     readonly digest: string;

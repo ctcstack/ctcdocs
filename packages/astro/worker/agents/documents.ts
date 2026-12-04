@@ -122,7 +122,7 @@ export interface DocumentIndex {
 export const DOCUMENT_PREFIX = 'docs/';
 const DOCUMENT_SUFFIX = '.md';
 /** Between two passages of one document. */
-const PASSAGE_SEPARATOR = '\n\n…\n\n';
+export const PASSAGE_SEPARATOR = '\n\n…\n\n';
 
 export function documentKey(id: string): string {
   return `${DOCUMENT_PREFIX}${id}${DOCUMENT_SUFFIX}`;
@@ -841,6 +841,11 @@ export interface SearchShape {
   readonly limit?: number | undefined;
   /** Titles, links, folders and times only, without passages. */
   readonly compact?: boolean | undefined;
+  /**
+   * How the index is asked, in place of the project's MCP settings: the
+   * site's search asks with them whether MCP is on or not (ADR-053).
+   */
+  readonly settings?: AgentSearchSettings | undefined;
 }
 
 export async function searchDocuments(
@@ -868,7 +873,7 @@ export async function scoredSearch(
   const readable = readableDocuments(access);
   const openable = narrows(narrowing) ? readable : undefined;
   const matching = openable && narrowed(openable, narrowing);
-  const settings = map.agents?.search;
+  const settings = shape.settings ?? map.agents?.search;
   // The classes the reader's documents carry in the index, and no other.
   const classes = sortedClasses(
     readable.map((document) => document.indexClass),

@@ -20,6 +20,7 @@ import {
   INSIGHTS_ROUTE,
   INSIGHTS_SEARCH_ROUTE,
   READER_ROUTE,
+  SITE_SEARCH_ROUTE,
   STATUS_ROUTE,
   type AccessMapFile,
 } from './access-map.js';
@@ -36,6 +37,10 @@ import type { DocumentCatalog, DocumentIndex } from './agents/documents.js';
 import { serveMcp } from './agents/tools.js';
 import { insightsAnswer } from './insights/route.js';
 import { siteSearchAnswer } from './insights/search-route.js';
+import {
+  storeSearchAnswer,
+  type SiteSearchContext,
+} from './search/site-search.js';
 import {
   groupsFor,
   isAdmin,
@@ -203,6 +208,11 @@ export interface WorkerContext {
   readonly state?: StateContext | undefined;
   /** Present in a store project. */
   readonly store?: StoreContent | undefined;
+  /**
+   * A store project's site search (ADR-053), when the deployment has the
+   * index and the per-reader limit bound.
+   */
+  readonly siteSearch?: SiteSearchContext | undefined;
   /**
    * Lets a write finish after the response, as `waitUntil` does. Without
    * it the write runs on, unawaited.
@@ -810,6 +820,26 @@ async function route(
         database: context.state?.database,
         log: context.log,
       }),
+    );
+  }
+
+  if (url.pathname === SITE_SEARCH_ROUTE && context.store && map.siteSearch) {
+    const { store } = context;
+    return noStore(
+      context.siteSearch
+        ? await storeSearchAnswer({
+            url,
+            map,
+            reader,
+            stale,
+            origin: gate.origin,
+            search: context.siteSearch,
+            documents: () => store.agentDocuments(),
+            log: context.log,
+          })
+        : new Response('Search is not configured for this site yet.', {
+            status: 503,
+          }),
     );
   }
 
