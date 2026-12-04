@@ -5,6 +5,8 @@
  */
 import { readDriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 import { googlePublisherDrive } from '@ctcstack/ctcdocs-sync/publisher';
+import gitleaksConfiguration from 'ctcdocs-gitleaks-configuration' with { type: 'text' };
+import gitleaksIgnore from 'ctcdocs-gitleaks-ignore' with { type: 'text' };
 import configuration from 'ctcdocs-site-configuration';
 
 import { accessToken, parseServiceAccountKey } from '../directory/refresh.js';
@@ -27,6 +29,7 @@ const fetchImplementation: typeof fetch = (input, init) => fetch(input, init);
 
 const worker = publisherWorker({
   configuration,
+  scanFiles: { configuration: gitleaksConfiguration, ignore: gitleaksIgnore },
   readFingerprint: (env: Env, settings) => {
     const key = parseServiceAccountKey(
       env.PUBLISHER_DRIVE_KEY,

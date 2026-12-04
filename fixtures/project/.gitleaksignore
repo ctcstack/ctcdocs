@@ -1,0 +1,2 @@
+# Fingerprints of gitleaks findings to ignore, one per line, in the form
+# path:rule:line. Read by the sync's scan and by the publisher's.

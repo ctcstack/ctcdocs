@@ -16,7 +16,10 @@ import {
   PROJECT_LAYOUT,
 } from '@ctcstack/ctcdocs-core';
 
-import { gitleaksExemptPatterns } from '../gitleaks-configuration.js';
+import {
+  gitleaksExemptPatterns,
+  pathAndFolders,
+} from '../gitleaks-configuration.js';
 import { plainTextView } from './plain-text-view.js';
 import {
   createGoogleFileIdResolver,
@@ -137,7 +140,9 @@ function assertNothingExempt(
     }
   });
   const exempt = files.filter((path) =>
-    patterns.some((pattern) => pattern.test(path)),
+    pathAndFolders(path).some((walked) =>
+      patterns.some((pattern) => pattern.test(walked)),
+    ),
   );
   if (exempt.length > 0) {
     throw new SecretScanError(
@@ -220,7 +225,7 @@ interface ScanFile {
 }
 
 /** A finding, and whether only the plain-text view of Markdown shows it. */
-export interface ScanFinding extends SecretFinding {
+interface ScanFinding extends SecretFinding {
   readonly plainTextOnly: boolean;
 }
 
@@ -340,9 +345,6 @@ export interface DocumentSecretScan {
  */
 const DOCUMENT_SCAN_VERSION = 1;
 
-/** The file gitleaks reads its fingerprints to ignore from, in the project. */
-const GITLEAKS_IGNORE_FILE = '.gitleaksignore';
-
 async function fileDigest(path: string): Promise<string> {
   try {
     return createHash('sha256')
@@ -426,7 +428,7 @@ export function createDocumentSecretScan(
       scanSetup(
         binary,
         configurationFile,
-        resolve(repositoryRoot, GITLEAKS_IGNORE_FILE),
+        resolve(repositoryRoot, PROJECT_LAYOUT.gitleaksIgnoreFile),
       ),
   });
 }

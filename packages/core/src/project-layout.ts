@@ -22,6 +22,11 @@ export const PROJECT_LAYOUT = {
   directoryWranglerConfigurationFile: 'wrangler.directory.jsonc',
   /** Secret-scanning configuration, whose exemptions `validate` checks. */
   gitleaksConfigurationFile: '.gitleaks.toml',
+  /**
+   * Fingerprints of findings the secret scan ignores. A store-mode project's
+   * publisher is bundled with it, so that project keeps one (ADR-053).
+   */
+  gitleaksIgnoreFile: '.gitleaksignore',
   /** Served verbatim by the Worker. */
   publicDirectory: 'public',
   robotsFile: 'public/robots.txt',

@@ -4,7 +4,9 @@
   recorded with the scan's setup and kept until Drive or the setup changes,
   instead of being tried on every run. Amended by ADR-053 (revised
   2026-12-02), once its publisher lands: the scan there is a port of the
-  rules, and `scan` digests the port instead of the binary.
+  rules, and `scan` digests the port instead of the binary. Revised
+  2026-12-04, as the publisher's scan landed: its follow-up is done, as
+  ADR-053 describes.
 - Date: 2026-11-23
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-018 in part: the clause that the whole run
@@ -128,9 +130,10 @@ document, so its finding is the answer: the scan before the commit stops it.
 
 ### Follow-up
 
-- ADR-053's publish runs in a Workflow, where no binary runs: it scans with
-  the platform's port of the rules on a linear-time regular expression
-  engine, checked against `gitleaks` in CI, and `scan` digests that port
-  instead of the binary.
+- Done: ADR-053's publish runs in a Workflow, where no binary runs. It scans
+  each document's new output with the platform's port of the rules on a
+  linear-time regular expression engine, checked against `gitleaks` in CI,
+  under the paths a Git project writes the files to, and `scan` digests that
+  port and the project's two files instead of the binary.
 - Consider a notification for a document held for a secret, with ADR-026's
   follow-up for documents out of date for long.

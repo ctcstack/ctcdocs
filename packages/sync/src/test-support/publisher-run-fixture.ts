@@ -6,6 +6,7 @@
 import type { DriveItem } from '../google/drive-types.js';
 import { GoogleApiError } from '../google/google-api-error.js';
 import type { PublisherDrive, PublisherSettings } from '../publisher/run.js';
+import type { PublisherScanFiles } from '../publisher/scan.js';
 import { ACCESS } from './assemble-fixture.js';
 import { BASE } from './store-plan-fixture.js';
 
@@ -29,6 +30,24 @@ export const SETTINGS: PublisherSettings = {
     nameScripts: null,
   },
   siteOrigins: ['https://docs.example.com'],
+};
+
+/**
+ * The default rules and one made up, which finds `zebra-` and eight
+ * letters or digits: a value no real rule takes for a secret.
+ */
+export const SCAN_FILES: PublisherScanFiles = {
+  configuration: [
+    '[extend]',
+    'useDefault = true',
+    '',
+    '[[rules]]',
+    'id = "zebra"',
+    "regex = '''zebra-[a-z0-9]{8}'''",
+    'keywords = ["zebra"]',
+    '',
+  ].join('\n'),
+  ignore: '',
 };
 
 export const TEXTS: Readonly<Record<string, string>> = {

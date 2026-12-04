@@ -14,11 +14,9 @@ import {
 
 import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
 import { IMAGE_FILE_EXTENSIONS } from './assets/validate-asset.js';
-import type {
-  DocumentSecretScan,
-  ScanFinding,
-} from './automation/scan-generated-diff.js';
+import type { DocumentSecretScan } from './automation/scan-generated-diff.js';
 import { SecretScanError } from './automation/secret-scan.js';
+import { describePlaces, findingPlace } from './generation/secret-places.js';
 import type { SyncContext } from './project-context.js';
 import type { SyncConfiguration } from './config.js';
 import {
@@ -807,15 +805,6 @@ const sameBytes = (left: Uint8Array, right: Uint8Array) =>
   left.length === right.length &&
   left.every((byte, index) => byte === right[index]);
 
-/** Where a finding is, as the sync report says it: never the value. */
-function findingPlace(finding: ScanFinding, markdownPath: string): string {
-  const where =
-    finding.path === markdownPath
-      ? `line ${finding.line}`
-      : `line ${finding.line} of ${posix.basename(finding.path)}`;
-  return `${finding.ruleId} at ${where}`;
-}
-
 /**
  * The exported documents whose new output has a secret scan finding, each
  * with where the scanner found it.
@@ -875,20 +864,6 @@ async function documentsWithSecrets(
         { reason: 'secret-found', detail: describePlaces(list) },
       ]),
   );
-}
-
-/** Places a report names before it counts the rest, as `3 more`. */
-const PLACES_NAMED = 5;
-
-/**
- * Where a document's findings are, short enough for a table row: a table
- * with a column of passwords would otherwise list every row.
- */
-function describePlaces(places: readonly string[]): string {
-  const unique = [...new Set(places)];
-  const named = unique.slice(0, PLACES_NAMED);
-  const rest = unique.length - named.length;
-  return [...named, ...(rest > 0 ? [`${rest} more`] : [])].join(', ');
 }
 
 /**

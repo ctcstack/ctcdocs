@@ -17,6 +17,9 @@ import {
   type PublisherDrive,
   type PublisherSettings,
   type PublishSteps,
+  type PublisherScan,
+  type PublisherScanFiles,
+  publisherScan,
   PublishStepError,
   runPublish,
 } from '@ctcstack/ctcdocs-sync/publisher';
@@ -151,6 +154,11 @@ function codedSteps(step: WorkflowStep): PublishSteps {
 export interface PublisherOptions {
   /** The configuration the Worker is bundled with. */
   readonly configuration: unknown;
+  /**
+   * The project's `.gitleaks.toml` and `.gitleaksignore`, bundled with it,
+   * which each document's secret scan reads (ADR-056).
+   */
+  readonly scanFiles: PublisherScanFiles;
   /** Drive, as the Worker's identity reads it. */
   readonly drive: (
     env: PublisherEnv,
@@ -191,17 +199,25 @@ export interface PublisherWorker {
 
 /** The publisher Worker: its Workflow, its probe and its handlers. */
 export function publisherWorker(options: PublisherOptions): PublisherWorker {
+  /*
+   * Read once an isolate. The files are bundled, so a configuration the
+   * port refuses is refused by every run, which stops before planning.
+   */
+  let scan: Promise<PublisherScan> | undefined;
+
   class Publish extends WorkflowEntrypoint<PublisherEnv, unknown> {
     async run(event: WorkflowEvent<unknown>, step: WorkflowStep) {
       const settings = publisherSettings(options.configuration, this.env);
       if (!this.env.CONTENT) {
         throw new Error("The publisher's CONTENT bucket binding is missing.");
       }
+      scan ??= publisherScan(options.scanFiles);
       const result = await runPublish(codedSteps(step), {
         bucket: r2StoreBucket(this.env.CONTENT),
         drive: options.drive(this.env, settings),
         settings,
         runId: event.instanceId,
+        scan: await scan,
         now: () => new Date(),
       });
       console.log(JSON.stringify({ event: 'publish', ...result }));

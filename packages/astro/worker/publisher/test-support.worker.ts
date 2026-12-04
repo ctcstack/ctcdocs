@@ -1,8 +1,9 @@
 /**
  * The publisher Worker over a synthetic Drive, for the test that runs a
  * whole publish in `workerd` with local R2 and Workflows. The project is
- * the fixture's, switched to store mode. `GET /inspect` reports what the
- * bucket holds, by counts and keys, so the test can check the publish.
+ * the fixture's, switched to store mode, and its secret scan has one rule
+ * more, which one document breaks. `GET /inspect` reports what the bucket
+ * holds, by counts and keys, so the test can check the publish.
  * `GET /scan-check` runs the gitleaks port over a made-up page, so the test
  * knows the scan runs in `workerd` as it does in Node.
  */
@@ -14,6 +15,7 @@ import {
   readManifest,
   readPointer,
   type R2BucketLike,
+  STORE_PREFIXES,
 } from '@ctcstack/ctcdocs-sync/store';
 
 import fixture from '../../../../fixtures/project/site.config.json';
@@ -38,12 +40,27 @@ const ITEMS = [
   item('folder-reference', 'Reference', 'root', FOLDER),
   item('doc-welcome', 'Welcome', 'folder-handbook'),
   item('doc-api', 'API', 'folder-reference'),
+  item('doc-key', 'Key', 'folder-reference'),
 ];
+
+/** A value the made-up scan rule finds, and no real one does. */
+const FLAGGED = 'zebra-a1b2c3d4';
+
+/** The default rules and the made-up one. */
+const SCAN_CONFIGURATION = [
+  '[extend]',
+  'useDefault = true',
+  '[[rules]]',
+  'id = "zebra"',
+  "regex = '''zebra-[a-z0-9]{8}'''",
+  'keywords = ["zebra"]',
+].join('\n');
 
 const TEXTS: Record<string, string> = {
   'doc-welcome':
     '# Welcome\n\nSee [the API](https://docs.google.com/document/d/doc-api/edit).\n',
   'doc-api': '# API\n\nFor engineers.\n',
+  'doc-key': `# Key\n\nThe key is ${FLAGGED}.\n`,
 };
 
 const configuration = {
@@ -62,6 +79,7 @@ const configuration = {
 
 const worker = publisherWorker({
   configuration,
+  scanFiles: { configuration: SCAN_CONFIGURATION, ignore: '' },
   readFingerprint: (_env, settings) => fingerprintInventory(ITEMS, settings),
   drive: () => ({
     listItems: () => Promise.resolve(structuredClone(ITEMS)),
@@ -104,10 +122,24 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
     bucket,
     found.pointer.current.manifest,
   );
-  const { documents } = manifest as { documents: Record<string, unknown> };
+  const { documents, held } = manifest as {
+    documents: Record<string, unknown>;
+    held: Record<string, { reason: string; detail?: string }>;
+  };
+  let holdingSecret = 0;
+  for (const { key } of (
+    await Promise.all(STORE_PREFIXES.map((prefix) => bucket.list(prefix)))
+  ).flat()) {
+    const bytes = (await bucket.get(key))?.bytes;
+    if (bytes && new TextDecoder().decode(bytes).includes(FLAGGED)) {
+      holdingSecret += 1;
+    }
+  }
   return Response.json({
     published: true,
     documents: Object.keys(documents).sort(),
+    held,
+    holdingSecret,
     check: await checkStore(bucket, index),
     runs: (await bucket.list('runs/')).length,
   });
@@ -115,16 +147,7 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
 
 /** The default rules and one made up, over a page with a BOM and base64. */
 function scanCheck(): Response {
-  const scanner = gitleaksScanner({
-    configuration: [
-      '[extend]',
-      'useDefault = true',
-      '[[rules]]',
-      'id = "zebra"',
-      "regex = '''zebra-[a-z0-9]{8}'''",
-      'keywords = ["zebra"]',
-    ].join('\n'),
-  });
+  const scanner = gitleaksScanner({ configuration: SCAN_CONFIGURATION });
   const page = `\uFEFFzebra-a1b2c3d4\nplain\n${btoa('zebra-e5f6g7h8')}\n`;
   return Response.json(
     scanner.scan('docs/page.md', new TextEncoder().encode(page)),

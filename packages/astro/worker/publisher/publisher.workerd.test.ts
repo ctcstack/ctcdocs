@@ -50,12 +50,12 @@ describe('the publisher Worker in workerd', () => {
     throw new Error('The publish did not finish.');
   }
 
-  it('publishes every document and leaves a checked store', async () => {
+  it('publishes every document, holds the one with a secret, and leaves a checked store', async () => {
     const status = await publishAndWait();
 
     expect(status).toMatchObject({
       status: 'complete',
-      output: { committed: true, documents: 2, held: 0, widened: 0 },
+      output: { committed: true, documents: 2, held: 1, widened: 0 },
     });
     const inspected = await (
       await worker.fetch('http://publisher/inspect')
@@ -63,6 +63,13 @@ describe('the publisher Worker in workerd', () => {
     expect(inspected).toEqual({
       published: true,
       documents: ['doc-api', 'doc-welcome'],
+      held: {
+        'doc-key': expect.objectContaining({
+          reason: 'secret-found',
+          detail: 'zebra at line 1, zebra in the description',
+        }) as unknown,
+      },
+      holdingSecret: 0,
       check: { missing: [], staleMd: [], extraMd: [] },
       runs: 0,
     });

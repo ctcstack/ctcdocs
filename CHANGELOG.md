@@ -14,8 +14,19 @@ All three packages share a version and are released together.
   the decoder and `.gitleaksignore`, on `re2js`, which keeps RE2's syntax and
   linear time. A finding names its rule, file and line, never the secret, and
   a configuration the port does not follow is refused. CI compares it with
-  the gitleaks binary over a generated corpus. The publisher does not run it
-  yet.
+  the gitleaks binary over a generated corpus.
+- **The secret scan in the publisher (ADR-053, ADR-056).** Each document's
+  publish step scans what it would add, before it writes anything: its text,
+  a second time as plain text, its title and description, and its new files,
+  under the paths a Git project writes them to, so allowlists and
+  `.gitleaksignore` fingerprints mean the same in both modes. A finding holds
+  the document back as `secret-found`: the published version stays, a new
+  one is left out, and the hold is kept without export until Drive or the
+  scan's setup changes. A store-mode project's `wrangler.publisher.jsonc`
+  aliases `ctcdocs-gitleaks-configuration` to `./.gitleaks.toml` and
+  `ctcdocs-gitleaks-ignore` to `./.gitleaksignore`, which it must keep, empty
+  if it ignores nothing; `validate` reports a missing one, and a
+  configuration the port refuses, before a deploy.
 - **The probe in the publisher (ADR-053, ADR-057).** A store-mode
   project's publisher runs the Drive probe on its own five-minute cron, in
   one Durable Object, and starts the publish Workflow when what the sync
@@ -136,6 +147,14 @@ All three packages share a version and are released together.
 - **A `<template>` in an export is removed with its content,** which a
   browser never shows, and the sanitizer checks every node under the body,
   a template's content included. Such an export used to fail conversion.
+
+### Fixed
+
+- **A secret scan exemption of a folder is caught.** gitleaks skips a folder
+  an allowlist path matches, with every file in it. The sync's scan before
+  the commit and `validate` checked only each file's own path, so a pattern
+  such as `^src/content$` exempted generated pages without a word; both now
+  check the folders above a file as well.
 
 ## 0.32.2
 

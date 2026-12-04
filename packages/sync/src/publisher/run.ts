@@ -40,6 +40,7 @@ import { checkPublishedState } from '../store/check.js';
 import { checkStore, collectGarbage } from '../store/maintain.js';
 import {
   parsePublishedManifest,
+  type PublishedDocument,
   type PublishedManifest,
   STORE_MANIFEST_SCHEMA_VERSION,
 } from '../store/manifest.js';
@@ -52,7 +53,12 @@ import {
 } from '../store/state.js';
 import { runKey, runPrefix } from '../store/layout.js';
 import { assemblePublish, RENDERER_VERSION } from './assemble.js';
-import { type ConvertedFacts, storeDocument } from './document.js';
+import {
+  type ConvertedFacts,
+  storeDocument,
+  type StoredDocument,
+} from './document.js';
+import type { DocumentScanInput, PublisherScan } from './scan.js';
 
 /** What a publish reads of the project and its Drive. */
 export interface PublisherSettings {
@@ -102,6 +108,8 @@ const runStateSchema = z
     missing: z.array(z.string()),
     staleMd: z.array(z.string()),
     extraMd: z.array(z.string()),
+    /** The scan's setup the run planned with (ADR-056). */
+    scanSetup: z.string(),
   })
   .strict();
 type RunState = z.infer<typeof runStateSchema>;
@@ -253,7 +261,7 @@ function planOf(
     missing: context.state.missing,
     selection: context.listed,
     heldBefore: new Map([...context.nameHolds, ...holds]),
-    scanSetup: undefined,
+    scanSetup: context.state.scanSetup,
     options: {},
     navigation: settings.navigation,
     runTimestamp: context.state.runTimestamp,
@@ -298,11 +306,15 @@ export async function planPublish(input: {
   readonly drive: PublisherDrive;
   readonly settings: PublisherSettings;
   readonly runId: string;
+  readonly scan: PublisherScan;
   readonly now: Date;
 }): Promise<{ exports: PlannedExport[] }> {
   const { bucket, drive, settings, runId } = input;
   if ((await bucket.get(runKey(runId, STATE))) === undefined) {
-    await recordPlanInputs(bucket, drive, settings, runId, input.now);
+    await recordPlanInputs(bucket, drive, settings, runId, {
+      now: input.now,
+      scanSetup: input.scan.setup,
+    });
   }
   const context = await runContext(bucket, runId, settings);
   return { exports: exportsOf(planOf(context, settings, new Map())) };
@@ -314,7 +326,7 @@ async function recordPlanInputs(
   drive: PublisherDrive,
   settings: PublisherSettings,
   runId: string,
-  now: Date,
+  run: { readonly now: Date; readonly scanSetup: string },
 ): Promise<void> {
   const found = await readPointer(bucket);
   let previous = empty(settings.driveId, settings.rootFolderId);
@@ -327,11 +339,12 @@ async function recordPlanInputs(
   const items = await drive.listItems();
   selectionOf(items, settings);
   const state: RunState = {
-    runTimestamp: now.toISOString(),
+    runTimestamp: run.now.toISOString(),
     from: found ? { pointer: found.pointer, etag: found.etag } : null,
     missing: check.missing,
     staleMd: check.staleMd,
     extraMd: check.extraMd,
+    scanSetup: run.scanSetup,
   };
   await bucket.put(runKey(runId, LISTING), json(items), {
     contentType: 'application/json',
@@ -342,9 +355,11 @@ async function recordPlanInputs(
 }
 
 /**
- * Step 2, once per document: export and convert it, and write its content
- * and facts to the bucket. A document that fails for a reason of its own is
- * returned held, and keeps its previous version; any other failure throws.
+ * Step 2, once per document: export and convert it, scan what it would add
+ * for secrets, and write its content and facts to the bucket. A document
+ * that fails for a reason of its own, or whose new output has a secret scan
+ * finding, is returned held, writes nothing and keeps its previous version;
+ * any other failure throws.
  */
 export async function publishDocument(input: {
   readonly bucket: StoreBucket;
@@ -353,9 +368,14 @@ export async function publishDocument(input: {
   readonly runId: string;
   readonly fileId: string;
   readonly holds: Holds;
+  readonly scan: PublisherScan;
 }): Promise<{ held?: HeldDocument }> {
-  const { bucket, drive, settings, runId, fileId } = input;
+  const { bucket, drive, settings, runId, fileId, scan } = input;
   const context = await runContext(bucket, runId, settings);
+  if (scan.setup !== context.state.scanSetup) {
+    // A new version of the Worker: the run planned with another scan.
+    throw new PublishStepError('scan-setup-changed');
+  }
   const plan = planOf(context, settings, holdsMap(input.holds));
   const planned = plan.documents.find(
     (entry) => entry.selected.item.id === fileId,
@@ -393,6 +413,10 @@ export async function publishDocument(input: {
       },
       drive.sources,
     );
+    const secret = scan.scanDocument(newOutput(fileId, stored, published));
+    if (secret) {
+      return { held: secret };
+    }
     for (const file of stored.files) {
       await bucket.put(file.key, file.bytes, { contentType: file.contentType });
     }
@@ -412,6 +436,34 @@ export async function publishDocument(input: {
     }
     throw error;
   }
+}
+
+/**
+ * What a document's step would write that its published version does not
+ * hold. Objects are named by their hash, so an unchanged one keeps its key.
+ * A value already published is not held back for (ADR-056).
+ */
+function newOutput(
+  fileId: string,
+  stored: StoredDocument,
+  published: PublishedDocument | undefined,
+): DocumentScanInput {
+  const { title, description } = stored.facts;
+  const known = new Set(published?.objects.files);
+  return {
+    fileId,
+    text:
+      published?.objects.text === stored.text.key
+        ? undefined
+        : stored.text.bytes,
+    facts:
+      published?.title === title && published.description === description
+        ? undefined
+        : { title, description },
+    files: stored.files
+      .filter((file) => !known.has(file.key))
+      .map((file) => ({ path: file.path, bytes: file.bytes })),
+  };
 }
 
 /**
@@ -497,7 +549,7 @@ export async function writePublish(input: {
     converted,
     access: settings.access,
     driveId: settings.driveId,
-    scanSetup: undefined,
+    scanSetup: context.state.scanSetup,
     readText: async (key) => (await bucket.get(key))?.bytes,
     bucketMd: { stale: context.state.staleMd, extra: context.state.extraMd },
   });
@@ -588,6 +640,7 @@ export async function runPublish(
     readonly drive: PublisherDrive;
     readonly settings: PublisherSettings;
     readonly runId: string;
+    readonly scan: PublisherScan;
     /** Read inside a step, so a replayed step keeps its first answer. */
     readonly now: () => Date;
   },
@@ -598,9 +651,9 @@ export async function runPublish(
   widened: number;
   deleted: number;
 }> {
-  const { bucket, drive, settings, runId, now } = input;
+  const { bucket, drive, settings, runId, scan, now } = input;
   const planned = await steps.do('plan', () =>
-    planPublish({ bucket, drive, settings, runId, now: now() }),
+    planPublish({ bucket, drive, settings, runId, scan, now: now() }),
   );
   let pending = planned.exports;
   let holds: Holds = {};
@@ -616,6 +669,7 @@ export async function runPublish(
             runId,
             fileId,
             holds: roundHolds,
+            scan,
           });
           return held ? { fileId, held } : { fileId };
         }),

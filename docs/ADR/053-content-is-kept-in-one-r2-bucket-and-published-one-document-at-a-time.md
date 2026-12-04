@@ -14,6 +14,8 @@
   migration on (slice 6), and keeps the Drive-wide quiet period until the
   quiet period per document lands. Revised 2026-12-04, as the scan's port
   landed: its engine, what it follows of `gitleaks` and what it refuses.
+  Revised again 2026-12-04, as the scan joined a document's step: what it
+  reads, under which paths, and how the project's files reach it.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -419,6 +421,32 @@ rules, and about 1.2 s for 100 kB that holds a keyword of every one of the
 222 rules, for each pass of the decoder that finds something to decode. A
 document's step stays far within the Workflow's CPU limit; the measurement
 is repeated on the largest real export before slice 5 deploys.
+
+**A document's step scans what it would add, before it writes anything.**
+After the conversion it scans what the published version does not already
+hold: the text when its hash changed, the title and the description when
+either changed, and each new file. A value already published is not held
+back for, as ADR-056 says. A file is scanned under the path a Git project
+writes it to, `src/content/docs/_generated/<file ID>.md` for the text and its
+asset path for a file, so an allowlist and a `.gitleaksignore` fingerprint
+mean the same in both modes; lines count in the stored text, which has no
+front matter. The text is scanned a second time as plain text (ADR-055). The
+title and the description, which the manifest keeps, are lines 1 and 2 of
+`<file ID>.title.txt` beside it, and a finding there is named as in the title
+or in the description. A finding holds the document back as `secret-found`,
+and the step writes nothing of it. The hold's `scan` digests the port's own
+version, the `gitleaks` release it follows and the project's two files. The
+plan records it in the run's state, so every step of a run plans with one
+setup, and a step whose Worker carries another stops the run.
+
+The project's `.gitleaks.toml` and `.gitleaksignore` reach the publisher in
+its bundle: its Wrangler configuration aliases two module names to them, and
+the Worker imports them as text. A store-mode project therefore keeps a
+`.gitleaksignore`, empty if it ignores nothing, and a change to either takes
+effect with the next deploy. The scan fails closed as the sync's does: a
+configuration the port refuses stops every run before it plans, and an
+allowlist path of the project that covers a file the step would scan stops
+the run.
 
 **Images are stored as the sync converts them,** cropped as ADR-031 says.
 Resizing and WebP through the Images binding is a slice of its own,

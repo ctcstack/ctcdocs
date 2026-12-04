@@ -369,6 +369,23 @@ describe('the generated diff secret scan', () => {
     expect(calls).toEqual([]);
   });
 
+  it('refuses an exemption of a folder above a changed generated file', async () => {
+    const root = await createProject();
+    // gitleaks skips the folder, and every file in it, without a word.
+    await write(
+      root,
+      PROJECT_LAYOUT.gitleaksConfigurationFile,
+      `${GITLEAKS_CONFIGURATION}\n[[allowlists]]\npaths = ['''^src/content$''']\n`,
+    );
+    await write(root, 'src/content/docs/_generated/notes.md', '# Notes\n');
+    const { scanner, calls } = fakeScanner(0, []);
+
+    await expect(scanGeneratedDiff(root, {}, scanner)).rejects.toThrow(
+      /exempts generated files from secret scanning: .*_generated\/notes\.md$/u,
+    );
+    expect(calls).toEqual([]);
+  });
+
   it('refuses an exemption it cannot interpret', async () => {
     const root = await createProject();
     await write(

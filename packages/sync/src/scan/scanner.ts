@@ -26,6 +26,12 @@ export type { SecretFinding } from '../automation/secret-scan.js';
 export interface GitleaksScanner {
   /** The findings in one file, by its path relative to the scanned folder. */
   scan(path: string, content: Uint8Array): SecretFinding[];
+  /**
+   * Whether the project's own allowlists name the file or a folder above
+   * it, so that it, or some rule, would not read it. The default rules'
+   * allowlists do not count: they are the same for every project.
+   */
+  exempts(path: string): boolean;
 }
 
 /** gitleaks reads a file 100 kB at a time, through a 4 KiB buffer. */
@@ -163,10 +169,15 @@ export function gitleaksScanner(input: {
           allowlist.paths !== undefined && test(allowlist.paths, walked),
       ),
     );
+  const exempts = (path: string) =>
+    walkedPaths(path).some((walked) =>
+      configuration.exemptions.some((pattern) => test(pattern, walked)),
+    );
   // A byte order mark stays, as it does in the text gitleaks scans.
   const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 
   return {
+    exempts,
     scan(path, content) {
       if (path === '') {
         throw new Error('A file to scan needs its path.');

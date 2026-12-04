@@ -246,6 +246,23 @@ regexes = ['''example''']
     ).toHaveLength(1);
   });
 
+  it("tells which files the project's own allowlist paths exempt", () => {
+    const scanner = gitleaksScanner({
+      configuration: `[extend]\nuseDefault = true\n${ZEBRA}
+[[allowlists]]
+targetRules = ["zebra"]
+paths = ['''^docs/drafts$''']
+[[allowlists]]
+regexes = ['''example''']
+`,
+    });
+
+    expect(scanner.exempts('docs/drafts/page.md')).toBe(true);
+    expect(scanner.exempts('docs/page.md')).toBe(false);
+    // The default rules exempt images, but not for this project alone.
+    expect(scanner.exempts('docs/image.png')).toBe(false);
+  });
+
   it('refuses a file without a path, rather than pass it', () => {
     expect(() => scan(ZEBRA, 'zebra-a1b2c3d4\n', '')).toThrow();
   });

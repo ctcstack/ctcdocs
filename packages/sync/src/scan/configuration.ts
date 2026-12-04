@@ -46,6 +46,11 @@ export interface ScanConfiguration {
   readonly rules: ReadonlyMap<string, Rule>;
   /** The global allowlists, which hold for every rule. */
   readonly allowlists: readonly Allowlist[];
+  /**
+   * The paths the project's own top-level allowlists name, targeted or not:
+   * the files its configuration tells the scan not to read.
+   */
+  readonly exemptions: readonly Pattern[];
 }
 
 type Table = Readonly<Record<string, unknown>>;
@@ -165,6 +170,7 @@ interface Translated {
   rules: Map<string, Rule>;
   allowlists: Allowlist[];
   targeted: Map<string, Allowlist[]>;
+  exemptions: Pattern[];
   extend: { useDefault: boolean; disabled: string[] };
 }
 
@@ -246,6 +252,7 @@ function translate(text: string, name: string): Translated {
   }
   const allowlists: Allowlist[] = [];
   const targeted = new Map<string, Allowlist[]>();
+  const exemptions: Pattern[] = [];
   for (const table of [
     ...tables(root, 'allowlists', name),
     ...(root.allowlist === undefined
@@ -254,6 +261,9 @@ function translate(text: string, name: string): Translated {
   ]) {
     const allowlist = parseAllowlist(table, `${name}: allowlist`);
     const targets = strings(table, 'targetrules', `${name}: allowlist`);
+    if (allowlist.paths) {
+      exemptions.push(allowlist.paths);
+    }
     if (targets.length === 0) {
       allowlists.push(allowlist);
     }
@@ -280,6 +290,7 @@ function translate(text: string, name: string): Translated {
     rules,
     allowlists,
     targeted,
+    exemptions,
     extend: {
       useDefault,
       disabled: strings(extend, 'disabledrules', `${name}: extend`),
@@ -361,5 +372,5 @@ export function parseScanConfiguration(text: string): ScanConfiguration {
     }
     rules.set(id, { ...rule, allowlists: [...rule.allowlists, ...targeted] });
   }
-  return { rules, allowlists };
+  return { rules, allowlists, exemptions: current.exemptions };
 }
