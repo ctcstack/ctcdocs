@@ -125,6 +125,12 @@ environment needs three more resources:
 | An R2 bucket          | `KB_DOCUMENTS` | `docs/<short ID>.md` per document, with its class as metadata; private |
 | An AI Search instance | `KB_SEARCH`    | The index of that bucket                                               |
 
+A store project (ADR-053) binds no `KB_DOCUMENTS`: its `KB_SEARCH` instance
+indexes the content bucket's `md/**`, and the site's search needs it whether
+MCP is on or not, with a Rate Limiting binding `SEARCH_LIMIT` that holds
+each reader to a number of searches a minute; without either, the site's
+search answers 503. `fixtures/project/wrangler.store.jsonc` shows both.
+
 Create them once per environment. Validation refuses two environments that
 share a bucket, an instance or an `OAUTH_KV` namespace, since each one
 publishes its own build, and an `OAUTH_KV` that is the `KB_STATE` namespace:

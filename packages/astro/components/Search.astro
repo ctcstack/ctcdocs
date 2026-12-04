@@ -16,9 +16,16 @@
 import { Icon } from '@astrojs/starlight/components';
 
 import { hasRestrictedClasses } from '../lib/access-source';
+import { pagefindLabels } from '../lib/pagefind-labels';
 import { siteConfiguration } from '../lib/project';
 
+// A store project has no Pagefind bundles: the Worker searches for it.
+const storeSearch = siteConfiguration.content.mode === 'store';
+
 const pagefindTranslations = {
+  // Pagefind's own labels for the page's language, which its interface
+  // would pick from `<html lang>`, for the form drawn in its place.
+  ...(storeSearch ? pagefindLabels(Astro.locals.starlightRoute.lang) : {}),
   placeholder: Astro.locals.t('search.label'),
   ...Object.fromEntries(
     Object.entries(Astro.locals.t.all())
@@ -30,8 +37,6 @@ const pagefindTranslations = {
 const dataAttributes: DOMStringMap = {
   'data-translations': JSON.stringify(pagefindTranslations),
 };
-// A store project has no Pagefind bundles: the Worker searches for it.
-const storeSearch = siteConfiguration.content.mode === 'store';
 if (storeSearch) dataAttributes['data-store-search'] = '';
 // Without restricted classes there is nothing to merge, and nothing to ask.
 else if (hasRestrictedClasses) dataAttributes['data-access-classes'] = '';

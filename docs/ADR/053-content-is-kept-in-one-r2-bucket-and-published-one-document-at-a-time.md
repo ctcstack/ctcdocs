@@ -776,16 +776,21 @@ follow-up foresaw: Cloudflare's Rate Limiting binding `SEARCH_LIMIT`,
 keyed by the reader's Google subject or machine key name, which answers
 429 past it. The limit is counted in each Cloudflare location, which is
 enough to keep one account from spending the index's budget; it is not an
-exact count. Without the binding or the index, the search answers 503.
-The search component keeps Starlight's dialog and draws its form and
-results in Pagefind's classes, so the site looks as it did and the
-insights beacon (ADR-051) reads the same page; a store build writes no
-Pagefind bundle. A public deployment would search on submit only, under a
+exact count. Without the binding or the index, the search answers 503;
+it takes GET only, so a HEAD costs neither. The search component keeps
+Starlight's dialog and draws its form and results in Pagefind's classes,
+so the site looks as it did and the insights beacon (ADR-051) reads the
+same page; its labels are Pagefind's own translations for the page's
+language, taken from Pagefind's package, since Pagefind's interface no
+longer picks them. A store build writes no Pagefind bundle. The browser
+and accessibility suites run on the Git build, so they reach the store's
+form only once the local site reads the bucket (step 4.5). A public deployment would search on submit only, under a
 daily cap past which search answers that it is unavailable; a public
 environment of a store project serves its assets as built today, so the
 cap lands with the slice that serves it through the Worker. Until then,
-insights record a store project's site searches without the page opened
-from them, which the build's map does not list. Pagefind and its bundles
+insights, which record site searches only with MCP on, record a store
+project's without the page opened from them, which the build's map does
+not list. Pagefind and its bundles
 per class go.
 
 **The index follows the bucket.** One AI Search instance per environment
@@ -1161,7 +1166,8 @@ For a project in the store mode; a Git project keeps what it has.
         the bucket with the site Worker's copy to R2 removed, which is in;
         then the site's search through AI Search with its limits, in
         place of Pagefind. Both are in;
-     5. how the local site reads the bucket.
+     5. how the local site reads the bucket, with the browser and
+        accessibility suites run against the store's pages and search.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish
      in D1 (its step 7).

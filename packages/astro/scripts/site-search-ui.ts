@@ -25,7 +25,10 @@ export const RESULT_SCOPE = 'svelte-4xnkmf';
 /** How long typing pauses before a search starts. */
 const PAUSE_MS = 300;
 
-/** Pagefind's English labels, where the site's translations give none. */
+/**
+ * Pagefind's English labels, where the page gives none: a store build
+ * gives Pagefind's own for the page's language.
+ */
 const DEFAULTS: Readonly<Record<string, string>> = {
   placeholder: 'Search',
   search_label: 'Search this site',
@@ -34,9 +37,8 @@ const DEFAULTS: Readonly<Record<string, string>> = {
   zero_results: 'No results for [SEARCH_TERM]',
   one_result: '[COUNT] result for [SEARCH_TERM]',
   many_results: '[COUNT] results for [SEARCH_TERM]',
+  error_search: 'Search failed',
 };
-const LIMITED = 'Too many searches. Try again in a minute.';
-const UNAVAILABLE = 'Search is unavailable right now. Try again soon.';
 
 function element<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -119,10 +121,16 @@ export function mountSiteSearch(
 
   let pending: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** The query the drawer shows, or is searching for. */
-  let shown = '';
+  /**
+   * The query whose answer the drawer shows or awaits; none after a search
+   * that failed, so that the same query is asked again.
+   */
+  let shown: string | undefined = '';
+  /** Whether the drawer is open. */
+  let open = false;
 
   const show = (searched: boolean) => {
+    open = searched;
     drawer.classList.toggle('pagefind-ui__hidden', !searched);
     clear.classList.toggle('pagefind-ui__suppressed', input.value === '');
   };
@@ -131,9 +139,9 @@ export function mountSiteSearch(
     area.querySelector('.pagefind-ui__results')?.remove();
     area.removeAttribute('aria-busy');
     if (answer.kind !== 'results') {
-      message.textContent = answer.kind === 'limited' ? LIMITED : UNAVAILABLE;
-      // Enter asks again.
-      shown = '';
+      // Past the reader's limit, or unavailable: either way, asked again.
+      message.textContent = t('error_search');
+      shown = undefined;
       return;
     }
     const count = answer.hits.length;
@@ -190,7 +198,7 @@ export function mountSiteSearch(
   };
 
   input.addEventListener('input', () => {
-    show(shown !== '');
+    show(open);
     clearTimeout(timer);
     timer = setTimeout(() => void search(), PAUSE_MS);
   });

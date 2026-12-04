@@ -824,6 +824,12 @@ async function route(
   }
 
   if (url.pathname === SITE_SEARCH_ROUTE && context.store && map.siteSearch) {
+    // A search costs the reader's limit and the index's budget: GET only.
+    if (request.method !== 'GET') {
+      return noStore(
+        new Response(null, { status: 405, headers: { Allow: 'GET' } }),
+      );
+    }
     const { store } = context;
     return noStore(
       context.siteSearch

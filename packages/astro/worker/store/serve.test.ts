@@ -885,9 +885,23 @@ describe("a store project's site search behind the gate", () => {
     expect(await absent.text()).toBe(NOT_FOUND);
   });
 
-  it('takes only GET and HEAD', async () => {
-    expect((await get(route, 'user-member', searching(), 'POST')).status).toBe(
+  it('takes only GET, and searches for no HEAD', async () => {
+    let asked = 0;
+    const counting = searching({
+      siteSearch: {
+        index: index(),
+        allow: async () => {
+          asked += 1;
+          return true;
+        },
+      },
+    });
+    expect((await get(route, 'user-member', counting, 'POST')).status).toBe(
       405,
     );
+    const head = await get(route, 'user-member', counting, 'HEAD');
+    expect(head.status).toBe(405);
+    expect(head.headers.get('Allow')).toBe('GET');
+    expect(asked).toBe(0);
   });
 });
