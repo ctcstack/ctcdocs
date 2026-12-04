@@ -8,24 +8,11 @@
  * reader's.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { siteConfiguration } from '../lib/project';
 
 import HomePage from '../components/home/HomePage.astro';
-
-const { brand } = siteConfiguration;
+import { HOME_FRONTMATTER } from '../lib/corpus-pages';
 ---
 
-<StarlightPage
-  frontmatter={{
-    title: brand.siteTitle,
-    description: brand.siteDescription,
-    template: 'splash',
-    tableOfContents: false,
-    prev: false,
-    next: false,
-    pagefind: false,
-    head: [{ tag: 'title', content: brand.siteTitle }],
-  }}
->
+<StarlightPage frontmatter={{ ...HOME_FRONTMATTER, pagefind: false }}>
   <HomePage shell />
 </StarlightPage>

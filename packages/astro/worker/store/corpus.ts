@@ -36,6 +36,11 @@ export interface CorpusRow {
   readonly landing: boolean;
   /** Where the navigation lists it, which orders the groups. */
   readonly position: number;
+  /**
+   * Its top-level folder's page, which every reader of the row may open:
+   * a folder's page is read by the readers of the documents below it.
+   */
+  readonly page?: string;
 }
 
 /** A top-level folder's group, or the root's documents'. */
@@ -43,8 +48,8 @@ interface CorpusGroupFacts {
   readonly label: string;
   /** Its heading's anchor in the full index. */
   readonly id: string;
-  /** Its folder's page, or its heading in the full index. */
-  readonly href: string;
+  /** Its heading in the full index, where a group without a page leads. */
+  readonly anchor: string;
 }
 
 export interface StoreCorpus {
@@ -91,11 +96,12 @@ export function storeCorpus(
     nodes: readonly NavigationNode[],
     group: number,
     label: string,
+    page: string | undefined,
     below: readonly string[],
   ) => {
     for (const node of nodes) {
       if (node.kind === 'group') {
-        collect(node.entries, group, label, [...below, node.label]);
+        collect(node.entries, group, label, page, [...below, node.label]);
         continue;
       }
       const document = byHref.get(node.href);
@@ -116,17 +122,18 @@ export function storeCorpus(
         ...(below.length === 0 ? {} : { qualifier: below.join(' / ') }),
         landing: landing.includes(title) || title === label.toLowerCase(),
         position: position++,
+        ...(page === undefined ? {} : { page }),
       });
     }
   };
 
   /*
    * Groups are named as a Git project names them, so two top-level folders
-   * of one name are one group, led by the first one's page, and the
-   * documents at the Drive root are one group under a heading that is no
-   * folder's, which points at its place in the full index.
+   * of one name are one group, and the documents at the Drive root are one
+   * group under a heading that is no folder's. Which folder's page a group
+   * leads to is the reader's (`readerCorpus`).
    */
-  const groupNamed = (label: string, page: string | undefined): number => {
+  const groupNamed = (label: string): number => {
     let group = groupOf.get(label);
     if (group === undefined) {
       group = groups.length;
@@ -134,13 +141,8 @@ export function storeCorpus(
       groups.push({
         label,
         id: folderAnchorId(label),
-        href: page ?? folderAnchorHref(label),
+        anchor: folderAnchorHref(label),
       });
-    } else if (page !== undefined) {
-      const found = groups[group];
-      if (found !== undefined && found.href === folderAnchorHref(found.label)) {
-        groups[group] = { ...found, href: page };
-      }
     }
     return group;
   };
@@ -148,15 +150,17 @@ export function storeCorpus(
     if (node.kind === 'group') {
       collect(
         node.entries,
-        groupNamed(node.label, node.folderPage),
+        groupNamed(node.label),
         node.label,
+        node.folderPage,
         [],
       );
     } else {
       collect(
         [node],
-        groupNamed(ROOT_FOLDER_LABEL, undefined),
+        groupNamed(ROOT_FOLDER_LABEL),
         ROOT_FOLDER_LABEL,
+        undefined,
         [],
       );
     }
@@ -172,6 +176,11 @@ export function storeCorpus(
 /** A group of a reader's corpus. */
 interface ReaderGroup {
   readonly facts: CorpusGroupFacts;
+  /**
+   * Where its card leads: the page of the first of its folders the reader
+   * may open, in the navigation's order, or its heading in the full index.
+   */
+  readonly href: string;
   /** The rows the reader may read, most recently edited first. */
   readonly rows: readonly CorpusRow[];
   /** What the group says of itself, from a row the reader may read. */
@@ -208,26 +217,39 @@ export function readerCorpus(
   if (found === undefined) {
     const classes = new Set(readable);
     const rows = corpus.rows.filter((row) => classes.has(row.class));
-    // Each group's rows, and where the first of them stands in the navigation.
-    const grouped = new Map<number, { rows: CorpusRow[]; first: number }>();
+    // Each group's rows, where the first of them stands in the navigation,
+    // and the page of the first of them that has one.
+    interface Grouped {
+      rows: CorpusRow[];
+      first: number;
+      paged: number;
+      page?: string;
+    }
+    const grouped = new Map<number, Grouped>();
     for (const row of rows) {
-      const group = grouped.get(row.group);
+      let group = grouped.get(row.group);
       if (group === undefined) {
-        grouped.set(row.group, { rows: [row], first: row.position });
-      } else {
-        group.rows.push(row);
-        group.first = Math.min(group.first, row.position);
+        group = { rows: [], first: Infinity, paged: Infinity };
+        grouped.set(row.group, group);
+      }
+      group.rows.push(row);
+      group.first = Math.min(group.first, row.position);
+      if (row.page !== undefined && row.position < group.paged) {
+        group.paged = row.position;
+        group.page = row.page;
       }
     }
     const groups = [...grouped.entries()]
       .sort(([, left], [, right]) => left.first - right.first)
-      .map(([index, { rows: list }]): ReaderGroup => {
+      .map(([index, group]): ReaderGroup => {
         const facts = corpus.groups[index] as CorpusGroupFacts;
+        const list = group.rows;
+        const href = group.page ?? facts.anchor;
         // The newest landing row the reader may read speaks for the group.
         const description = list.find((row) => row.landing)?.description;
         return description === undefined
-          ? { facts, rows: list }
-          : { facts, rows: list, description };
+          ? { facts, href, rows: list }
+          : { facts, href, rows: list, description };
       });
     found = { rows, groups };
     byClasses.set(key, found);

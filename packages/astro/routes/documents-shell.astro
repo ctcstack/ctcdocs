@@ -13,6 +13,7 @@ import type { StarlightUserConfig } from '@astrojs/starlight/types';
 import { sidebar } from 'virtual:ctcdocs/navigation';
 
 import CorpusIndex from '../components/CorpusIndex.astro';
+import { FULL_INDEX_FRONTMATTER } from '../lib/corpus-pages';
 import { SAMPLE_CORPUS } from '../lib/home-sample';
 import { navigationSampleTree } from '../lib/page-shell';
 
@@ -20,15 +21,7 @@ const { tree } = navigationSampleTree();
 ---
 
 <StarlightPage
-  frontmatter={{
-    title: 'All documents',
-    description:
-      'Every document published to this site, grouped by the folder it comes from.',
-    tableOfContents: false,
-    prev: false,
-    next: false,
-    pagefind: false,
-  }}
+  frontmatter={{ ...FULL_INDEX_FRONTMATTER, pagefind: false }}
   sidebar={[...(sidebar as NonNullable<StarlightUserConfig['sidebar']>), tree]}
 >
   <CorpusIndex groups={SAMPLE_CORPUS.groups} heading={false} />

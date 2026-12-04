@@ -4,16 +4,24 @@ import {
   PAGE_SHELL_KINDS,
   pageShellMarker,
   pageShellValue,
+  siteShellMarker,
 } from '../../lib/page-shell.js';
 import {
   documentPage,
   documentParts,
   folderPage,
   pageShell,
+  siteFilled,
+  siteShell,
   type PageFacts,
 } from './page.js';
 import type { DrawnNavigation } from './navigation.js';
-import { partsObject, TEST_SHELL, testShell } from './test-support.js';
+import {
+  partsObject,
+  TEST_SHELL,
+  testShell,
+  testSiteShell,
+} from './test-support.js';
 
 const PARTS = {
   main: '<p>Body</p>\n<p>More</p>',
@@ -267,5 +275,40 @@ describe('folderPage', () => {
         ORIGIN,
       ),
     ).toThrow(/folder's page was given the document shell/u);
+  });
+});
+
+describe('siteShell', () => {
+  it('fills each slot of its kind, writing values escaped', () => {
+    const documents = siteShell(testSiteShell('documents'), 'documents');
+    expect(
+      siteFilled(
+        documents,
+        { main: '<p>Index</p>', navigation: '<li>Tree</li>' },
+        { 'navigation-hash': '<h>' },
+      ),
+    ).toContain('data-hash="&lt;h&gt;"');
+    expect(() => siteFilled(documents, {}, {})).toThrow(
+      /no navigation-hash for its shell/u,
+    );
+  });
+
+  it('refuses a shell with a slot or a value its kind does not take, or without one it does', () => {
+    const home = testSiteShell('home');
+    expect(() =>
+      siteShell(
+        home.replace('</body>', `${siteShellMarker('main')}</body>`),
+        'home',
+      ),
+    ).toThrow(/home shell has a slot it takes none of: main/u);
+    expect(() =>
+      siteShell(
+        home.replace('</body>', `${pageShellValue('feedback-page')}</body>`),
+        'home',
+      ),
+    ).toThrow(/home shell has a value it takes none of: feedback-page/u);
+    expect(() =>
+      siteShell(home.replace(siteShellMarker('recent'), ''), 'home'),
+    ).toThrow(/no slot for recent/u);
   });
 });

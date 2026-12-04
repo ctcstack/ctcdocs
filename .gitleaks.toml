@@ -26,6 +26,8 @@ paths = [
   '''^test-results/''',
   '''^playwright-report/''',
   '''^blob-report/''',
+  # The fixture project copied for its store build, which Git ignores.
+  '''^fixtures/\.store-project/''',
 ]
 
 [[allowlists]]

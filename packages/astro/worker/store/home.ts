@@ -12,6 +12,7 @@
  * around a count are the components' own. Web-standard only.
  */
 import {
+  CORPUS_REPEATED_TOKENS,
   CORPUS_TEMPLATE_TOKENS,
   editedDateLabel,
   HOME_TEMPLATE_TOKENS,
@@ -66,8 +67,9 @@ function cut(
   name: string,
   text: string,
   tokens: readonly NavigationToken[],
+  repeated: readonly NavigationToken[] = [],
 ): NavigationTemplate {
-  return navigationTemplate(name, text, tokens);
+  return navigationTemplate(name, text, tokens, repeated);
 }
 
 function iconTemplates(icons: ShellIcons): IconTemplates {
@@ -85,7 +87,12 @@ function iconTemplates(icons: ShellIcons): IconTemplates {
 export function corpusTemplates(corpus: ShellCorpus): CorpusTemplates {
   return {
     section: cut('section', corpus.section, CORPUS_TEMPLATE_TOKENS.section),
-    group: cut('group', corpus.group, CORPUS_TEMPLATE_TOKENS.group),
+    group: cut(
+      'group',
+      corpus.group,
+      CORPUS_TEMPLATE_TOKENS.group,
+      CORPUS_REPEATED_TOKENS.group,
+    ),
     entry: cut('entry', corpus.entry, CORPUS_TEMPLATE_TOKENS.entry),
     qualifier: cut(
       'qualifier',
@@ -253,7 +260,7 @@ export function drawHome(
     const [newest] = group.rows;
     const count = group.rows.length;
     cards += fill(templates.card, {
-      href: escaped(group.facts.href),
+      href: escaped(group.href),
       count: escaped(`${count} ${documentsLabel(count)}`),
       ...(newest === undefined ? {} : edited(newest)),
       label: escaped(group.facts.label),

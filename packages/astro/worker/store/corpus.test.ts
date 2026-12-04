@@ -14,6 +14,7 @@ import { storeView } from './view.js';
 
 const TEAM = `store-${CLASS.team}`;
 const POLICIES = 'd'.repeat(16);
+const CREW = 'e'.repeat(16);
 const member = (cls: string) => cls === MEMBERS_CLASS;
 const teamMember = (cls: string) => cls === MEMBERS_CLASS || cls === TEAM;
 const admin = () => true;
@@ -92,7 +93,7 @@ const shape = (mayRead: (cls: string) => boolean) => {
     rows: corpus.rows.map((row) => row.title),
     groups: corpus.groups.map((group) => ({
       label: group.facts.label,
-      href: group.facts.href,
+      href: group.href,
       rows: group.rows.map((row) => row.title),
       description: group.description,
     })),
@@ -152,6 +153,74 @@ describe('readerCorpus', () => {
       rows: ['Welcome'],
       description: undefined,
     });
+  });
+
+  it('leads a group two folders share to the first of their pages its reader may open', () => {
+    const shared: StoreMap = {
+      ...MAP,
+      classes: { ...MAP.classes, [CREW]: { rules: ['crew'] } },
+      folders: {
+        ...MAP.folders,
+        crew: {
+          parent: 'root',
+          label: 'Policies',
+          order: null,
+          address: 'policies-crew',
+          shortId: '0d0d0d',
+        },
+      },
+      documents: {
+        ...MAP.documents,
+        jjjjjj: {
+          ...doc('jjjjjj'),
+          address: 'policies-crew/rota',
+          title: 'Rota',
+          folder: 'crew',
+          class: CREW,
+          modified: '2026-09-01T10:00:00.000Z',
+        },
+      },
+    };
+    const sharedView = storeView(
+      shared,
+      {
+        ...RULES,
+        rules: [
+          ...RULES.rules,
+          { folder: 'crew', readers: ['team@example.com'] },
+        ],
+      },
+      VIEW_NAVIGATION,
+    );
+    const policies = (mayRead: (cls: string) => boolean) =>
+      readerCorpus(sharedView.corpus, mayRead).groups.find(
+        (group) => group.facts.label === 'Policies',
+      );
+    const crew = `store-${CREW}`;
+    const pages = sharedView.navigation.flatMap((node) =>
+      node.kind === 'group' && node.label === 'Policies'
+        ? [node.folderPage]
+        : [],
+    );
+    expect(pages.sort()).toEqual(['/policies-crew/', '/policies/']);
+
+    expect(policies(member)).toMatchObject({
+      href: '/policies/',
+      rows: [{ title: 'Holidays' }],
+    });
+    expect(policies((cls) => cls === crew)).toMatchObject({
+      href: '/policies-crew/',
+      rows: [{ title: 'Rota' }],
+    });
+    const both = policies((cls) => cls === MEMBERS_CLASS || cls === crew);
+    expect(both?.rows.map((row) => row.title)).toEqual(['Holidays', 'Rota']);
+    // A reader of both is led to the folder the navigation lists first.
+    const first = sharedView.navigation.find(
+      (node) => node.kind === 'group' && node.label === 'Policies',
+    );
+    expect(both?.href).toBe(
+      first?.kind === 'group' ? first.folderPage : undefined,
+    );
   });
 
   it('shows a reader who may read nothing no group at all', () => {

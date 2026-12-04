@@ -12,6 +12,7 @@ import * as cheerio from 'cheerio';
 
 import { SAMPLE_TEXT } from './home-sample.js';
 import {
+  CORPUS_REPEATED_TOKENS,
   CORPUS_TEMPLATE_TOKENS,
   HOME_TEMPLATE_TOKENS,
   ICON_TEMPLATE_TOKENS,
@@ -19,6 +20,7 @@ import {
   navigationTemplate,
   navigationToken,
   siteShellMarker,
+  type NavigationToken,
   type ShellCorpus,
   type ShellHome,
   type ShellIcons,
@@ -121,12 +123,15 @@ function iconsOf(
 /** Every template, checked against the tokens it must hold. */
 function checked<T extends object>(
   templates: T,
-  tokens: Readonly<Record<string, readonly string[]>>,
+  tokens: Readonly<Record<string, readonly NavigationToken[]>>,
+  repeated: Readonly<
+    Record<string, readonly NavigationToken[] | undefined>
+  > = {},
 ): T {
   for (const [name, expected] of Object.entries(tokens)) {
     const text = (templates as Record<string, unknown>)[name];
     if (typeof text === 'string') {
-      navigationTemplate(name, text, expected as never);
+      navigationTemplate(name, text, expected, repeated[name]);
     }
   }
   return templates;
@@ -187,7 +192,7 @@ function cutCorpus($: Api, section: Selection, empty: Selection): ShellCorpus {
     icons,
     empty: $.html(one(empty.find('section.corpus'), 'empty indexes')),
   };
-  return checked(corpus, CORPUS_TEMPLATE_TOKENS);
+  return checked(corpus, CORPUS_TEMPLATE_TOKENS, CORPUS_REPEATED_TOKENS);
 }
 
 /** The sample of the index of a reader who may read nothing, taken out. */

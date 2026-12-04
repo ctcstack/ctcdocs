@@ -57,6 +57,7 @@ export function pageShell(html: string, kind: PageShellKind): PageShell {
       MARKERS,
       PAGE_SHELL_MARKERS,
       PAGE_SHELL_KIND_VALUES[kind],
+      PAGE_SHELL_OPTIONAL_VALUES,
     ),
   };
 }
@@ -82,6 +83,8 @@ export function siteShell(html: string, kind: SiteShellKind): SiteShell {
     SITE_MARKERS,
     SITE_SHELL_KIND_MARKERS[kind],
     SITE_SHELL_KIND_VALUES[kind],
+    // A site shell's head is its page's own: every value it holds is filled.
+    new Set(),
   );
   const markers: ReadonlySet<string> = new Set(SITE_SHELL_KIND_MARKERS[kind]);
   for (const slot of cut.slots) {
@@ -117,8 +120,9 @@ export function siteFilled(
 }
 
 /**
- * `html` cut at its slots, which must be among `known`, with every one of
- * `required` and of `required values` present.
+ * `html` cut at its slots: markers among `known`, with every one of
+ * `requiredMarkers`, and values among `required` and `optional`, with
+ * every one of `required`.
  */
 function cutShell(
   html: string,
@@ -126,11 +130,9 @@ function cutShell(
   known: ReadonlySet<string>,
   requiredMarkers: readonly string[],
   required: readonly PageShellValue[],
+  optional: ReadonlySet<PageShellValue>,
 ): { pieces: string[]; slots: Slot[] } {
-  const values: ReadonlySet<string> = new Set([
-    ...required,
-    ...PAGE_SHELL_OPTIONAL_VALUES,
-  ]);
+  const values: ReadonlySet<string> = new Set([...required, ...optional]);
   const pieces: string[] = [];
   const slots: Slot[] = [];
   let start = 0;
