@@ -10,31 +10,11 @@
  * docs/ADR/012-project-configuration-layer.md.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { siteConfiguration } from '../lib/project';
 
 import HomePage from '../components/home/HomePage.astro';
-
-const { brand } = siteConfiguration;
+import { HOME_FRONTMATTER } from '../lib/corpus-pages';
 ---
 
-<StarlightPage
-  frontmatter={{
-    title: brand.siteTitle,
-    description: brand.siteDescription,
-    template: 'splash',
-    tableOfContents: false,
-    /*
-     * An index is a destination, not a step in a sequence. Its "next" link
-     * duplicated the entry pinned at the top of the page.
-     */
-    prev: false,
-    next: false,
-    /*
-     * Starlight composes "<page title> | <site title>", which on this page is
-     * the site's name twice. The tab is given the name once.
-     */
-    head: [{ tag: 'title', content: brand.siteTitle }],
-  }}
->
+<StarlightPage frontmatter={HOME_FRONTMATTER}>
   <HomePage />
 </StarlightPage>

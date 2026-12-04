@@ -159,6 +159,12 @@ describe('drawCorpus', () => {
       }),
     ).toThrow(/entry template has no token for qualifier/u);
     expect(() =>
+      corpusTemplates({
+        ...TEST_CORPUS,
+        group: `${TEST_CORPUS.group}ctcdocs-nav:entries`,
+      }),
+    ).toThrow(/group template has an unexpected token: entries/u);
+    expect(() =>
       homeTemplates({
         ...TEST_HOME,
         card: `${TEST_HOME.card}ctcdocs-nav:folder`,

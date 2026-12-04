@@ -18,6 +18,8 @@ export default [
       'fixtures/project/src/content/docs/_generated/**',
       'fixtures/project/src/assets/generated/**',
       'fixtures/project/src/generated/**',
+      // The fixture project copied and built as a store project.
+      'fixtures/.store-project/**',
     ],
   },
   ...ctcdocsEslintConfig,

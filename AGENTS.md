@@ -150,8 +150,9 @@ pnpm verify
 ```
 
 It covers formatting, lint, types, unit and fixture tests, the fixture project's
-build, its validation, the denial suite against its build, its browser and
-Pagefind checks, and `wrangler deploy --dry-run` for both Workers.
+build, its build as a store project with the shells the site Worker fills, its
+validation, the denial suite against its build, its browser and Pagefind
+checks, and `wrangler deploy --dry-run` for both Workers.
 
 Also useful, and run in CI:
 

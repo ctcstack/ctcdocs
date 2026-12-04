@@ -24,6 +24,15 @@ const { documents } = Astro.props;
 const example = documents[0];
 const isPrivate =
   siteConfiguration.deployment.environments.production.visibility === 'private';
+/*
+ * A store project's site Worker writes each reader's index from what they
+ * may read, so it describes every entry; a Git project's one index holds
+ * back the description of a document not every member reads (ADR-053).
+ */
+const indexes =
+  siteConfiguration.content.mode === 'store'
+    ? 'it lists every document its reader may read, in the order the navigation shows them, with the address of its Markdown version, and describes each one.'
+    : 'it lists every document in the order the navigation shows them, with the address of its Markdown version, and describes each document every member may read.';
 ---
 
 <section aria-labelledby="home-agents" class="agents">
@@ -31,11 +40,9 @@ const isPrivate =
 
   <div class="agents-body">
     <p>
-      Start at <a href="/llms.txt"><code>/llms.txt</code></a>: it lists every
-      document in the order the navigation shows them, with the address of its
-      Markdown version, and describes each document every member may read. A
-      top-level section with a page of its own has an index of its own at the
-      same name under that page.
+      Start at <a href="/llms.txt"><code>/llms.txt</code></a>: {indexes}
+      A top-level section with a page of its own has an index of its own at the same
+      name under that page.
     </p>
 
     <p>

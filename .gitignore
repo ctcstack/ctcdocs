@@ -15,6 +15,9 @@ dist/
 # The access map a build writes for the Worker (ADR-039)
 .ctcdocs/
 
+# The fixture project built as a store project (fixtures/build-store-project.mjs)
+fixtures/.store-project/
+
 # Environment
 .dev.vars
 .env

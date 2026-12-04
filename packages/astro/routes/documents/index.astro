@@ -10,30 +10,18 @@
  * goes with a setting is not an address. See
  * docs/ADR/017-full-index-page.md.
  *
- * The title is the platform's rather than the project's: it names the page's
+ * Its title is the platform's (lib/corpus-pages.ts): it names the page's
  * function, not the deployment, so it carries no project identity to configure.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 
 import CorpusIndex from '../../components/CorpusIndex.astro';
 import { loadCorpus } from '../../lib/corpus';
+import { FULL_INDEX_FRONTMATTER } from '../../lib/corpus-pages';
 
 const corpus = await loadCorpus();
 ---
 
-<StarlightPage
-  frontmatter={{
-    title: 'All documents',
-    description:
-      'Every document published to this site, grouped by the folder it comes from.',
-    tableOfContents: false,
-    /*
-     * An index is a destination rather than a step in a sequence, the way the
-     * home page is.
-     */
-    prev: false,
-    next: false,
-  }}
->
+<StarlightPage frontmatter={FULL_INDEX_FRONTMATTER}>
   <CorpusIndex groups={corpus.groups} heading={false} />
 </StarlightPage>

@@ -457,21 +457,26 @@ const NAVIGATION_TOKEN = new RegExp(
 );
 
 /**
- * `text` cut at its tokens, which must be `expected`, each at least once,
- * as an anchor is both an element's ID and what names it. A template that
- * holds another, or lacks one, was not cut from the markup this code knows.
+ * `text` cut at its tokens, which must be `expected`, each once, but for
+ * those `repeated` names, which may stand more than once: an anchor is both
+ * an element's ID and what names it. A template that holds another, or
+ * lacks one, was not cut from the markup this code knows.
  */
 export function navigationTemplate(
   name: string,
   text: string,
   expected: readonly NavigationToken[],
+  repeated: readonly NavigationToken[] = [],
 ): NavigationTemplate {
   const pieces: string[] = [];
   const tokens: NavigationToken[] = [];
   let start = 0;
   for (const match of text.matchAll(NAVIGATION_TOKEN)) {
     const token = match[1] as NavigationToken;
-    if (!expected.includes(token)) {
+    if (
+      !expected.includes(token) ||
+      (tokens.includes(token) && !repeated.includes(token))
+    ) {
       throw new Error(
         `The navigation's ${name} template has an unexpected token: ${match[1]}.`,
       );
@@ -524,6 +529,16 @@ export const CORPUS_TEMPLATE_TOKENS = {
   Exclude<keyof ShellCorpus, 'icons'>,
   readonly NavigationToken[]
 >;
+
+/** The tokens the full index's templates may hold more than once. */
+export const CORPUS_REPEATED_TOKENS: Readonly<
+  Partial<
+    Record<keyof typeof CORPUS_TEMPLATE_TOKENS, readonly NavigationToken[]>
+  >
+> = {
+  // A folder's group is labelled by its heading, whose ID it names.
+  group: ['id'],
+};
 
 /** The tokens a list's glyphs hold. */
 export const ICON_TEMPLATE_TOKENS = {

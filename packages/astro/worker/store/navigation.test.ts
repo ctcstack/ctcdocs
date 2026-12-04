@@ -83,9 +83,9 @@ describe('navigationTemplates', () => {
     expect(() =>
       navigationTemplates({
         ...TEST_NAVIGATION,
-        next: `${TEST_NAVIGATION.next}ctcdocs-nav:badge`,
+        next: `${TEST_NAVIGATION.next}ctcdocs-nav:label`,
       }),
-    ).toThrow(/next template has an unexpected token: badge/u);
+    ).toThrow(/next template has an unexpected token: label/u);
     expect(() =>
       navigationTemplates({ ...TEST_NAVIGATION, firstGroup: -1 }),
     ).toThrow(/first group/u);
