@@ -39,6 +39,10 @@
     "./access-configuration": {
       "types": "./dist/access-configuration.d.ts",
       "default": "./dist/access-configuration.js"
+    },
+    "./navigation": {
+      "types": "./dist/navigation.d.ts",
+      "default": "./dist/navigation.js"
     }
   },
   "files": [

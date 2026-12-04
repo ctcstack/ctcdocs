@@ -8,8 +8,9 @@
  * read it. With no map, or one kept past its grace, the store admits no one.
  *
  * A document's page is the build's shell of its kind with the parts the
- * publish rendered (`page.ts`); until they are rendered, its address
- * answers as unknown. The map lists no folder pages yet, so a folder's
+ * publish rendered (`page.ts`) and the navigation its reader may read
+ * (`navigation.ts`); until they are rendered, its address answers as
+ * unknown. The map lists no folder pages yet, so a folder's
  * address and its permanent link answer as unknown. A file is sent by the
  * one byte range a request asks for. Web-standard only.
  */
@@ -22,6 +23,12 @@ import type { StoreContent, StoreRequest } from '../handler.js';
 import { withPolicy } from '../headers.js';
 import { unavailablePage } from '../pages.js';
 import { sitePath } from '../paths.js';
+import {
+  drawNavigation,
+  navigationTemplates,
+  readerNavigation,
+  type NavigationTemplates,
+} from './navigation.js';
 import {
   documentPage,
   documentParts,
@@ -201,6 +208,27 @@ export function storeContent(options: StoreContentOptions): StoreContent {
     }
   }
 
+  /**
+   * The navigation's templates the build wrote, cut once: they come with
+   * this code. A build without them, or with templates this code cannot
+   * fill, serves no page.
+   */
+  let templates: NavigationTemplates | 'failed' | undefined;
+  function navigationOf(): NavigationTemplates | undefined {
+    if (templates === undefined) {
+      try {
+        if (map.shell === undefined) {
+          throw new Error('The build wrote no navigation.');
+        }
+        templates = navigationTemplates(map.shell.navigation);
+      } catch (error) {
+        templates = 'failed';
+        log({ event: 'store-navigation-failed', error: errorName(error) });
+      }
+    }
+    return templates === 'failed' ? undefined : templates;
+  }
+
   /** The cached copy of `key`, or `undefined`, as when the cache fails. */
   async function cachedText(key: string): Promise<string | undefined> {
     try {
@@ -256,8 +284,10 @@ export function storeContent(options: StoreContentOptions): StoreContent {
   }
 
   async function answer(
-    { request, url, path, notFound, schedule }: StoreRequest,
+    { request, url, path, reader, stale, notFound, schedule }: StoreRequest,
     entry: StoreEntry,
+    view: StoreView,
+    decisions: AccessMapFile,
   ): Promise<Response> {
     const { target } = entry;
     switch (target.kind) {
@@ -281,13 +311,22 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           return notFound();
         }
         schedule(found.stored);
-        if (built === undefined) {
+        const drawing = navigationOf();
+        if (built === undefined || drawing === undefined) {
           return unavailable(path);
         }
+        const navigation = drawNavigation(
+          drawing,
+          readerNavigation(view, (cls) =>
+            mayRead(decisions, reader, cls, stale),
+          ),
+          path,
+        );
         const page = documentPage(
           built,
           found.parts,
           target.facts,
+          navigation,
           map.site.environments.production?.origin ?? url.origin,
         );
         return noStore(
@@ -382,7 +421,7 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         log({ event: 'refused', reader: reader.kind, stale });
         return notFound();
       }
-      return answer(request, entry);
+      return answer(request, entry, view, decisions);
     },
   };
 }

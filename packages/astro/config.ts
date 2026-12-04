@@ -151,6 +151,10 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
   ];
 
   const generatedSidebar = normalizeSidebarLabels(options.sidebar);
+  const sidebar = [
+    ...sidebarPrefix,
+    ...collapseGroups(formatIcons(generatedSidebar)),
+  ];
 
   const starlightConfiguration: StarlightUserConfig = {
     title: brand.siteTitle,
@@ -213,10 +217,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
     // The platform serves its own 404, which searches for the missing address.
     disable404Route: true,
     pagination: true,
-    sidebar: [
-      ...sidebarPrefix,
-      ...collapseGroups(formatIcons(generatedSidebar)),
-    ],
+    sidebar,
     /*
      * A private deployment asks not to be indexed; a public one must not.
      * The built site is one artifact deployed to every environment, so the tag
@@ -285,6 +286,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
     integrations: [
       ctcdocsRoutes({
         navigation: generatedSidebar,
+        sidebar,
         accessRules: site.access !== undefined,
         store: site.content.mode === 'store',
       }),

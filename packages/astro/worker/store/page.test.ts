@@ -11,6 +11,7 @@ import {
   pageShell,
   type PageFacts,
 } from './page.js';
+import type { DrawnNavigation } from './navigation.js';
 import { partsObject, TEST_SHELL, testShell } from './test-support.js';
 
 const PARTS = {
@@ -20,6 +21,13 @@ const PARTS = {
 };
 
 const ORIGIN = 'https://docs.example.com';
+
+const NAVIGATION: DrawnNavigation = {
+  tree: '<li><a href="/guides/alpha/">Alpha</a></li>',
+  previous: '<a href="/" rel="prev">Home</a>',
+  next: '<a href="/guides/beta/" rel="next">Beta</a>',
+  hash: '<hash>',
+};
 
 const FACTS: PageFacts = {
   kind: 'document',
@@ -116,6 +124,7 @@ describe('documentPage', () => {
     pageShell(TEST_SHELL, 'document'),
     PARTS,
     FACTS,
+    NAVIGATION,
     ORIGIN,
   );
 
@@ -146,12 +155,21 @@ describe('documentPage', () => {
     expect(page).not.toContain('ctcdocs-');
   });
 
+  it("places the reader's navigation as it was drawn, and names it as text", () => {
+    expect(page).toContain(`<li>Documentation</li>${NAVIGATION.tree}</ul>`);
+    expect(page).toContain(
+      `<div class="pagination-links">${NAVIGATION.previous}${NAVIGATION.next}</div>`,
+    );
+    expect(page).toContain('<nav data-hash="&lt;hash&gt;">');
+  });
+
   it('names no folder at the root', () => {
     expect(
       documentPage(
         pageShell(TEST_SHELL, 'document'),
         PARTS,
         { ...FACTS, trail: [] },
+        NAVIGATION,
         ORIGIN,
       ),
     ).toContain('<li><a href="/">Home</a></li></ol>');
@@ -173,13 +191,20 @@ describe('documentPage', () => {
         pdfFile: '/files/x/y.pdf',
         pdfFacts: '12 pages · 1.5 MB',
       },
+      NAVIGATION,
       ORIGIN,
     );
     expect(pdf).toContain('<object data="/files/x/y.pdf"></object>');
     expect(pdf).toContain('<span>PDF · 12 pages · 1.5 MB</span>');
 
     expect(() =>
-      documentPage(pageShell(testShell('pdf'), 'pdf'), PARTS, FACTS, ORIGIN),
+      documentPage(
+        pageShell(testShell('pdf'), 'pdf'),
+        PARTS,
+        FACTS,
+        NAVIGATION,
+        ORIGIN,
+      ),
     ).toThrow(/document page was given the pdf shell/u);
     // A view that gave a kind too few facts fails rather than leave a slot.
     expect(() =>
@@ -187,6 +212,7 @@ describe('documentPage', () => {
         pageShell(testShell('pdf'), 'pdf'),
         PARTS,
         { ...FACTS, kind: 'pdf' },
+        NAVIGATION,
         ORIGIN,
       ),
     ).toThrow(/no pdf-file for its shell/u);

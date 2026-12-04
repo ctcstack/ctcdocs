@@ -9,28 +9,60 @@
  * shell, and the frame of its kind. Built with a heading so the frame keeps
  * its contents column, whose list is the document's.
  *
- * The navigation is the build's own, the pages a project writes; the tree of
- * documents is drawn per reader later, as are the previous and next links.
+ * The sidebar is the pages the project writes, then a sample tree, which
+ * the build cuts into the templates the Worker draws each reader's folders
+ * and documents with, and the previous and next links are samples cut the
+ * same way (lib/page-shell-build.ts): Starlight's own markup, so the two
+ * modes draw one navigation.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import type { StarlightUserConfig } from '@astrojs/starlight/types';
 import type { GetStaticPaths } from 'astro';
+import { sidebar } from 'virtual:ctcdocs/navigation';
 
-import { PAGE_SHELL_KINDS, pageShellMarker } from '../lib/page-shell';
+import {
+  NAVIGATION_SAMPLE_HREF,
+  navigationToken,
+  PAGE_SHELL_KINDS,
+  pageShellMarker,
+} from '../lib/page-shell';
 
 export const getStaticPaths = (() =>
   PAGE_SHELL_KINDS.map((kind) => ({
     // The document's shell is the folder's own page.
     params: { kind: kind === 'document' ? undefined : kind },
   }))) satisfies GetStaticPaths;
+
+const label = navigationToken('label');
+const sample = { link: NAVIGATION_SAMPLE_HREF, label };
+// A folder's group, holding a document's link and one with a format's mark.
+const sampleTree = {
+  label,
+  collapsed: true,
+  items: [
+    sample,
+    {
+      ...sample,
+      badge: {
+        text: navigationToken('text'),
+        class: `kb-format kb-format-${navigationToken('format')}`,
+      },
+    },
+  ],
+};
 ---
 
 <StarlightPage
   frontmatter={{
     title: 'Document',
-    prev: false,
-    next: false,
+    prev: sample,
+    next: sample,
     pagefind: false,
   }}
+  sidebar={[
+    ...(sidebar as NonNullable<StarlightUserConfig['sidebar']>),
+    sampleTree,
+  ]}
   headings={[{ depth: 2, slug: 'contents', text: 'Contents' }]}
 >
   <Fragment set:html={pageShellMarker('main')} />

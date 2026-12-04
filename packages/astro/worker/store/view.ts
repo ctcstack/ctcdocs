@@ -25,6 +25,13 @@ import {
 } from '@ctcstack/ctcdocs-sync/store';
 
 import {
+  compareOrderedSiblings,
+  ROOT_FOLDER_LABEL,
+} from '@ctcstack/ctcdocs-core/navigation';
+import { DOCUMENT_FORMAT_BADGES } from '@ctcstack/ctcdocs-core/document-format';
+
+import { normalizeFolderName } from '../../lib/folder-anchor.js';
+import {
   drivePlayerUrl,
   mediaShape,
   pdfFactsLabel,
@@ -66,6 +73,27 @@ export interface StoreEntry {
   readonly target: StoreTarget;
 }
 
+/**
+ * The navigation as the map draws it for every reader: each folder's
+ * folders and documents in the navigation's order, each document with the
+ * class it is decided by. A reader's is the part of it they may read
+ * (`navigation.ts`).
+ */
+export type NavigationNode =
+  | {
+      readonly kind: 'group';
+      readonly label: string;
+      readonly entries: readonly NavigationNode[];
+    }
+  | {
+      readonly kind: 'link';
+      readonly href: string;
+      readonly label: string;
+      /** The mark of a page that is not a Google Doc, as its format names it. */
+      readonly badge?: { readonly format: string; readonly text: string };
+      readonly class: string;
+    };
+
 export interface StoreView {
   /** The readers of each class the entries name beyond members and admins. */
   readonly classes: Readonly<
@@ -73,6 +101,10 @@ export interface StoreView {
   >;
   /** By canonical path, as `canonicalPath` gives it. */
   readonly entries: ReadonlyMap<string, StoreEntry>;
+  /** The groups of the navigation, the root's documents first. */
+  readonly navigation: readonly NavigationNode[];
+  /** Every class a document of the navigation is decided by, sorted. */
+  readonly navigationClasses: readonly string[];
 }
 
 /** The class prefix that keeps a store class apart from a build's. */
@@ -145,10 +177,123 @@ function frameFacts(
   };
 }
 
-/** The view of `map` under the deployed `access` section. */
+/**
+ * The navigation of `map`, as a Git project's generated sidebar has it: the
+ * root's folders, each with its folders and documents in the order the
+ * project's landing titles and its editors' numbers give, after a group of
+ * the root's own documents. A document is listed once its page is served,
+ * and a folder while it holds one.
+ */
+function mapNavigation(
+  map: StoreMap,
+  classOf: ReadonlyMap<string, string>,
+  landingTitles: readonly string[],
+): NavigationNode[] {
+  const folders = new Map<string, string[]>();
+  for (const [id, folder] of Object.entries(map.folders)) {
+    const siblings = folders.get(folder.parent) ?? [];
+    siblings.push(id);
+    folders.set(folder.parent, siblings);
+  }
+  const documents = new Map<string, string[]>();
+  for (const [shortId, document] of Object.entries(map.documents)) {
+    if (document.parts !== undefined) {
+      const siblings = documents.get(document.folder) ?? [];
+      siblings.push(shortId);
+      documents.set(document.folder, siblings);
+    }
+  }
+
+  const link = (shortId: string): NavigationNode => {
+    const document = map.documents[shortId] as MapDocument;
+    const badge = DOCUMENT_FORMAT_BADGES[document.format];
+    return {
+      kind: 'link',
+      href: `/${document.address}/`,
+      label: document.title,
+      ...(badge === undefined
+        ? {}
+        : { badge: { format: document.format, text: badge } }),
+      class: classOf.get(shortId) ?? ADMINS_CLASS,
+    };
+  };
+  const documentSibling = (shortId: string) => {
+    const document = map.documents[shortId] as MapDocument;
+    return {
+      sibling: {
+        id: document.googleFileId,
+        kind: 'document' as const,
+        order: document.order,
+        label: document.title,
+      },
+      node: () => link(shortId),
+    };
+  };
+  const visited = new Set<string>();
+  const group = (id: string): NavigationNode | undefined => {
+    const folder = map.folders[id];
+    // A folder met twice, which only a broken map has, is listed once.
+    if (folder === undefined || visited.has(id)) {
+      return undefined;
+    }
+    visited.add(id);
+    const entries = [
+      ...(folders.get(id) ?? []).map((child) => ({
+        sibling: {
+          id: child,
+          kind: 'folder' as const,
+          order: map.folders[child]?.order ?? null,
+          label: map.folders[child]?.label ?? '',
+        },
+        node: () => group(child),
+      })),
+      ...(documents.get(id) ?? []).map(documentSibling),
+    ]
+      .sort((left, right) =>
+        compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
+      )
+      .flatMap((entry) => entry.node() ?? []);
+    return entries.length === 0
+      ? undefined
+      : { kind: 'group', label: normalizeFolderName(folder.label), entries };
+  };
+
+  const groups = (folders.get(map.root) ?? [])
+    .map((id) => ({
+      sibling: {
+        id,
+        kind: 'folder' as const,
+        order: map.folders[id]?.order ?? null,
+        label: map.folders[id]?.label ?? '',
+      },
+      id,
+    }))
+    .sort((left, right) =>
+      compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
+    )
+    .flatMap(({ id }) => group(id) ?? []);
+  const rootDocuments = (documents.get(map.root) ?? [])
+    .map(documentSibling)
+    .sort((left, right) =>
+      compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
+    )
+    .map((entry) => entry.node());
+  return rootDocuments.length === 0
+    ? groups
+    : [
+        { kind: 'group', label: ROOT_FOLDER_LABEL, entries: rootDocuments },
+        ...groups,
+      ];
+}
+
+/**
+ * The view of `map` under the deployed `access` section, its navigation
+ * ordered by the project's landing titles.
+ */
 export function storeView(
   map: StoreMap,
   access: AccessRules | undefined,
+  landingTitles: readonly string[],
 ): StoreView {
   const deployed = deployedAccess(
     { root: map.root, folders: map.folders },
@@ -233,5 +378,25 @@ export function storeView(
     redirect(`/${address}/`, shortId);
   }
 
-  return { classes, entries };
+  const classOf = new Map(
+    [...pageClass].map(([shortId, page]) => [shortId, page.class] as const),
+  );
+  const navigation = mapNavigation(map, classOf, landingTitles);
+  const navigationClasses = new Set<string>();
+  const collect = (nodes: readonly NavigationNode[]) => {
+    for (const node of nodes) {
+      if (node.kind === 'group') {
+        collect(node.entries);
+      } else {
+        navigationClasses.add(node.class);
+      }
+    }
+  };
+  collect(navigation);
+  return {
+    classes,
+    entries,
+    navigation,
+    navigationClasses: [...navigationClasses].sort(),
+  };
 }

@@ -9,6 +9,8 @@
  */
 import type { AgentDocumentFormat } from '@ctcstack/ctcdocs-core/document-format';
 
+import type { ShellNavigation } from '../lib/page-shell.js';
+
 export type { AgentDocumentFormat };
 
 export const MEMBERS_CLASS = 'members';
@@ -146,6 +148,15 @@ export interface AccessMapFile {
     };
   };
   readonly csp: { readonly scriptHashes: readonly string[] };
+  /**
+   * What a store project's Worker draws each reader's navigation with
+   * (ADR-053): the project's landing titles, which order a folder's
+   * documents, and the templates its shells were cut into.
+   */
+  readonly shell?: {
+    readonly landingTitles: readonly string[];
+    readonly navigation: ShellNavigation;
+  };
   readonly enabled: boolean;
   readonly admins: readonly string[];
   readonly classes: Readonly<

@@ -19,6 +19,7 @@ import {
   GAMMA_PARTS,
   GAMMA_PARTS_TEXT,
   MD_HASH,
+  LANDING_TITLES,
   memoryContent,
   PDF_FILE,
   PDF_PARTS,
@@ -26,6 +27,7 @@ import {
   SHARED_IMAGE,
   SHORT_ID,
   STORE_MAP,
+  TEST_NAVIGATION,
   testShell,
   VIDEO_PARTS,
   VIDEO_PARTS_TEXT,
@@ -52,6 +54,7 @@ const map: AccessMapFile = {
     insights: { enabled: false, retentionDays: 90 },
   },
   csp: { scriptHashes: [] },
+  shell: { landingTitles: LANDING_TITLES, navigation: TEST_NAVIGATION },
   enabled: true,
   admins: ['admins@example.com'],
   classes: {
@@ -114,7 +117,7 @@ beforeAll(async () => {
 function gate(
   overrides: Partial<WorkerContext> = {},
   /** `null`: the store has no map. */
-  view: StoreView | null = storeView(STORE_MAP, ACCESS),
+  view: StoreView | null = storeView(STORE_MAP, ACCESS, LANDING_TITLES),
   store: Partial<StoreContentOptions> = {},
 ): WorkerContext & { events: unknown[] } {
   const events: unknown[] = [];
@@ -344,6 +347,79 @@ describe('a store project behind the gate', () => {
     expect(await head.text()).toBe('');
   });
 
+  it('draws the navigation each reader may read, and names no document they may not', async () => {
+    const member = await (await get('/guides/handbook/', 'user-member')).text();
+    expect(member).toContain(
+      '<a href="/guides/handbook/" class="l" aria-current="page"><span>Handbook</span>',
+    );
+    expect(member).toContain('<span>Talk</span>');
+    expect(member).not.toMatch(/Beta|Gamma|Team/u);
+    expect(member).toContain(
+      '<a href="/about/" rel="prev"><span class="link-title">About this site</span></a>',
+    );
+    expect(member).toContain(
+      '<a href="/guides/talk/" rel="next"><span class="link-title">Talk</span></a>',
+    );
+
+    const team = await (await get('/guides/team/beta/', 'user-team')).text();
+    expect(team).toContain(
+      '<details class="g" open><summary><span class="large">Team</span>',
+    );
+    expect(team).toContain(
+      '<a href="/guides/team/beta/" class="l" aria-current="page"><span>Beta</span>',
+    );
+    expect(team).not.toContain('Gamma');
+    expect(team).toContain(
+      '<a href="/guides/handbook/" rel="next"><span class="link-title">Handbook</span></a>',
+    );
+    // Two readers, two trees, each named apart.
+    const hash = (html: string) => /data-hash="([^"]+)"/u.exec(html)?.[1];
+    expect(hash(member)).not.toBe(hash(team));
+
+    const admin = await (await get('/guides/handbook/', 'user-admin')).text();
+    expect(admin).toContain('<span>Gamma</span>');
+  });
+
+  it('draws only what every member reads while the directory is stale', async () => {
+    const stale = gate({
+      snapshot: async () => snapshot(NOW - 7 * 24 * 60 * 60_000),
+    });
+    const page = await (
+      await get('/guides/handbook/', 'user-team', stale)
+    ).text();
+    expect(page).toContain('<span>Handbook</span>');
+    expect(page).not.toContain('Beta');
+  });
+
+  it('admits no one to a page when the build wrote no navigation it can draw', async () => {
+    const withoutShell = Object.fromEntries(
+      Object.entries(map).filter(([key]) => key !== 'shell'),
+    ) as unknown as AccessMapFile;
+    for (const broken of [
+      withoutShell,
+      {
+        ...map,
+        shell: {
+          landingTitles: [],
+          navigation: { ...TEST_NAVIGATION, link: '<li></li>' },
+        },
+      },
+    ]) {
+      const context = gate({}, undefined, { map: broken });
+      const pages = [
+        await get('/guides/handbook/', 'user-member', context),
+        await get('/guides/talk/', 'user-member', context),
+      ];
+      expect(pages.map((page) => page.status)).toEqual([503, 503]);
+      expect(
+        context.events.filter(
+          (event) =>
+            (event as { event?: string }).event === 'store-navigation-failed',
+        ),
+      ).toHaveLength(1);
+    }
+  });
+
   it('places a PDF and a recording in the shell of their frame', async () => {
     const shells: string[] = [];
     const context = gate({}, undefined, {
@@ -420,6 +496,7 @@ describe('a store project behind the gate', () => {
             documents: { ...STORE_MAP.documents, [SHORT_ID.video]: document },
           },
           ACCESS,
+          LANDING_TITLES,
         ),
         {
           shell: async (asked) => {

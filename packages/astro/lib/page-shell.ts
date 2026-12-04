@@ -7,8 +7,9 @@
  * The shell holds two kinds of slot, neither of which any other markup of
  * the build writes:
  *
- * - a marker, an HTML comment, where markup goes: the document's parts and
- *   its folder trail;
+ * - a marker, an HTML comment, where markup goes: the document's parts, its
+ *   folder trail, and the navigation and the previous and next links drawn
+ *   for its reader;
  * - a value, a bare token, where text goes, in an element or an attribute:
  *   its title, its address and when it was edited. The Worker writes the
  *   text escaped, which is safe in either place.
@@ -54,6 +55,14 @@ export const PAGE_SHELL_MARKERS = [
   'main',
   /** Its contents list, in the wide and the narrow layout alike. */
   'contents',
+  /**
+   * The folders and documents its reader may read, after the groups of the
+   * pages the project writes.
+   */
+  'navigation',
+  /** The links to the documents before and after it, in that order. */
+  'previous',
+  'next',
 ] as const;
 
 /** The slots that take text. */
@@ -82,6 +91,11 @@ export const PAGE_SHELL_VALUES = [
   /** Where Drive's player plays a recording, and a video's shape. */
   'media-player',
   'media-shape',
+  /**
+   * What names the navigation its reader has, so a browser restores the
+   * groups a reader opened only in the same tree.
+   */
+  'navigation-hash',
 ] as const;
 
 /** The values a project's shell may leave out. */
@@ -98,6 +112,7 @@ const COMMON_VALUES = [
   'permanent-link',
   'source',
   'source-label',
+  'navigation-hash',
 ] as const satisfies readonly PageShellValue[];
 
 /** The values each kind of shell holds, apart from the optional ones. */
@@ -148,3 +163,105 @@ export function pageShellKind(url: URL): PageShellKind | undefined {
 export function isPageShell(url: URL): boolean {
   return pageShellKind(url) !== undefined;
 }
+
+/**
+ * The navigation's pieces as the build drew them, which the site Worker
+ * fills for each reader: Starlight's own markup, cut from a sample tree the
+ * shell is built with, so the two modes draw one sidebar. Each template
+ * holds the tokens `NAVIGATION_TEMPLATE_TOKENS` names for it, and no others.
+ */
+export interface ShellNavigation {
+  /**
+   * A folder's group: `open`, `label` and `index`, then `entries`, where
+   * its folders and documents go.
+   */
+  readonly group: string;
+  /** A document's link: `href`, `attributes`, `label` and `badge`. */
+  readonly link: string;
+  /** A format's mark on a link: `format` and `text`. */
+  readonly badge: string;
+  /** The previous and the next link: `href` and `label`. */
+  readonly previous: string;
+  readonly next: string;
+  /**
+   * The index the first group the Worker draws takes: one after the groups
+   * of the pages the project writes, which keep theirs.
+   */
+  readonly firstGroup: number;
+  /**
+   * The links to the pages the project writes, in the sidebar's order,
+   * which come before the documents in the previous and next links.
+   */
+  readonly links: readonly { readonly href: string; readonly title: string }[];
+}
+
+/** The tokens the navigation's templates hold. */
+export type NavigationToken =
+  | 'open'
+  | 'label'
+  | 'index'
+  | 'entries'
+  | 'href'
+  | 'attributes'
+  | 'badge'
+  | 'format'
+  | 'text';
+
+/** The token of `name`, as a navigation template holds it. */
+export function navigationToken(name: NavigationToken): string {
+  return `ctcdocs-nav:${name}`;
+}
+
+/** The address the sample tree's links name, which no document has. */
+export const NAVIGATION_SAMPLE_HREF = '/_shell/ctcdocs-nav-href/';
+
+/** A template cut at its tokens: one piece more than tokens. */
+export interface NavigationTemplate {
+  readonly pieces: readonly string[];
+  readonly tokens: readonly NavigationToken[];
+}
+
+const NAVIGATION_TOKEN = /ctcdocs-nav:([a-z]+)/gu;
+
+/**
+ * `text` cut at its tokens, which must be `expected`, each once. A template
+ * that holds another, or lacks one, was not cut from the markup this code
+ * knows.
+ */
+export function navigationTemplate(
+  name: string,
+  text: string,
+  expected: readonly NavigationToken[],
+): NavigationTemplate {
+  const pieces: string[] = [];
+  const tokens: NavigationToken[] = [];
+  let start = 0;
+  for (const match of text.matchAll(NAVIGATION_TOKEN)) {
+    const token = match[1] as NavigationToken;
+    if (!expected.includes(token) || tokens.includes(token)) {
+      throw new Error(
+        `The navigation's ${name} template has an unexpected token: ${match[1]}.`,
+      );
+    }
+    tokens.push(token);
+    pieces.push(text.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  pieces.push(text.slice(start));
+  const missing = expected.find((token) => !tokens.includes(token));
+  if (missing !== undefined) {
+    throw new Error(
+      `The navigation's ${name} template has no token for ${missing}.`,
+    );
+  }
+  return { pieces, tokens };
+}
+
+/** The tokens each of the navigation's templates holds. */
+export const NAVIGATION_TEMPLATE_TOKENS = {
+  group: ['open', 'label', 'index', 'entries'],
+  link: ['href', 'attributes', 'label', 'badge'],
+  badge: ['format', 'text'],
+  previous: ['href', 'label'],
+  next: ['href', 'label'],
+} as const satisfies Record<string, readonly NavigationToken[]>;

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
 
 import { accessMapPath, writeBuildOutput } from './lib/build-output.js';
-import { placeShellContents } from './lib/page-shell-build.js';
+import { placeShellSlots } from './lib/page-shell-build.js';
 
 export function ctcdocsAccessOutput(): AstroIntegration {
   let projectRoot = process.cwd();
@@ -30,11 +30,12 @@ export function ctcdocsAccessOutput(): AstroIntegration {
       },
       'astro:build:done': async ({ dir, logger }) => {
         // Before the map reads the pages: the shell's bytes change here.
-        await placeShellContents(fileURLToPath(dir), siteUrl);
+        const navigation = await placeShellSlots(fileURLToPath(dir), siteUrl);
         const summary = await writeBuildOutput({
           projectRoot,
           distRoot: fileURLToPath(dir),
           warn: (message) => logger.warn(message),
+          navigation,
         });
         logger.info(
           `Access map written: ${summary.files} files in ${summary.classes} classes; search pages by class ${JSON.stringify(summary.bundles)}.`,

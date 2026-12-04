@@ -1,14 +1,23 @@
 /**
- * The order siblings take in the generated navigation.
+ * The order siblings take in the generated navigation, read from their
+ * Drive names.
  *
- * One function decides it, and the generated sidebar is the only thing that
- * consumes it: order is navigation, not content, so it reaches no document
- * frontmatter, no slug, and no content hash. Starlight's previous and next
- * links follow the sidebar, so they follow this too.
+ * Core decides it (`@ctcstack/ctcdocs-core/navigation`), for the generated
+ * sidebar and the folder pages here and for a store project's navigation in
+ * the site Worker (ADR-053): order is navigation, not content, so it reaches
+ * no document frontmatter, no slug, and no content hash. Starlight's previous
+ * and next links follow the sidebar, so they follow this too.
  *
  * See docs/ADR/013-editorial-navigation-order.md and
  * docs/ADR/019-folders-before-documents.md.
  */
+import {
+  compareOrderedSiblings,
+  isLandingTitle,
+  type OrderedSibling,
+  siblingTier,
+} from '@ctcstack/ctcdocs-core/navigation';
+
 import type {
   InventoryIssue,
   InventorySelection,
@@ -17,6 +26,8 @@ import {
   hasUnrecognizedOrderPrefix,
   parseOrderedLabel,
 } from './ordered-label.js';
+
+export { isLandingTitle };
 
 export interface NavigationSibling {
   /** Google Drive identifier, which is the final tie-break. */
@@ -27,90 +38,26 @@ export interface NavigationSibling {
   kind: 'folder' | 'document';
 }
 
-interface SortKey {
-  /** 0 landing document, 1 numbered, 2 everything else. */
-  tier: 0 | 1 | 2;
-  /**
-   * Position within the tier: the landing precedence, the number, or — among
-   * the unnumbered rest — folders before documents.
-   */
-  rank: number;
-  label: string;
-}
-
-/*
- * Among siblings nobody numbered, folders come first, the way a file browser
- * lists them: a reader scanning a folder sees its divisions before its pages.
- * An editor's number and the landing document still outrank this, because
- * both are decisions someone made and this is only a default. See
- * docs/ADR/019-folders-before-documents.md.
- */
-const UNNUMBERED_KIND_RANK = { folder: 0, document: 1 } as const;
-
-function landingRank(
-  title: string,
-  landingTitles: readonly string[],
-): number | undefined {
-  const wanted = title.toLocaleLowerCase('en');
-  const rank = landingTitles.findIndex(
-    (candidate) => candidate.toLocaleLowerCase('en') === wanted,
-  );
-  return rank === -1 ? undefined : rank;
-}
-
-/**
- * Whether a title is one of the project's landing titles, whatever its case.
- * A folder holding a document with such a title shows it in place of its own
- * page (ADR-035).
- */
-export function isLandingTitle(
-  title: string,
-  landingTitles: readonly string[],
-): boolean {
-  return landingRank(title, landingTitles) !== undefined;
-}
-
-function sortKey(
-  sibling: NavigationSibling,
-  landingTitles: readonly string[],
-): SortKey {
+/** A sibling as core orders it: its number and label read from its name. */
+function ordered(sibling: NavigationSibling): OrderedSibling {
   const { order, label } = parseOrderedLabel(sibling.name);
-  if (order !== null) {
-    return { tier: 1, rank: order, label };
-  }
-  const landing =
-    sibling.kind === 'document' ? landingRank(label, landingTitles) : undefined;
-  return landing === undefined
-    ? { tier: 2, rank: UNNUMBERED_KIND_RANK[sibling.kind], label }
-    : { tier: 0, rank: landing, label };
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
+  return { id: sibling.id, kind: sibling.kind, order, label };
 }
 
 /**
- * A total order, so a set of siblings sorts the same however Drive happened to
- * list it. The label collation locale is pinned for the same reason: an
- * unqualified comparison follows the build machine's locale, and these names
- * are multilingual.
+ * A total order over Drive siblings, as core's order applies it to their
+ * parsed names; see `@ctcstack/ctcdocs-core/navigation`.
  */
 export function compareNavigationSiblings(
   left: NavigationSibling,
   right: NavigationSibling,
   landingTitles: readonly string[],
 ): number {
-  const leftKey = sortKey(left, landingTitles);
-  const rightKey = sortKey(right, landingTitles);
-  return (
-    leftKey.tier - rightKey.tier ||
-    leftKey.rank - rightKey.rank ||
-    leftKey.label.localeCompare(rightKey.label, 'en', {
-      numeric: true,
-      sensitivity: 'base',
-    }) ||
-    compareText(left.id, right.id)
-  );
+  return compareOrderedSiblings(ordered(left), ordered(right), landingTitles);
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /**
@@ -154,12 +101,13 @@ export function findNavigationOrderIssues(
     let usesConvention = false;
 
     for (const sibling of siblings) {
-      const key = sortKey(sibling, landingTitles);
-      if (key.tier !== 2) {
+      const parsed = ordered(sibling);
+      const tier = siblingTier(parsed, landingTitles);
+      if (tier !== 2) {
         usesConvention = true;
       }
-      if (key.tier === 1) {
-        const holder = claimedOrders.get(key.rank);
+      if (tier === 1 && parsed.order !== null) {
+        const holder = claimedOrders.get(parsed.order);
         if (holder) {
           issues.push({
             code: 'duplicate_navigation_order',
@@ -167,10 +115,10 @@ export function findNavigationOrderIssues(
             relatedId: holder,
           });
         } else {
-          claimedOrders.set(key.rank, sibling.id);
+          claimedOrders.set(parsed.order, sibling.id);
         }
       }
-      if (key.tier === 0) {
+      if (tier === 0) {
         if (landingHolder) {
           issues.push({
             code: 'multiple_landing_documents',
