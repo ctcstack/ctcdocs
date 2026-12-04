@@ -445,8 +445,10 @@ a parser keeps inert: `main`, the body; `contents`, its second- and
 third-level headings as a plain nested list; and `head`, its title and
 description as the head's `meta` lines; the page's `<title>`, which frames
 the title with the site's, is the shell's. No part holds the end tag of a
-template, so the Worker finds each by its place. CI renders each of the fixture's Google Docs and compares the
-body with the page the build makes, apart from images.
+template, so the Worker finds each by its place, and a part read from the
+bucket is shown only when its bytes have the hash its key names. CI renders
+each of the fixture's Google Docs and compares the body with the page the
+build makes, apart from images.
 
 A link shows the target's address only when the target's rules are among
 the linking document's and no move of the target waits, which holds
@@ -578,7 +580,8 @@ either order.
   served as in a Git project; any other is the store's;
 - it streams the shell with the document's parts and the navigation drawn
   for the reader's classes, as `private, no-store`. Parts are kept in the
-  Cache API by their name once the request is decided.
+  Cache API by their name once the request is decided, written after the
+  response.
 
 **The shell is one page the build makes,** at `/_shell/`, only in a store
 project: Starlight's frame and the platform's components, with slots where

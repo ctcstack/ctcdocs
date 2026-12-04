@@ -418,9 +418,9 @@ const sealedPart = (html: string) =>
 
 /**
  * The stored object: each part in a `<template>`, which a parser keeps
- * inert, in this order, each ended by its end tag and a newline. No part holds that
- * end tag, so the site Worker finds each part by its place without parsing
- * HTML.
+ * inert, in this order, each ended by its end tag and a newline. No part
+ * holds that end tag, so the site Worker finds each part by its place
+ * without parsing HTML (worker/store/page.ts).
  */
 function partsDocument(parts: {
   main: string;

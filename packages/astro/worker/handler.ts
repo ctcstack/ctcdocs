@@ -153,6 +153,8 @@ export interface StoreRequest {
   readonly stale: boolean;
   /** The site's answer to an unknown address. */
   readonly notFound: () => Promise<Response>;
+  /** Lets a cache write finish after the response, as `waitUntil` does. */
+  readonly schedule: (write: Promise<void>) => void;
 }
 
 /**
@@ -180,6 +182,11 @@ export interface WorkerContext {
   readonly state?: StateContext | undefined;
   /** Present in a store project. */
   readonly store?: StoreContent | undefined;
+  /**
+   * Lets a write finish after the response, as `waitUntil` does. Without
+   * it the write runs on, unawaited.
+   */
+  readonly schedule?: ((write: Promise<void>) => void) | undefined;
 }
 
 function cookies(request: Request): Map<string, string> {
@@ -795,7 +802,15 @@ async function route(
   if (fileClass === undefined) {
     const notFound = () => notFoundPage(context, environment.origin);
     return context.store
-      ? context.store.serve({ request, url, path, reader, stale, notFound })
+      ? context.store.serve({
+          request,
+          url,
+          path,
+          reader,
+          stale,
+          notFound,
+          schedule: context.schedule ?? (() => undefined),
+        })
       : notFound();
   }
   if (!mayRead(map, reader, fileClass, stale)) {

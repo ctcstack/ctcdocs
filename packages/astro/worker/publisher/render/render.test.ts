@@ -8,6 +8,7 @@ import {
 } from 'rehype-expressive-code';
 import { describe, expect, it } from 'vitest';
 
+import { documentParts } from '../../store/page.js';
 import { documentRenderer } from './render.js';
 import { RENDER_CHECK, renderCheck } from './render-check.test-support.js';
 import {
@@ -185,6 +186,13 @@ describe('a rendered document', () => {
         '',
       ].join('\n'),
     );
+    // The site Worker finds each part where the renderer put it.
+    expect(documentParts(rendered.parts)).toEqual({
+      main: rendered.main,
+      contents:
+        '<ul><li><a href="#one">One</a><ul><li><a href="#one-a">One a</a></li></ul></li><li><a href="#two--more">Two &#x26; more</a></li></ul>',
+      head: '<meta property="og:title" content="Alpha &#x22;A&#x22; <b>"><meta name="description" content="Plain &#x26; short."><meta property="og:description" content="Plain &#x26; short.">',
+    });
   });
 
   it('leaves no end tag of a template inside a part', async () => {
@@ -198,6 +206,10 @@ describe('a rendered document', () => {
 
     expect(rendered.parts.match(/<\/template/giu)).toHaveLength(3);
     expect(rendered.parts.endsWith('</template>\n')).toBe(true);
+    const parts = documentParts(rendered.parts);
+    // Each part is found whole: the hostile text stays inside its own.
+    expect(parts?.head.startsWith('<meta property="og:title"')).toBe(true);
+    expect(parts?.contents).toBe('');
   });
 
   it('gives the same bytes for the same input', async () => {

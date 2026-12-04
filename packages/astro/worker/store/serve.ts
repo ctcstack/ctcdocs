@@ -13,6 +13,8 @@
  * permanent link answer as unknown. A file is sent by the one byte range a
  * request asks for. Web-standard only.
  */
+import { htmlKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
+
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead } from '../decide.js';
 import type { StoreContent, StoreRequest } from '../handler.js';
@@ -175,40 +177,64 @@ export function storeContent(options: StoreContentOptions): StoreContent {
   const unavailable = (path: string) =>
     noStore(path, unavailablePage(map.site.title, UNAVAILABLE));
 
-  /** The shell, cut once an isolate: a deploy replaces both together. */
-  let shell: PageShell | undefined;
+  /**
+   * The shell, cut once an isolate: a deploy replaces both together. The
+   * read is shared by the requests that wait for it, and one that fails is
+   * dropped, so the next request reads it again.
+   */
+  let shell: Promise<PageShell> | undefined;
   async function frame(): Promise<PageShell | undefined> {
+    shell ??= options.shell().then(pageShell);
+    const reading = shell;
     try {
-      shell ??= pageShell(await options.shell());
-      return shell;
+      return await reading;
     } catch (error) {
+      if (shell === reading) {
+        shell = undefined;
+      }
       log({ event: 'store-shell-failed', error: errorName(error) });
+      return undefined;
+    }
+  }
+
+  /** The cached copy of `key`, or `undefined`, as when the cache fails. */
+  async function cachedText(key: string): Promise<string | undefined> {
+    try {
+      const cached = await cache?.match(cacheRequest(key));
+      return cached?.ok ? await cached.text() : undefined;
+    } catch (error) {
+      log({ event: 'store-parts-cache-failed', error: errorName(error) });
       return undefined;
     }
   }
 
   /**
    * A document's parts, from the cache or the bucket, and the cache write
-   * that keeps them, which runs while the page is assembled. Parts not
-   * shaped as the renderer writes them are never shown or kept.
+   * that keeps them, which runs on after the response. Parts not shaped as
+   * the renderer writes them, or whose bytes do not have the hash their key
+   * names, are never shown or kept; only checked parts are cached.
    */
   async function partsOf(
     key: string,
+    shortId: string,
   ): Promise<{ parts: DocumentParts; stored: Promise<void> } | undefined> {
-    const cached = await cache?.match(cacheRequest(key));
-    if (cached?.ok) {
-      const parts = documentParts(await cached.text());
-      if (parts !== undefined) {
-        return { parts, stored: Promise.resolve() };
-      }
+    const cached = await cachedText(key);
+    const parts = cached === undefined ? undefined : documentParts(cached);
+    if (parts !== undefined) {
+      return { parts, stored: Promise.resolve() };
     }
     const object = await content.read(key);
     if (object === undefined || object === 'unchanged') {
       return undefined;
     }
-    const text = await new Response(object.body).text();
-    const parts = documentParts(text);
-    if (parts === undefined) {
+    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+    if (htmlKey(shortId, await sha256Hex(bytes)) !== key) {
+      log({ event: 'store-parts-mismatch' });
+      return undefined;
+    }
+    const text = new TextDecoder().decode(bytes);
+    const read = documentParts(text);
+    if (read === undefined) {
       log({ event: 'store-parts-malformed' });
       return undefined;
     }
@@ -222,11 +248,11 @@ export function storeContent(options: StoreContentOptions): StoreContent {
     })().catch((error: unknown) => {
       log({ event: 'store-parts-cache-failed', error: errorName(error) });
     });
-    return { parts, stored };
+    return { parts: read, stored };
   }
 
   async function answer(
-    { request, url, path, notFound }: StoreRequest,
+    { request, url, path, notFound, schedule }: StoreRequest,
     entry: StoreEntry,
   ): Promise<Response> {
     const { target } = entry;
@@ -244,31 +270,28 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           return notFound();
         }
         const [found, built] = await Promise.all([
-          partsOf(target.parts),
+          partsOf(target.parts, target.facts.shortId),
           frame(),
         ]);
         if (found === undefined) {
           return notFound();
         }
-        try {
-          if (built === undefined) {
-            return unavailable(path);
-          }
-          const page = documentPage(
-            built,
-            found.parts,
-            target.facts,
-            map.site.environments.production?.origin ?? url.origin,
-          );
-          return noStore(
-            path,
-            new Response(request.method === 'HEAD' ? null : page, {
-              headers: { 'Content-Type': 'text/html; charset=utf-8' },
-            }),
-          );
-        } finally {
-          await found.stored;
+        schedule(found.stored);
+        if (built === undefined) {
+          return unavailable(path);
         }
+        const page = documentPage(
+          built,
+          found.parts,
+          target.facts,
+          map.site.environments.production?.origin ?? url.origin,
+        );
+        return noStore(
+          path,
+          new Response(request.method === 'HEAD' ? null : page, {
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          }),
+        );
       }
       case 'markdown': {
         const object = await content.read(target.key);
