@@ -64,6 +64,9 @@
     in Git. Inventory reconciliation stays;
   - ADR-010 in part: the Markdown projection is a stored object without front
     matter, not a page Astro prerenders;
+  - ADR-033 in part: a store build writes no `llms.txt`; the site Worker
+    writes the site's and each top-level section's for each reader, so an
+    entry is described wherever it is listed;
   - ADR-039 in part: the access map is kept by the publish, not bundled into
     the Worker; a class names the rules its readers come from, not a set of
     readers; search is no longer split into Pagefind bundles per class;
@@ -655,7 +658,12 @@ with the project's title and description the map carries. The site's index
 at `/llms.txt` is read by every member, and lists only what its reader may
 read. A top-level folder with a page has its section's index beside it, at
 `llms.txt` under the folder's address, read by the readers of the folder's
-page, and the site's index links to it. Each entry links to the document's
+page, and the site's index links to it; the index finds that page by
+its address, never by the folder's name, which two folders may share.
+An index is drawn from the reader's navigation and nothing else, and kept
+with it per set of classes: the builder files a document it finds in no
+group at the end, so it is given only the documents that navigation
+links. Each entry links to the document's
 Markdown version with its description, which the map holds for every
 document: a reader who may not read a document sees no entry for it, so
 no description is held back, as a Git project's one index for every member

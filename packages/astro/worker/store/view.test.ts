@@ -495,25 +495,22 @@ describe('agent indexes', () => {
       target: { kind: 'index', path: '/guides/llms.txt' },
     });
     expect(view.entries.get('/guides/team/llms.txt')).toBeUndefined();
-    expect(view.sections).toEqual(new Map([['Guides', '/guides/']]));
   });
 
   it('indexes each served document by its address, and no section without a folder page', () => {
     expect(view.indexed.get('guides/handbook')).toEqual({
       title: 'Handbook',
       format: 'pdf',
-      class: MEMBERS_CLASS,
     });
     expect(view.indexed.get('guides/team/beta')).toMatchObject({
       title: 'Beta',
-      class: TEAM,
     });
+    expect(view.indexed.has('guides/alpha')).toBe(false);
     const off = storeView(STORE_MAP, ACCESS, {
       ...VIEW_NAVIGATION,
       folderPages: false,
     });
     expect(off.entries.get('/llms.txt')?.class).toBe(MEMBERS_CLASS);
     expect(off.entries.get('/guides/llms.txt')).toBeUndefined();
-    expect(off.sections.size).toBe(0);
   });
 });

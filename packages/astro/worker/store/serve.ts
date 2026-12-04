@@ -379,7 +379,6 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         const text = agentIndex(
           view,
           readerNavigation(view, reads),
-          reads,
           { title: map.site.title, description: map.shell?.siteDescription },
           target.path,
         );

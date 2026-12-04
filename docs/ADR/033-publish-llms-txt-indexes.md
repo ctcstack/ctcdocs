@@ -2,7 +2,10 @@
 
 - Status: Proposed; superseded in part by
   [ADR-039](039-open-a-folder-only-to-the-google-groups-its-rule-names.md), under which
-  an index describes only documents of its own access class
+  an index describes only documents of its own access class, and by
+  [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
+  for a project in the store mode, whose build writes no index: the site
+  Worker writes each for its reader, listing only what they may read
 - Date: 2026-09-29
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-010 in part: the protected `llms.txt` index it deferred until
