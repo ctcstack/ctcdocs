@@ -6,6 +6,15 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's home page and full index, drawn for each reader
+  (ADR-053).** A store project's site Worker draws the home page's count,
+  start link, folder cards, recently updated documents, full index or its
+  link, and Markdown example, and the full index at `/documents/`, from
+  the map for the reader's classes: a folder appears only while it holds a
+  document its reader may read, and is counted, dated and described by
+  those alone. A store build injects neither page; it renders both over a
+  sample corpus into site shells and cuts their lists into templates the
+  access map carries.
 - **A store project's `llms.txt`, written for each reader (ADR-053).** A
   store project's site Worker writes the site's `llms.txt` and each
   top-level section's from the map's tree, listing only the documents

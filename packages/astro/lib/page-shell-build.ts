@@ -34,10 +34,15 @@ import {
   pageShellMarker,
   pageShellPath,
   pageShellValue,
+  SITE_SHELL_KINDS,
+  siteShellPath,
   type PageShellKind,
+  type ShellCorpus,
+  type ShellHome,
   type ShellListing,
   type ShellNavigation,
 } from './page-shell.js';
+import { withDocumentsSlots, withHomeSlots } from './home-shell-build.js';
 
 type Selection = ReturnType<cheerio.CheerioAPI>;
 
@@ -68,11 +73,23 @@ function marked(html: string, mark: string, token: string): string {
 
 /**
  * The shell's HTML with the sample tree and the sample previous and next
- * links made slots, and the templates cut from them.
+ * links made slots, and the templates cut from them. A page without
+ * previous and next links, as the full index is, has its tree cut alone.
  */
 export function withNavigationSlots(html: string): {
   html: string;
   navigation: ShellNavigation;
+};
+export function withNavigationSlots(
+  html: string,
+  options: { pagination: false },
+): { html: string; navigation: Omit<ShellNavigation, 'previous' | 'next'> };
+export function withNavigationSlots(
+  html: string,
+  { pagination = true }: { pagination?: boolean } = {},
+): {
+  html: string;
+  navigation: Omit<ShellNavigation, 'previous' | 'next'>;
 } {
   const $ = cheerio.load(html);
   const persist = one($('sl-sidebar-state-persist'), 'sidebars');
@@ -146,7 +163,7 @@ export function withNavigationSlots(html: string): {
   sampleItem.replaceWith(pageShellMarker('navigation'));
   persist.attr('data-hash', pageShellValue('navigation-hash'));
 
-  const pagination = (rel: 'prev' | 'next', slot: 'previous' | 'next') => {
+  const paginated = (rel: 'prev' | 'next', slot: 'previous' | 'next') => {
     const found = one($(`.pagination-links a[rel="${rel}"]`), `${slot} links`);
     found.attr('href', navigationToken('href'));
     one(found.find('.link-title'), `${slot} link titles`).text(
@@ -157,21 +174,27 @@ export function withNavigationSlots(html: string): {
     return template;
   };
 
-  const navigation: ShellNavigation = {
+  const tree = {
     group: groupHtml,
     link: linkHtml,
     badge: $.html(badge),
-    previous: pagination('prev', 'previous'),
-    next: pagination('next', 'next'),
     firstGroup,
     links,
   };
+  const navigation: Omit<ShellNavigation, 'previous' | 'next'> &
+    Partial<ShellNavigation> = pagination
+    ? {
+        ...tree,
+        previous: paginated('prev', 'previous'),
+        next: paginated('next', 'next'),
+      }
+    : tree;
   for (const [name, tokens] of Object.entries(NAVIGATION_TEMPLATE_TOKENS)) {
-    navigationTemplate(
-      name,
-      navigation[name as keyof typeof NAVIGATION_TEMPLATE_TOKENS],
-      tokens,
-    );
+    const template =
+      navigation[name as keyof typeof NAVIGATION_TEMPLATE_TOKENS];
+    if (template !== undefined) {
+      navigationTemplate(name, template, tokens);
+    }
   }
   return { html: $.html(), navigation };
 }
@@ -301,6 +324,14 @@ async function replaceFile(path: string, text: string): Promise<void> {
 export interface ShellTemplates {
   readonly navigation: ShellNavigation;
   readonly listing: ShellListing;
+  readonly home: ShellHome;
+  readonly documents: ShellCorpus;
+}
+
+/** The parts of the navigation every shell with a sidebar draws alike. */
+function treeOf(navigation: Omit<ShellNavigation, 'previous' | 'next'>) {
+  const { group, link, badge, firstGroup, links } = navigation;
+  return JSON.stringify({ group, link, badge, firstGroup, links });
 }
 
 /** The shell of `kind` with its slots placed, and its templates. */
@@ -320,8 +351,8 @@ function placedShell(
  * Places the slots in the shells the build wrote, if it wrote them, and
  * takes them out of the sitemaps: only a store project builds them, every
  * kind together. Returns the navigation's templates, which every shell
- * draws alike, and the folder's listing's, or `undefined` when there are
- * no shells.
+ * draws alike, the folder's listing's and the home page's and the full
+ * index's, or `undefined` when there are no shells.
  */
 export async function placeShellSlots(
   distRoot: string,
@@ -333,15 +364,26 @@ export async function placeShellSlots(
       return { kind, path, html: await readIfThere(path) };
     }),
   );
-  const built = pages.filter((page) => page.html !== undefined);
+  const sites = await Promise.all(
+    SITE_SHELL_KINDS.map(async (kind) => {
+      const path = join(distRoot, siteShellPath(kind), 'index.html');
+      return { kind, path, html: await readIfThere(path) };
+    }),
+  );
+  const built = [...pages, ...sites].filter((page) => page.html !== undefined);
   if (built.length === 0) {
     return undefined;
   }
-  if (built.length !== pages.length) {
+  if (built.length !== pages.length + sites.length) {
     throw new Error(
-      `The build wrote ${built.length} of the ${pages.length} page shells.`,
+      `The build wrote ${built.length} of the ${pages.length + sites.length} page shells.`,
     );
   }
+  /*
+   * Every shell is cut before any file is written, so a shell that cannot
+   * be cut leaves the build as Astro wrote it.
+   */
+  const writes: { path: string; html: string }[] = [];
   let navigation: ShellNavigation | undefined;
   let listing: ShellListing | undefined;
   for (const { kind, path, html } of pages) {
@@ -354,7 +396,33 @@ export async function placeShellSlots(
     }
     navigation = placed.navigation;
     listing ??= placed.listing;
-    await replaceFile(path, placed.html);
+    writes.push({ path, html: placed.html });
+  }
+  if (navigation === undefined || listing === undefined) {
+    throw new Error("The build wrote no folder's shell.");
+  }
+  let home: ShellHome | undefined;
+  let documents: ShellCorpus | undefined;
+  for (const { kind, path, html } of sites) {
+    if (kind === 'home') {
+      const placed = withHomeSlots(html ?? '');
+      home = placed.home;
+      writes.push({ path, html: placed.html });
+    } else {
+      const tree = withNavigationSlots(html ?? '', { pagination: false });
+      if (treeOf(tree.navigation) !== treeOf(navigation)) {
+        throw new Error('The page shells draw the navigation differently.');
+      }
+      const placed = withDocumentsSlots(tree.html);
+      documents = placed.corpus;
+      writes.push({ path, html: placed.html });
+    }
+  }
+  if (home === undefined || documents === undefined) {
+    throw new Error('The build wrote no site shells.');
+  }
+  for (const { path, html } of writes) {
+    await replaceFile(path, html);
   }
   if (siteUrl !== undefined) {
     for (const name of await readdir(distRoot)) {
@@ -367,8 +435,5 @@ export async function placeShellSlots(
       }
     }
   }
-  if (navigation === undefined || listing === undefined) {
-    throw new Error("The build wrote no folder's shell.");
-  }
-  return { navigation, listing };
+  return { navigation, listing, home, documents };
 }

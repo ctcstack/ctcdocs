@@ -22,7 +22,7 @@ function patterns(store: boolean, accessRules = false): string[] {
 }
 
 describe('ctcdocsRoutes', () => {
-  it('builds the llms.txt indexes in a Git project and none in a store project, whose Worker writes them for each reader', () => {
+  it('builds the pages that list the corpus in a Git project and none in a store project, whose Worker draws them for each reader', () => {
     const git = patterns(false);
     expect(git).toContain('/llms.txt');
     expect(git).toContain('/[...section]/llms.txt');
@@ -31,6 +31,13 @@ describe('ctcdocsRoutes', () => {
     const store = patterns(true);
     expect(store.filter((pattern) => pattern.endsWith('llms.txt'))).toEqual([]);
     expect(store.some((pattern) => pattern.includes('[...kind]'))).toBe(true);
+    // The home page and the full index are the reader's too.
+    expect(git).toEqual(expect.arrayContaining(['/', '/documents']));
+    expect(store).not.toContain('/');
+    expect(store).not.toContain('/documents');
+    expect(store).toEqual(
+      expect.arrayContaining(['/_shell/home', '/_shell/documents']),
+    );
   });
 
   it('builds the access review only for a project with access rules', () => {

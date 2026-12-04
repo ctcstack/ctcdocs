@@ -9,7 +9,12 @@
  */
 import type { AgentDocumentFormat } from '@ctcstack/ctcdocs-core/document-format';
 
-import type { ShellListing, ShellNavigation } from '../lib/page-shell.js';
+import type {
+  ShellCorpus,
+  ShellHome,
+  ShellListing,
+  ShellNavigation,
+} from '../lib/page-shell.js';
 
 export type { AgentDocumentFormat };
 
@@ -150,10 +155,10 @@ export interface AccessMapFile {
   readonly csp: { readonly scriptHashes: readonly string[] };
   /**
    * What a store project's Worker draws each reader's navigation and
-   * folder pages with (ADR-053): the project's landing titles, which order
-   * a folder's documents, whether folders have pages
-   * (`navigation.sectionIndexPages`), and the templates its shells were
-   * cut into.
+   * folder pages, home page and full index with (ADR-053): the project's
+   * landing titles, which order a folder's documents, whether folders have
+   * pages (`navigation.sectionIndexPages`), and the templates its shells
+   * were cut into.
    */
   readonly shell?: {
     /** The site's description, which its `llms.txt` opens with. */
@@ -162,6 +167,16 @@ export interface AccessMapFile {
     readonly folderPages: boolean;
     readonly navigation: ShellNavigation;
     readonly listing: ShellListing;
+    /**
+     * The home page's templates, with how many documents it lists as
+     * edited last and the address of the page a newcomer starts with.
+     */
+    readonly home: ShellHome & {
+      readonly recentLimit: number;
+      readonly startPage?: string;
+    };
+    /** The full index's page's templates. */
+    readonly documents: ShellCorpus;
   };
   readonly enabled: boolean;
   readonly admins: readonly string[];

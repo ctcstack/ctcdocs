@@ -31,6 +31,8 @@ import {
   STORE_MAP,
   TEST_NAVIGATION,
   testShell,
+  TEST_CORPUS,
+  TEST_HOME,
   VIDEO_PARTS,
   VIDEO_PARTS_TEXT,
   type StoredTestObject,
@@ -62,6 +64,8 @@ const map: AccessMapFile = {
     folderPages: true,
     navigation: TEST_NAVIGATION,
     listing: TEST_LISTING,
+    home: { ...TEST_HOME, recentLimit: 2, startPage: 'guides/handbook' },
+    documents: TEST_CORPUS,
   },
   enabled: true,
   admins: ['admins@example.com'],
@@ -71,7 +75,6 @@ const map: AccessMapFile = {
   },
   bundles: {},
   files: {
-    '/': 'members',
     '/404.html': 'members',
     '/_astro/app.js': 'platform',
   },
@@ -509,6 +512,52 @@ describe('a store project behind the gate', () => {
     expect(await head.text()).toBe('');
   });
 
+  it('draws the home page and the full index of what each reader may read', async () => {
+    const member = await get('/', 'user-member');
+    expect(member.status).toBe(200);
+    expect(member.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+    expect(member.headers.get('Cache-Control')).toBe('no-store');
+    const home = await member.text();
+    expect(home).toContain('<strong>2</strong> documents');
+    expect(home).toContain(
+      '<p class="start">Start with <a href="/guides/handbook/">Handbook</a>.</p>',
+    );
+    expect(home).toContain('Browse all 2 documents');
+    expect(home).not.toMatch(/Beta|Gamma|Team|ctcdocs-/u);
+
+    const team = await (await get('/', 'user-team')).text();
+    expect(team).toContain('<strong>3</strong> documents');
+    expect(team).toContain('Beta');
+
+    const index = await get('/documents/', 'user-member');
+    expect(index.status).toBe(200);
+    const listed = await index.text();
+    expect(listed).toContain('<title>All documents | Site</title>');
+    expect(listed).toContain('<a href="/guides/handbook/">');
+    expect(listed).toContain('data-hash="');
+    expect(listed).not.toMatch(/Beta|Gamma|Team|ctcdocs-/u);
+    expect(await (await get('/documents/', 'user-team')).text()).toContain(
+      '<span class="qualifier">Team</span>',
+    );
+
+    for (const path of ['/', '/documents/']) {
+      const head = await get(path, 'user-member', gate(), 'HEAD');
+      expect(head.status).toBe(200);
+      expect(await head.text()).toBe('');
+    }
+  });
+
+  it('lists on the home page and the full index only what every member reads while the directory is stale', async () => {
+    const context = gate({
+      snapshot: async () => snapshot(NOW - 7 * 24 * 60 * 60_000),
+    });
+    for (const path of ['/', '/documents/']) {
+      const page = await (await get(path, 'user-team', context)).text();
+      expect(page).toContain('Handbook');
+      expect(page).not.toMatch(/Beta|Team/u);
+    }
+  });
+
   it('admits no one to a page when the build wrote no navigation it can draw', async () => {
     const withoutShell = Object.fromEntries(
       Object.entries(map).filter(([key]) => key !== 'shell'),
@@ -523,6 +572,8 @@ describe('a store project behind the gate', () => {
           folderPages: true,
           navigation: { ...TEST_NAVIGATION, link: '<li></li>' },
           listing: TEST_LISTING,
+          home: { ...TEST_HOME, recentLimit: 2 },
+          documents: TEST_CORPUS,
         },
       },
       {
@@ -533,6 +584,20 @@ describe('a store project behind the gate', () => {
           folderPages: true,
           navigation: TEST_NAVIGATION,
           listing: { ...TEST_LISTING, folder: '<li></li>' },
+          home: { ...TEST_HOME, recentLimit: 2 },
+          documents: TEST_CORPUS,
+        },
+      },
+      {
+        ...map,
+        shell: {
+          siteDescription: '',
+          landingTitles: [],
+          folderPages: true,
+          navigation: TEST_NAVIGATION,
+          listing: TEST_LISTING,
+          home: { ...TEST_HOME, card: '<li></li>', recentLimit: 2 },
+          documents: TEST_CORPUS,
         },
       },
     ]) {
@@ -541,8 +606,12 @@ describe('a store project behind the gate', () => {
         await get('/guides/handbook/', 'user-member', context),
         await get('/guides/talk/', 'user-member', context),
         await get('/guides/', 'user-member', context),
+        await get('/', 'user-member', context),
+        await get('/documents/', 'user-member', context),
       ];
-      expect(pages.map((page) => page.status)).toEqual([503, 503, 503]);
+      expect(pages.map((page) => page.status)).toEqual([
+        503, 503, 503, 503, 503,
+      ]);
       expect(
         context.events.filter(
           (event) =>

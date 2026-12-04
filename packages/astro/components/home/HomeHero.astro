@@ -16,10 +16,19 @@ import { getEntry } from 'astro:content';
 import { siteConfiguration } from '../../lib/project';
 
 import { formatDate, type Corpus } from '../../lib/corpus';
+import { SAMPLE_TEXT } from '../../lib/home-sample';
+import { NAVIGATION_SAMPLE_HREF } from '../../lib/page-shell';
 
-type Props = { corpus: Corpus };
+type Props = {
+  corpus: Corpus;
+  /**
+   * Whether this is a store project's shell (ADR-053), whose start page is
+   * a sample: the site Worker links the page for a reader who may read it.
+   */
+  shell?: boolean;
+};
 
-const { corpus } = Astro.props;
+const { corpus, shell = false } = Astro.props;
 
 /*
  * The page a newcomer starts from is the project's own, so the link is named by
@@ -28,12 +37,18 @@ const { corpus } = Astro.props;
  */
 const { start } = siteConfiguration.home;
 const startPage =
-  start === undefined ? undefined : await getEntry('docs', start);
-if (start !== undefined && startPage === undefined) {
+  start === undefined || shell ? undefined : await getEntry('docs', start);
+if (start !== undefined && !shell && startPage === undefined) {
   throw new Error(
     `home.start names /${start}/, but src/content/docs has no page at that address.`,
   );
 }
+const startLink =
+  start === undefined
+    ? undefined
+    : shell
+      ? { href: NAVIGATION_SAMPLE_HREF, title: SAMPLE_TEXT.start }
+      : startPage && { href: `/${start}/`, title: startPage.data.title };
 ---
 
 <div class="hero">
@@ -72,10 +87,9 @@ if (start !== undefined && startPage === undefined) {
       }
     </p>
     {
-      startPage && (
+      startLink && (
         <p class="hero-onboarding">
-          New here? Start with <a href={`/${start}/`}>{startPage.data.title}</a>
-          .
+          New here? Start with <a href={startLink.href}>{startLink.title}</a>.
         </p>
       )
     }

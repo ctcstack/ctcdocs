@@ -12,7 +12,7 @@
 import { parseAccessConfiguration } from '@ctcstack/ctcdocs-core/access-configuration';
 import configuration from 'ctcdocs-site-configuration';
 
-import { pageShellPath } from '../../lib/page-shell.js';
+import { pageShellPath, siteShellPath } from '../../lib/page-shell.js';
 import { siteWorker, type SiteEnv } from '../site.js';
 import { storeContent } from './serve.js';
 import {
@@ -125,7 +125,14 @@ export default siteWorker<StoreEnv>({
       shell: async (kind) => {
         // The site's own files answer any host; this one names none.
         const response = await env.ASSETS.fetch(
-          new Request(new URL(pageShellPath(kind), 'https://assets.invalid')),
+          new Request(
+            new URL(
+              kind === 'home' || kind === 'documents'
+                ? siteShellPath(kind)
+                : pageShellPath(kind),
+              'https://assets.invalid',
+            ),
+          ),
         );
         if (!response.ok) {
           throw new Error(`The page shell answered ${response.status}.`);

@@ -25,6 +25,7 @@
  * whole block rather than each part, so a block added later is left out too.
  */
 import { loadCorpus } from '../../lib/corpus';
+import { SAMPLE_CORPUS } from '../../lib/home-sample';
 import { siteConfiguration } from '../../lib/project';
 import CorpusIndex from '../CorpusIndex.astro';
 import AgentAccess from './AgentAccess.astro';
@@ -33,14 +34,27 @@ import FullIndexLink from './FullIndexLink.astro';
 import HomeHero from './HomeHero.astro';
 import RecentUpdates from './RecentUpdates.astro';
 
-const corpus = await loadCorpus();
+type Props = {
+  /**
+   * Whether this is a store project's shell (ADR-053): the page drawn over
+   * the sample corpus, with the index a reader who may read nothing sees,
+   * for the build to cut into the templates the site Worker fills.
+   */
+  shell?: boolean;
+};
+
+const { shell = false } = Astro.props;
+const corpus = shell ? SAMPLE_CORPUS : await loadCorpus();
 const { home } = siteConfiguration;
 ---
 
 <div class="home-page" data-ctcdocs-unindexed="home-page" data-pagefind-ignore>
-  <HomeHero corpus={corpus} />
+  <HomeHero corpus={corpus} shell={shell} />
   <CategoryCards groups={corpus.groups} />
-  <RecentUpdates documents={corpus.recent} limit={home.recentLimit} />
+  <RecentUpdates
+    documents={corpus.recent}
+    limit={shell ? corpus.recent.length : home.recentLimit}
+  />
   {
     home.corpusIndex ? (
       <CorpusIndex groups={corpus.groups} />
@@ -49,6 +63,13 @@ const { home } = siteConfiguration;
     )
   }
   <AgentAccess documents={corpus.recent} />
+  {
+    shell && home.corpusIndex && (
+      <template data-ctcdocs-sample="empty">
+        <CorpusIndex groups={[]} />
+      </template>
+    )
+  }
 </div>
 
 <style is:global>

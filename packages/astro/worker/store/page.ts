@@ -16,9 +16,14 @@ import {
   PAGE_SHELL_MARKERS,
   PAGE_SHELL_OPTIONAL_VALUES,
   PAGE_SHELL_VALUES,
+  SITE_SHELL_KIND_MARKERS,
+  SITE_SHELL_KIND_VALUES,
+  SITE_SHELL_MARKERS,
   type PageShellKind,
   type PageShellMarker,
   type PageShellValue,
+  type SiteShellKind,
+  type SiteShellMarker,
 } from '../../lib/page-shell.js';
 import { PERMANENT_LINK_PREFIX } from '../access-map.js';
 import type { DrawnNavigation } from './navigation.js';
@@ -44,7 +49,84 @@ const VALUES: ReadonlySet<string> = new Set(PAGE_SHELL_VALUES);
  * and this Worker are not of one release.
  */
 export function pageShell(html: string, kind: PageShellKind): PageShell {
-  const required = PAGE_SHELL_KIND_VALUES[kind];
+  return {
+    kind,
+    ...cutShell(
+      html,
+      kind,
+      MARKERS,
+      PAGE_SHELL_MARKERS,
+      PAGE_SHELL_KIND_VALUES[kind],
+    ),
+  };
+}
+
+/** A site shell (lib/page-shell.ts), cut at its slots as a page's is. */
+export interface SiteShell {
+  readonly kind: SiteShellKind;
+  readonly pieces: readonly string[];
+  readonly slots: readonly SiteSlot[];
+}
+
+type SiteSlot =
+  | { readonly kind: 'marker'; readonly name: SiteShellMarker }
+  | { readonly kind: 'value'; readonly name: PageShellValue };
+
+const SITE_MARKERS: ReadonlySet<string> = new Set(SITE_SHELL_MARKERS);
+
+/** The site shell of `kind` the build wrote, cut at its slots. */
+export function siteShell(html: string, kind: SiteShellKind): SiteShell {
+  const cut = cutShell(
+    html,
+    kind,
+    SITE_MARKERS,
+    SITE_SHELL_KIND_MARKERS[kind],
+    SITE_SHELL_KIND_VALUES[kind],
+  );
+  const markers: ReadonlySet<string> = new Set(SITE_SHELL_KIND_MARKERS[kind]);
+  for (const slot of cut.slots) {
+    if (slot.kind === 'marker' && !markers.has(slot.name)) {
+      throw new Error(
+        `The ${kind} shell has a slot it takes none of: ${slot.name}.`,
+      );
+    }
+  }
+  return { kind, ...(cut as { pieces: string[]; slots: SiteSlot[] }) };
+}
+
+/** A site shell with each marker's markup and each value's text, escaped. */
+export function siteFilled(
+  shell: SiteShell,
+  markers: Readonly<Partial<Record<SiteShellMarker, string>>>,
+  values: Readonly<Partial<Record<PageShellValue, string>>>,
+): string {
+  let page = shell.pieces[0] ?? '';
+  shell.slots.forEach((slot, index) => {
+    if (slot.kind === 'marker') {
+      page += markers[slot.name] ?? '';
+    } else {
+      const value = values[slot.name];
+      if (value === undefined) {
+        throw new Error(`A page has no ${slot.name} for its shell.`);
+      }
+      page += escaped(value);
+    }
+    page += shell.pieces[index + 1] ?? '';
+  });
+  return page;
+}
+
+/**
+ * `html` cut at its slots, which must be among `known`, with every one of
+ * `required` and of `required values` present.
+ */
+function cutShell(
+  html: string,
+  kind: string,
+  known: ReadonlySet<string>,
+  requiredMarkers: readonly string[],
+  required: readonly PageShellValue[],
+): { pieces: string[]; slots: Slot[] } {
   const values: ReadonlySet<string> = new Set([
     ...required,
     ...PAGE_SHELL_OPTIONAL_VALUES,
@@ -55,7 +137,7 @@ export function pageShell(html: string, kind: PageShellKind): PageShell {
   for (const match of html.matchAll(SLOT)) {
     const [whole, marker, value] = match;
     if (marker !== undefined) {
-      if (!MARKERS.has(marker)) {
+      if (!known.has(marker)) {
         throw new Error(`The page shell has an unknown slot: ${marker}.`);
       }
       slots.push({ kind: 'marker', name: marker as PageShellMarker });
@@ -74,12 +156,12 @@ export function pageShell(html: string, kind: PageShellKind): PageShell {
     start = match.index + whole.length;
   }
   pieces.push(html.slice(start));
-  for (const name of [...PAGE_SHELL_MARKERS, ...required]) {
+  for (const name of [...requiredMarkers, ...required]) {
     if (!slots.some((slot) => slot.name === name)) {
       throw new Error(`The page shell has no slot for ${name}.`);
     }
   }
-  return { kind, pieces, slots };
+  return { pieces, slots };
 }
 
 /** A document's parts, as the renderer wrote them. */

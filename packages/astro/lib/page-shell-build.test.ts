@@ -18,7 +18,15 @@ import {
   pageShellPath,
   pageShellValue,
   type PageShellKind,
+  siteShellPath,
 } from './page-shell.js';
+import { withDocumentsSlots, withHomeSlots } from './home-shell-build.js';
+import {
+  corpusMarkup,
+  emptyMarkup,
+  framed,
+  homeMarkup,
+} from './home-shell-test-support.js';
 
 /** The two contents lists Starlight draws, as it nests them. */
 const STARLIGHT_TOC = [
@@ -249,7 +257,14 @@ describe('placeShellSlots', () => {
     `${SECTION_LISTING.replace('<html><head></head><body>', '').replace('</body></html>', '')}</body>`,
   );
 
-  const writeShells = async (kinds: readonly PageShellKind[]) => {
+  /** The home page, and the full index with the sidebar and no pagination. */
+  const HOME_SHELL = framed(homeMarkup());
+  const DOCUMENTS_SHELL = STARLIGHT_NAVIGATION.replace(
+    /<footer>.*<\/footer>/su,
+    `<main>${corpusMarkup(false)}${emptyMarkup(false)}</main>`,
+  );
+
+  const writeShells = async (kinds: readonly PageShellKind[], sites = true) => {
     for (const kind of kinds) {
       const folder = join(root ?? '', pageShellPath(kind));
       await mkdir(folder, { recursive: true });
@@ -257,6 +272,16 @@ describe('placeShellSlots', () => {
         join(folder, 'index.html'),
         kind === 'folder' ? FOLDER_SHELL : SHELL,
       );
+    }
+    if (sites) {
+      for (const [kind, html] of [
+        ['home', HOME_SHELL],
+        ['documents', DOCUMENTS_SHELL],
+      ] as const) {
+        const folder = join(root ?? '', siteShellPath(kind));
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, 'index.html'), html);
+      }
     }
   };
 
@@ -271,10 +296,25 @@ describe('placeShellSlots', () => {
     const folder = withListingSlots(
       withNavigationSlots(withContentsSlots(FOLDER_SHELL)).html,
     );
+    const home = withHomeSlots(HOME_SHELL);
+    const documents = withDocumentsSlots(
+      withNavigationSlots(DOCUMENTS_SHELL, { pagination: false }).html,
+    );
     expect(await placeShellSlots(root, SITE)).toEqual({
       navigation: placed.navigation,
       listing: folder.listing,
+      home: home.home,
+      documents: documents.corpus,
     });
+    expect(
+      await readFile(join(root, siteShellPath('home'), 'index.html'), 'utf8'),
+    ).toBe(home.html);
+    expect(
+      await readFile(
+        join(root, siteShellPath('documents'), 'index.html'),
+        'utf8',
+      ),
+    ).toBe(documents.html);
     for (const kind of PAGE_SHELL_KINDS) {
       expect(
         await readFile(join(root, pageShellPath(kind), 'index.html'), 'utf8'),
@@ -290,7 +330,13 @@ describe('placeShellSlots', () => {
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeShells(['document', 'pdf']);
     await expect(placeShellSlots(root, SITE)).rejects.toThrow(
-      /wrote 2 of the 8 page shells/u,
+      /wrote 4 of the 10 page shells/u,
+    );
+    await rm(root, { recursive: true, force: true });
+    root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
+    await writeShells(PAGE_SHELL_KINDS, false);
+    await expect(placeShellSlots(root, SITE)).rejects.toThrow(
+      /wrote 8 of the 10 page shells/u,
     );
   });
 
@@ -304,5 +350,18 @@ describe('placeShellSlots', () => {
     await expect(placeShellSlots(root, SITE)).rejects.toThrow(
       /draw the navigation differently/u,
     );
+  });
+
+  it("refuses a full index whose sidebar is not the pages', and writes nothing", async () => {
+    root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
+    await writeShells(PAGE_SHELL_KINDS);
+    const documents = join(root, siteShellPath('documents'), 'index.html');
+    await writeFile(documents, DOCUMENTS_SHELL.replace('>About<', '>Team<'));
+    await expect(placeShellSlots(root, SITE)).rejects.toThrow(
+      /draw the navigation differently/u,
+    );
+    expect(
+      await readFile(join(root, pageShellPath('pdf'), 'index.html'), 'utf8'),
+    ).toBe(SHELL);
   });
 });

@@ -21,8 +21,7 @@ import type { GetStaticPaths } from 'astro';
 import { sidebar } from 'virtual:ctcdocs/navigation';
 
 import {
-  NAVIGATION_SAMPLE_HREF,
-  navigationToken,
+  navigationSampleTree,
   PAGE_SHELL_KINDS,
   pageShellMarker,
 } from '../lib/page-shell';
@@ -33,23 +32,7 @@ export const getStaticPaths = (() =>
     params: { kind: kind === 'document' ? undefined : kind },
   }))) satisfies GetStaticPaths;
 
-const label = navigationToken('label');
-const sample = { link: NAVIGATION_SAMPLE_HREF, label };
-// A folder's group, holding a document's link and one with a format's mark.
-const sampleTree = {
-  label,
-  collapsed: true,
-  items: [
-    sample,
-    {
-      ...sample,
-      badge: {
-        text: navigationToken('text'),
-        class: `kb-format kb-format-${navigationToken('format')}`,
-      },
-    },
-  ],
-};
+const { sample, tree: sampleTree } = navigationSampleTree();
 ---
 
 <StarlightPage

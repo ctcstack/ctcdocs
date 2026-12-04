@@ -1,0 +1,31 @@
+---
+/**
+ * A store project's home page shell (ADR-053), built only in that mode: the
+ * home page as `index.astro` draws it, over the sample corpus, which the
+ * build cuts into the templates the site Worker fills for each reader
+ * (lib/home-shell-build.ts). The Worker serves the page at `/`; a store
+ * build has no home page of its own, since every list on it is the
+ * reader's.
+ */
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { siteConfiguration } from '../lib/project';
+
+import HomePage from '../components/home/HomePage.astro';
+
+const { brand } = siteConfiguration;
+---
+
+<StarlightPage
+  frontmatter={{
+    title: brand.siteTitle,
+    description: brand.siteDescription,
+    template: 'splash',
+    tableOfContents: false,
+    prev: false,
+    next: false,
+    pagefind: false,
+    head: [{ tag: 'title', content: brand.siteTitle }],
+  }}
+>
+  <HomePage shell />
+</StarlightPage>

@@ -1,6 +1,6 @@
 import { feedbackHref } from '@ctcstack/ctcdocs-core';
 
-import { isPageShell, pageShellValue } from './page-shell';
+import { isPageShell, pageShellValue, siteShellAddress } from './page-shell';
 import { siteConfiguration } from './project';
 
 /**
@@ -22,5 +22,7 @@ export function feedbackLinkFor(pathname: string): string | undefined {
       .split(encodeURIComponent(token))
       .join(token);
   }
-  return feedbackHref(feedback, new URL(pathname, base).href);
+  // A site shell names the page the site Worker draws it into.
+  const page = siteShellAddress(new URL(pathname, base)) ?? pathname;
+  return feedbackHref(feedback, new URL(page, base).href);
 }

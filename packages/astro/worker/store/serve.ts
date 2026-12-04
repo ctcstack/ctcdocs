@@ -17,7 +17,7 @@
  */
 import { htmlKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
 
-import type { PageShellKind } from '../../lib/page-shell.js';
+import type { PageShellKind, SiteShellKind } from '../../lib/page-shell.js';
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead } from '../decide.js';
 import type { StoreContent, StoreRequest } from '../handler.js';
@@ -31,6 +31,16 @@ import {
   type NavigationTemplates,
 } from './navigation.js';
 import { agentIndex } from './agent-index.js';
+import { readerCorpus } from './corpus.js';
+import {
+  corpusFor,
+  corpusTemplates,
+  homeFor,
+  homeTemplates,
+  type CorpusTemplates,
+  type HomeSettings,
+  type HomeTemplates,
+} from './home.js';
 import {
   drawListing,
   listingTemplates,
@@ -41,8 +51,11 @@ import {
   documentParts,
   folderPage,
   pageShell,
+  siteFilled,
+  siteShell,
   type DocumentParts,
   type PageShell,
+  type SiteShell,
 } from './page.js';
 import {
   cachedObjectHeaders,
@@ -59,8 +72,11 @@ export interface StoreContentOptions {
   readonly map: AccessMapFile;
   readonly view: () => Promise<StoreView | undefined>;
   readonly content: ContentReader;
-  /** The page shell of a kind the build wrote, from the site's own files. */
-  readonly shell: (kind: PageShellKind) => Promise<string>;
+  /**
+   * The page or site shell of a kind the build wrote, from the site's own
+   * files.
+   */
+  readonly shell: (kind: PageShellKind | SiteShellKind) => Promise<string>;
   /** Where a document's parts are kept once a request for them is decided. */
   readonly cache?: StoreCache | undefined;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
@@ -216,13 +232,40 @@ export function storeContent(options: StoreContentOptions): StoreContent {
     }
   }
 
+  /** The site shells, each cut once an isolate, as the page shells are. */
+  const siteShells = new Map<SiteShellKind, Promise<SiteShell>>();
+  async function siteFrame(
+    kind: SiteShellKind,
+  ): Promise<SiteShell | undefined> {
+    let reading = siteShells.get(kind);
+    if (reading === undefined) {
+      reading = options.shell(kind).then((html) => siteShell(html, kind));
+      siteShells.set(kind, reading);
+    }
+    try {
+      return await reading;
+    } catch (error) {
+      if (siteShells.get(kind) === reading) {
+        siteShells.delete(kind);
+      }
+      log({ event: 'store-shell-failed', kind, error: errorName(error) });
+      return undefined;
+    }
+  }
+
   /**
-   * The navigation's and the listing's templates the build wrote, cut
-   * once: they come with this code. A build without them, or with
-   * templates this code cannot fill, serves no page.
+   * The navigation's, the listing's, the home page's and the full index's
+   * templates the build wrote, cut once: they come with this code. A build
+   * without them, or with templates this code cannot fill, serves no page.
    */
   let templates:
-    | { navigation: NavigationTemplates; listing: ListingTemplates }
+    | {
+        navigation: NavigationTemplates;
+        listing: ListingTemplates;
+        home: HomeTemplates;
+        documents: CorpusTemplates;
+        settings: HomeSettings;
+      }
     | 'failed'
     | undefined;
   function templatesOf() {
@@ -231,9 +274,16 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         if (map.shell === undefined) {
           throw new Error('The build wrote no navigation.');
         }
+        const { home } = map.shell;
         templates = {
           navigation: navigationTemplates(map.shell.navigation),
           listing: listingTemplates(map.shell.listing),
+          home: homeTemplates(home),
+          documents: corpusTemplates(map.shell.documents),
+          settings:
+            home.startPage === undefined
+              ? { recentLimit: home.recentLimit }
+              : { recentLimit: home.recentLimit, start: home.startPage },
         };
       } catch (error) {
         templates = 'failed';
@@ -390,6 +440,50 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           new Response(request.method === 'HEAD' ? null : text, {
             headers: { 'Content-Type': 'text/plain; charset=utf-8' },
           }),
+        );
+      }
+      case 'home':
+      case 'documents': {
+        const built = await siteFrame(target.kind);
+        const drawing = templatesOf();
+        if (built === undefined || drawing === undefined) {
+          return unavailable(path);
+        }
+        if (request.method === 'HEAD') {
+          return noStore(path, new Response(null, { headers }));
+        }
+        const corpus = readerCorpus(view.corpus, reads);
+        if (target.kind === 'home') {
+          return noStore(
+            path,
+            new Response(
+              siteFilled(
+                built,
+                homeFor(drawing.home, corpus, drawing.settings),
+                {},
+              ),
+              { headers },
+            ),
+          );
+        }
+        const navigation = drawNavigation(
+          drawing.navigation,
+          readerNavigation(view, reads),
+          path,
+        );
+        return noStore(
+          path,
+          new Response(
+            siteFilled(
+              built,
+              {
+                main: corpusFor(drawing.documents, corpus),
+                navigation: navigation.tree,
+              },
+              { 'navigation-hash': navigation.hash },
+            ),
+            { headers },
+          ),
         );
       }
       case 'markdown': {
