@@ -30,6 +30,7 @@ import {
   readerNavigation,
   type NavigationTemplates,
 } from './navigation.js';
+import { agentIndex } from './agent-index.js';
 import {
   drawListing,
   listingTemplates,
@@ -373,6 +374,24 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           map.site.environments.production?.origin ?? url.origin,
         );
         return noStore(path, new Response(page, { headers }));
+      }
+      case 'index': {
+        const text = agentIndex(
+          view,
+          readerNavigation(view, reads),
+          reads,
+          { title: map.site.title, description: map.shell?.siteDescription },
+          target.path,
+        );
+        if (text === undefined) {
+          return notFound();
+        }
+        return noStore(
+          path,
+          new Response(request.method === 'HEAD' ? null : text, {
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          }),
+        );
       }
       case 'markdown': {
         const object = await content.read(target.key);

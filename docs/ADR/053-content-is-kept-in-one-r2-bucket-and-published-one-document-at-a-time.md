@@ -50,6 +50,10 @@
   below it, which lists the rows its reader may read in a shell of its
   own; the trail links each folder, and the navigation leads each group
   with its page as a Git project's sidebar does.
+  Revised again 2026-12-04, as `llms.txt` was written per reader: the site
+  Worker writes the site's index and each top-level section's from the
+  map's tree for the reader's classes, so a store build writes neither;
+  the home page's lists and the full index follow in one more pull request.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -644,6 +648,21 @@ folder with the page's name that the reader sees stands in for it there
 (ADR-035): one they may not read takes nothing from them. A folder's page
 has no Markdown projection, as in a Git project.
 
+**`llms.txt` is written from the map, for its reader.** A store build
+writes no `llms.txt` (ADR-033); the site Worker writes it from the part of
+the map's tree the reader's classes may read, in the navigation's order,
+with the project's title and description the map carries. The site's index
+at `/llms.txt` is read by every member, and lists only what its reader may
+read. A top-level folder with a page has its section's index beside it, at
+`llms.txt` under the folder's address, read by the readers of the folder's
+page, and the site's index links to it. Each entry links to the document's
+Markdown version with its description, which the map holds for every
+document: a reader who may not read a document sees no entry for it, so
+no description is held back, as a Git project's one index for every member
+holds back a narrower document's. The
+Worker escapes the map's text as the build does, with core's one function,
+and parses no Markdown.
+
 **There is a shell for each frame a page has:** a Google Doc's, a
 spreadsheet's, whose tables sort and filter, a PDF's the site serves and
 one too large to serve, a video's, an audio file's and a Google Vids
@@ -1065,9 +1084,9 @@ For a project in the store mode; a Git project keeps what it has.
         the map, with each request decided, and the frames of PDFs,
         spreadsheets and recordings drawn from the map's facts;
      3. navigation and listings per reader, folder pages among them, in
-        three pull requests: the sidebar and the previous and next links;
-        folder pages, their addresses and the trail's links to them; the
-        home page's lists, the full index and `llms.txt`;
+        four pull requests: the sidebar and the previous and next links;
+        folder pages, their addresses and the trail's links to them;
+        `llms.txt`; the home page's lists and the full index;
      4. search through AI Search with its limits, and MCP over the bucket
         with the site Worker's copy to R2 removed;
      5. how the local site reads the bucket.

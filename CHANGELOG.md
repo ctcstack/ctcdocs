@@ -6,6 +6,14 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's `llms.txt`, written for each reader (ADR-053).** A
+  store project's site Worker writes the site's `llms.txt` and each
+  top-level section's from the map's tree, listing only the documents
+  its reader may read, each with its description, in the navigation's
+  order; a section's index answers as unknown to anyone who reads nothing
+  there. A store build writes neither. `inlineMarkdown` moves to
+  `@ctcstack/ctcdocs-core`'s root, so the Worker escapes text without a
+  Markdown parser.
 - **A store project's folder pages, drawn for each reader (ADR-053).** With
   `navigation.sectionIndexPages` on, a store project's folder answers at its
   address and its permanent link with a page that lists the folders and

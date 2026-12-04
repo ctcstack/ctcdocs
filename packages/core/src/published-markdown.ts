@@ -5,6 +5,7 @@ import remarkParse from 'remark-parse';
 import remarkStringify from 'remark-stringify';
 import { unified } from 'unified';
 
+import { inlineMarkdown } from './inline-markdown.js';
 import { linearAutolinkLiterals } from './linear-autolinks.js';
 import {
   markdownProjectionPath,
@@ -222,18 +223,7 @@ function yamlString(value: string): string {
   return JSON.stringify(value);
 }
 
-/**
- * One line of inline Markdown that reads as the text it was given: whitespace,
- * newlines included, collapses to single spaces, and every character that
- * would open emphasis, code, a link, HTML or a heading is escaped. Used for
- * titles, which come from Drive names and may contain any of them.
- */
-export function inlineMarkdown(value: string): string {
-  return value
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .replace(/([\\`*_[\]<>#])/gu, '\\$1');
-}
+export { inlineMarkdown };
 
 /**
  * The page's Markdown without its front matter: its title as a heading and

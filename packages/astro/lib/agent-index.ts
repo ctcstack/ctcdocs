@@ -15,12 +15,15 @@
  *
  * See docs/ADR/033-publish-llms-txt-indexes.md.
  */
-import { markdownProjectionPath, MEMBERS_CLASS } from '@ctcstack/ctcdocs-core';
+import {
+  inlineMarkdown,
+  markdownProjectionPath,
+  MEMBERS_CLASS,
+} from '@ctcstack/ctcdocs-core';
 import {
   DOCUMENT_FORMAT_NOUNS,
   type DocumentFormat,
 } from '@ctcstack/ctcdocs-core/document-format';
-import { inlineMarkdown } from '@ctcstack/ctcdocs-core/published-markdown';
 
 import { normalizeFolderName } from './folder-anchor.js';
 import { oneLine } from './text.js';
