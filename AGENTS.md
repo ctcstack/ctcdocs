@@ -41,8 +41,9 @@ docs/              architecture decisions, configuration reference, runbooks
 them. `packages/astro` ships its `.astro`, `.ts` and `.css` sources unbuilt, the
 way Starlight does, because the consuming project's Astro build compiles them;
 its `worker/` is bundled by the project's Wrangler. The Worker code uses
-web-standard APIs only, with Cloudflare confined to its two entry files and
-the MCP server's OAuth adapter (`worker/agents/oauth.ts`), so a deployment can
+web-standard APIs only, with Cloudflare confined to its entry files (each
+Worker's `index.ts`, and `worker/site.ts`, which both modes' site entry
+points build on) and the MCP server's OAuth adapter (`worker/agents/oauth.ts`), so a deployment can
 move to another host without rewriting its gate. The authorization step
 (`worker/agents/authorize.ts`) is written against that OAuth library's
 helpers and imports its types, never its code: moving host replaces the

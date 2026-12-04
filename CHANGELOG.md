@@ -17,6 +17,19 @@ All three packages share a version and are released together.
   `pnpm fixtures:render`, part of `pnpm verify`, renders each of the
   fixture's Google Docs and compares it with the built page.
 
+- **The site Worker reads a store project's bucket (ADR-053).** A store
+  project deploys `worker/store/index.ts`, the gate a Git project runs,
+  binding its bucket as `CONTENT` and aliasing `ctcdocs-site-configuration`
+  to its `site.config.json`. A path the build does not list is looked up
+  in the map the publisher committed, whose pointer is checked at most
+  every 30 seconds and kept for 5 minutes past a failed check, and decided
+  by the deployed `access` section. A reader is served a document's
+  Markdown projection while it carries the hash the map names, and the
+  files it shows; a permanent link or an old address leads to the
+  document. A document the reader may not read answers as an unknown
+  address. Its page comes with the shell. `@ctcstack/ctcdocs-core` gains
+  the web-standard entry `@ctcstack/ctcdocs-core/access-configuration`.
+
 - **The publish writes each document's parts (ADR-053).** The write step
   renders a changed document's parts with its `md/` projection, writes them
   to `html/<short ID>/<hash>.html` and names them in the manifest and the

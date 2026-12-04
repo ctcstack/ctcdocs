@@ -28,6 +28,10 @@
   rule needs every document's final class; the rule applies to both views;
   a stored file is served at its key; and the renderer's version is the
   platform's release.
+  Revised again 2026-12-04, as the site Worker began reading the store: a
+  store project deploys its own entry point to the same gate, which reads
+  the deployed `access` section and writes the readers it finds as the
+  gate's classes.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -559,10 +563,23 @@ either order.
 - it reaches the bucket only through a wrapper that reads;
 - it resolves the address, a redirect or a short link through the map, and
   decides the request against the reader's groups (ADR-040) and the
-  document's class;
+  document's class, which the deployed `access` section turns into the
+  classes the gate already decides: every member is the members class, no
+  group the admins class, and any other set of groups a class of its own,
+  so a stale snapshot admits what every member reads, as in a Git project;
+- a path the build lists, such as the shell's own scripts and styles, is
+  served as in a Git project; any other is the store's;
 - it streams the shell with the document's parts and the navigation drawn
   for the reader's classes, as `private, no-store`. Parts are kept in the
   Cache API by their name once the request is decided.
+
+**A store project deploys its own entry point,** `worker/store/index.ts`,
+to the gate a Git project's `worker/index.ts` runs, so neither bundles the
+other's code. It binds the bucket as `CONTENT` and is bundled with the
+project's `site.config.json`, of which it reads the `access` section with
+core's parser alone; the deploy validates the rest. A permanent link or an
+old address answers a redirect to where the document is now, `302`, since
+an address can move again.
 
 **Everything listed is listed for the reader.** The navigation, the
 previous and next links, folder pages, the home page's lists, the full

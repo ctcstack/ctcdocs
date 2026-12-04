@@ -18,12 +18,17 @@
     "packages/astro": {
       "entry": [
         "worker/index.ts",
+        "worker/store/index.ts",
         "worker/directory/index.ts",
         "worker/publisher/index.ts"
       ]
     },
     "packages/core": {
-      "entry": ["src/index.ts", "src/published-markdown.ts"]
+      "entry": [
+        "src/index.ts",
+        "src/published-markdown.ts",
+        "src/access-configuration.ts"
+      ]
     },
     "packages/sync": {
       "entry": [

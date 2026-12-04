@@ -35,6 +35,10 @@
     "./document-format": {
       "types": "./dist/document-format.d.ts",
       "default": "./dist/document-format.js"
+    },
+    "./access-configuration": {
+      "types": "./dist/access-configuration.d.ts",
+      "default": "./dist/access-configuration.js"
     }
   },
   "files": [
