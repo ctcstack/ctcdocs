@@ -673,9 +673,10 @@ div:has(> mobile-starlight-toc details > div > ul > li:only-child) {
 
 /*
  * A store project's contents list (ADR-053) is a part the renderer wrote, a
- * plain nested list without Starlight's scoped styles, so its rules are
- * given here as Starlight gives them to its own list; the rail's rules above
- * apply to both. Nested entries are not indented, as above.
+ * plain nested list after Starlight's own, which keeps only the page's top.
+ * It has none of Starlight's scoped styles, so its rules are given here as
+ * Starlight gives them to its list; the rail's rules above apply to both.
+ * Nested entries are not indented, as above.
  */
 .kb-contents ul {
   list-style: none;
@@ -704,7 +705,7 @@ div:has(> mobile-starlight-toc details > div > ul > li:only-child) {
   text-decoration: none;
 }
 
-.kb-contents-mobile > ul > li:first-child > a {
+.kb-contents-mobile > ul:first-child > li:first-child > a {
   border-top: 0;
 }
 
@@ -712,9 +713,12 @@ div:has(> mobile-starlight-toc details > div > ul > li:only-child) {
   color: var(--kb-ink);
 }
 
-/* A document without headings has no rail, as above. */
-aside.right-sidebar-container:has(.kb-contents:empty),
-div:has(> mobile-starlight-toc .kb-contents:empty) {
+/*
+ * Starlight's own list keeps only the page's top, so a document without
+ * headings, whose part adds no list, has no rail, as above.
+ */
+aside.right-sidebar-container:has(.kb-contents > ul:only-child),
+div:has(> mobile-starlight-toc .kb-contents > ul:only-child) {
   display: none;
 }
 
