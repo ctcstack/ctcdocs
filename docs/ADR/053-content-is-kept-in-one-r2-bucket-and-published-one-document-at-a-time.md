@@ -37,6 +37,9 @@
   one page, its markers and values, and the Worker joins the pieces with
   the parts and the map's facts without parsing HTML; the page's title is
   the shell's, so the head part holds no `<title>`.
+  Revised again 2026-12-04, as the frames landed: a shell for each frame a
+  page has, chosen by the document's format, and the map holds each
+  document's Drive file, its source link and its frame's facts.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -595,8 +598,18 @@ a problem names. The Worker cuts the shell at its slots once an isolate and
 joins the pieces, so it parses no HTML; a slot it does not know, or one
 missing, admits no one to a page. Until navigation is drawn per reader,
 the shell's sidebar is the pages the project writes, without previous and
-next links, and its trail names each folder without a link. The page's
-link to the document in Drive comes with the facts of a document's format.
+next links, and its trail names each folder without a link.
+
+**There is a shell for each frame a page has:** a Google Doc's, a
+spreadsheet's, whose tables sort and filter, a PDF's the site serves and
+one too large to serve, a video's, an audio file's and a Google Vids
+video's, which has no player. Each is the same components a Git project's
+page uses, drawn with values in place of the document's facts, so the two
+modes show one frame. The Worker places a document in the shell of its
+format, and a shell holds only the values its kind has. The map gives what
+the frames show: each document's Drive file, which a recording's player
+plays, the link to its source and its words, a PDF's file among the
+document's files with its length and size, and a recording's shape.
 
 **A store project deploys its own entry point,** `worker/store/index.ts`,
 to the gate a Git project's `worker/index.ts` runs, so neither bundles the

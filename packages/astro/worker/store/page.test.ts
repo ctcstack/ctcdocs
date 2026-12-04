@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { pageShellMarker, pageShellValue } from '../../lib/page-shell.js';
-import { documentPage, documentParts, pageShell } from './page.js';
-import { partsObject, TEST_SHELL } from './test-support.js';
+import {
+  PAGE_SHELL_KINDS,
+  pageShellMarker,
+  pageShellValue,
+} from '../../lib/page-shell.js';
+import {
+  documentPage,
+  documentParts,
+  pageShell,
+  type PageFacts,
+} from './page.js';
+import { partsObject, TEST_SHELL, testShell } from './test-support.js';
 
 const PARTS = {
   main: '<p>Body</p>\n<p>More</p>',
@@ -12,18 +21,22 @@ const PARTS = {
 
 const ORIGIN = 'https://docs.example.com';
 
-const FACTS = {
+const FACTS: PageFacts = {
+  kind: 'document',
   title: 'Alpha & <b>"Beta"</b>',
   modified: '2026-12-01T10:00:00.000Z',
   address: 'guides/заметки',
   shortId: 'aaaaaa',
   trail: ['Guides', '<Team>'],
+  source: 'https://docs.google.com/document/d/doc-1/edit?a=1&b=2',
+  sourceLabel: 'Open in Google Docs',
 };
 
 describe('pageShell', () => {
   it('cuts the shell at every slot it holds', () => {
-    const shell = pageShell(TEST_SHELL);
+    const shell = pageShell(TEST_SHELL, 'document');
 
+    expect(shell.kind).toBe('document');
     expect(shell.pieces).toHaveLength(shell.slots.length + 1);
     expect(shell.slots.filter((slot) => slot.name === 'contents')).toHaveLength(
       2,
@@ -32,22 +45,42 @@ describe('pageShell', () => {
   });
 
   it('refuses a shell with a slot it does not know, or without one', () => {
-    expect(() => pageShell(`${TEST_SHELL}<!--ctcdocs-slot:footer-->`)).toThrow(
+    const cut = (html: string) => () => pageShell(html, 'document');
+    expect(cut(`${TEST_SHELL}<!--ctcdocs-slot:footer-->`)).toThrow(
       /unknown slot: footer/u,
     );
-    expect(() => pageShell(`${TEST_SHELL}ctcdocs-value:author`)).toThrow(
+    expect(cut(`${TEST_SHELL}ctcdocs-value:author`)).toThrow(
       /unknown value: author/u,
     );
-    expect(() =>
-      pageShell(TEST_SHELL.replace(pageShellMarker('trail'), '')),
-    ).toThrow(/no slot for trail/u);
-    expect(() =>
-      pageShell(TEST_SHELL.replaceAll(pageShellValue('modified-label'), '')),
+    expect(cut(TEST_SHELL.replace(pageShellMarker('trail'), ''))).toThrow(
+      /no slot for trail/u,
+    );
+    expect(
+      cut(TEST_SHELL.replaceAll(pageShellValue('modified-label'), '')),
     ).toThrow(/no slot for modified-label/u);
+    expect(cut(TEST_SHELL.replaceAll(pageShellValue('source'), ''))).toThrow(
+      /no slot for source/u,
+    );
     // Only a project with a link to report a problem names the page in it.
-    expect(() =>
-      pageShell(TEST_SHELL.replaceAll(pageShellValue('feedback-page'), '')),
+    expect(
+      cut(TEST_SHELL.replaceAll(pageShellValue('feedback-page'), '')),
     ).not.toThrow();
+  });
+
+  it('holds each kind to the slots of its frame, and no others', () => {
+    for (const kind of PAGE_SHELL_KINDS) {
+      expect(pageShell(testShell(kind), kind).kind).toBe(kind);
+    }
+    // A Google Doc's shell has no PDF to place.
+    expect(() => pageShell(testShell('pdf'), 'document')).toThrow(
+      /document shell has a value it takes none of: pdf-file/u,
+    );
+    expect(() =>
+      pageShell(
+        testShell('video').replace(pageShellValue('media-shape'), ''),
+        'video',
+      ),
+    ).toThrow(/no slot for media-shape/u);
   });
 });
 
@@ -79,7 +112,12 @@ describe('documentParts', () => {
 });
 
 describe('documentPage', () => {
-  const page = documentPage(pageShell(TEST_SHELL), PARTS, FACTS, ORIGIN);
+  const page = documentPage(
+    pageShell(TEST_SHELL, 'document'),
+    PARTS,
+    FACTS,
+    ORIGIN,
+  );
 
   it('places the parts as they are, and in both contents slots', () => {
     expect(page).toContain(`<main>${PARTS.main}</main>`);
@@ -111,11 +149,46 @@ describe('documentPage', () => {
   it('names no folder at the root', () => {
     expect(
       documentPage(
-        pageShell(TEST_SHELL),
+        pageShell(TEST_SHELL, 'document'),
         PARTS,
         { ...FACTS, trail: [] },
         ORIGIN,
       ),
     ).toContain('<li><a href="/">Home</a></li></ol>');
+  });
+
+  it('writes the source and its link as text', () => {
+    expect(page).toContain(
+      '<a class="source" href="https://docs.google.com/document/d/doc-1/edit?a=1&amp;b=2">Open in Google Docs</a>',
+    );
+  });
+
+  it('fills the frame of its kind, and refuses a shell of another', () => {
+    const pdf = documentPage(
+      pageShell(testShell('pdf'), 'pdf'),
+      PARTS,
+      {
+        ...FACTS,
+        kind: 'pdf',
+        pdfFile: '/files/x/y.pdf',
+        pdfFacts: '12 pages · 1.5 MB',
+      },
+      ORIGIN,
+    );
+    expect(pdf).toContain('<object data="/files/x/y.pdf"></object>');
+    expect(pdf).toContain('<span>PDF · 12 pages · 1.5 MB</span>');
+
+    expect(() =>
+      documentPage(pageShell(testShell('pdf'), 'pdf'), PARTS, FACTS, ORIGIN),
+    ).toThrow(/document page was given the pdf shell/u);
+    // A view that gave a kind too few facts fails rather than leave a slot.
+    expect(() =>
+      documentPage(
+        pageShell(testShell('pdf'), 'pdf'),
+        PARTS,
+        { ...FACTS, kind: 'pdf' },
+        ORIGIN,
+      ),
+    ).toThrow(/no pdf-file for its shell/u);
   });
 });

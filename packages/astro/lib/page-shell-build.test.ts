@@ -7,9 +7,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   placeShellContents,
   withContentsSlots,
-  withoutShell,
+  withoutShells,
 } from './page-shell-build.js';
-import { pageShellMarker } from './page-shell.js';
+import {
+  PAGE_SHELL_KINDS,
+  pageShellMarker,
+  pageShellPath,
+  type PageShellKind,
+} from './page-shell.js';
 
 /** The two contents lists Starlight draws, as it nests them. */
 const STARLIGHT_TOC = [
@@ -59,23 +64,40 @@ describe('placeShellContents', () => {
 
   const SITE = 'https://docs.example.com';
   const SITEMAP =
-    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://docs.example.com/</loc></url><url><loc>https://docs.example.com/_shell/</loc></url></urlset>';
+    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://docs.example.com/</loc></url><url><loc>https://docs.example.com/_shell/</loc></url><url><loc>https://docs.example.com/_shell/pdf/</loc></url></urlset>';
 
-  it('rewrites the shell a store build wrote and takes it out of the sitemaps, and does nothing without one', async () => {
+  const writeShells = async (kinds: readonly PageShellKind[]) => {
+    for (const kind of kinds) {
+      const folder = join(root ?? '', pageShellPath(kind));
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, 'index.html'), STARLIGHT_TOC);
+    }
+  };
+
+  it('rewrites every shell a store build wrote and takes them out of the sitemaps, and does nothing without one', async () => {
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeFile(join(root, 'sitemap-0.xml'), SITEMAP);
     expect(await placeShellContents(root, SITE)).toBe(false);
     expect(await readFile(join(root, 'sitemap-0.xml'), 'utf8')).toBe(SITEMAP);
 
-    await mkdir(join(root, '_shell'));
-    await writeFile(join(root, '_shell', 'index.html'), STARLIGHT_TOC);
+    await writeShells(PAGE_SHELL_KINDS);
     expect(await placeShellContents(root, SITE)).toBe(true);
-    expect(await readFile(join(root, '_shell', 'index.html'), 'utf8')).toBe(
-      withContentsSlots(STARLIGHT_TOC),
-    );
+    for (const kind of PAGE_SHELL_KINDS) {
+      expect(
+        await readFile(join(root, pageShellPath(kind), 'index.html'), 'utf8'),
+      ).toBe(withContentsSlots(STARLIGHT_TOC));
+    }
     const sitemap = await readFile(join(root, 'sitemap-0.xml'), 'utf8');
-    expect(sitemap).toBe(withoutShell(SITEMAP, SITE));
+    expect(sitemap).toBe(withoutShells(SITEMAP, SITE));
     expect(sitemap).toContain('<loc>https://docs.example.com/</loc>');
     expect(sitemap).not.toContain('_shell');
+  });
+
+  it('refuses a build that wrote some shells and not others', async () => {
+    root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
+    await writeShells(['document', 'pdf']);
+    await expect(placeShellContents(root, SITE)).rejects.toThrow(
+      /wrote 2 of the 7 page shells/u,
+    );
   });
 });

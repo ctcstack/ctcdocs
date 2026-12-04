@@ -18,6 +18,12 @@ import PdfFile from './PdfFile.astro';
 import SectionListing from './SectionListing.astro';
 import { documentFormatOf } from '@ctcstack/ctcdocs-core/document-format';
 import { classOfDocument, classOfFolderSlug } from '../lib/access-source';
+import {
+  drivePlayerUrl,
+  mediaShape,
+  pdfFactsLabel,
+} from '../lib/format-frames';
+import { pageShellKind, pageShellValue } from '../lib/page-shell';
 import { sectionListingRows, type ListedPage } from '../lib/section-listing';
 
 const { entry } = Astro.locals.starlightRoute;
@@ -56,45 +62,104 @@ const rows = await loadRows();
 /*
  * A PDF's page (ADR-027) shows the file first, and its text below, folded
  * while the file is there to read. Search indexes the text either way.
+ * A recording plays in Drive's player, with a link to it (ADR-047), and a
+ * spreadsheet's tables hold their header and sort and filter (ADR-046).
+ *
+ * A store project's shells (ADR-053) draw the same frames, one kind to a
+ * shell, with slots in place of what the map holds of the document.
  */
-const { pdf, media, googleFileId, editUrl, title, sourceType } = entry.data;
-const pdfText = Boolean(entry.body?.trim());
-// A spreadsheet's tables hold their header and sort and filter (ADR-046).
-const sheet = sourceType === 'drive-sheet';
+const { pdf, media, googleFileId, editUrl, sourceType } = entry.data;
+const shellKind = pageShellKind(Astro.url);
+const sourceUrl = shellKind
+  ? pageShellValue('source')
+  : typeof editUrl === 'string'
+    ? editUrl
+    : undefined;
+const title = shellKind ? pageShellValue('title') : entry.data.title;
+
+interface PdfFrame {
+  href?: string | undefined;
+  facts: string;
+  /** Whether its text is unfolded: it is all the page carries. */
+  textOpen: boolean;
+  /** Whether its text is wrapped: a PDF without text has none to fold. */
+  text: boolean;
+}
+const pdfFrame: PdfFrame | undefined =
+  shellKind === 'pdf' || shellKind === 'pdf-large'
+    ? {
+        href: shellKind === 'pdf' ? pageShellValue('pdf-file') : undefined,
+        facts: pageShellValue('pdf-facts'),
+        textOpen: shellKind === 'pdf-large',
+        text: true,
+      }
+    : !shellKind && pdf && googleFileId
+      ? {
+          href: pdf.file
+            ? `/assets/generated/${encodeURIComponent(googleFileId)}/${encodeURIComponent(pdf.file)}`
+            : undefined,
+          facts: pdfFactsLabel(pdf.bytes, pdf.pages),
+          textOpen: !pdf.file,
+          text: Boolean(entry.body?.trim()),
+        }
+      : undefined;
+
+interface MediaFrame {
+  kind: 'video' | 'audio';
+  vids: boolean;
+  playerUrl?: string | undefined;
+  shape?: string | undefined;
+}
+const mediaFrame: MediaFrame | undefined =
+  shellKind === 'video' || shellKind === 'audio' || shellKind === 'vids'
+    ? {
+        kind: shellKind === 'audio' ? 'audio' : 'video',
+        vids: shellKind === 'vids',
+        playerUrl:
+          shellKind === 'vids' ? undefined : pageShellValue('media-player'),
+        shape:
+          shellKind === 'video' ? pageShellValue('media-shape') : undefined,
+      }
+    : !shellKind && media && googleFileId
+      ? {
+          kind: media.kind,
+          vids: media.vids,
+          playerUrl: media.vids ? undefined : drivePlayerUrl(googleFileId),
+          shape: mediaShape(media.width, media.height),
+        }
+      : undefined;
+
+const sheet = shellKind ? shellKind === 'sheet' : sourceType === 'drive-sheet';
 ---
 
 <Default>
   {
-    // A recording plays in Drive's player, with a link to it (ADR-047).
-    media && googleFileId && typeof editUrl === 'string' && (
+    mediaFrame && sourceUrl && (
       <MediaFile
-        googleFileId={googleFileId}
         title={title}
-        kind={media.kind}
-        vids={media.vids}
-        width={media.width}
-        height={media.height}
-        sourceUrl={editUrl}
+        kind={mediaFrame.kind}
+        vids={mediaFrame.vids}
+        playerUrl={mediaFrame.playerUrl}
+        shape={mediaFrame.shape}
+        sourceUrl={sourceUrl}
       />
     )
   }
   {
-    pdf && googleFileId && (
+    pdfFrame && (
       <PdfFile
-        googleFileId={googleFileId}
         title={title}
-        file={pdf.file}
-        bytes={pdf.bytes}
-        pages={pdf.pages}
-        sourceUrl={typeof editUrl === 'string' ? editUrl : undefined}
+        href={pdfFrame.href}
+        facts={pdfFrame.facts}
+        sourceUrl={sourceUrl}
       />
     )
   }
   {
     rows ? (
       <SectionListing rows={rows} />
-    ) : pdf && pdfText ? (
-      <details class="pdf-text" open={!pdf.file}>
+    ) : pdfFrame?.text ? (
+      <details class="pdf-text" open={pdfFrame.textOpen}>
         <summary>Text of the PDF</summary>
         <slot />
       </details>

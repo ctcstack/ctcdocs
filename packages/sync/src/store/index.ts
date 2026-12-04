@@ -63,6 +63,7 @@ export {
 export {
   MAP_SCHEMA_VERSION,
   type MapDocument,
+  type MapPdf,
   type MapFolder,
   mapOfManifest,
   parseStoreMap,

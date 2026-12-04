@@ -7,34 +7,28 @@
  * on the page, as on most phones, shows the links alone. A PDF too large for
  * the site to serve is linked in Google Drive instead, and the text below is
  * what the page carries.
+ *
+ * The caller says where the file is and what it is, so that a store
+ * project's shell (ADR-053) draws the same frame with slots in place of
+ * them.
  */
+import {
+  PDF_IN_DRIVE,
+  PDF_NO_VIEWER,
+  PDF_TOO_LARGE,
+} from '../lib/format-frames';
+
 interface Props {
-  googleFileId: string;
   title: string;
-  file?: string;
-  bytes: number;
-  pages: number | null;
-  sourceUrl?: string;
+  /** Where the site serves the file; absent for one too large to serve. */
+  href?: string | undefined;
+  /** Its length and size, as `pdfFactsLabel` says them. */
+  facts: string;
+  /** Where the PDF is in Google Drive. */
+  sourceUrl?: string | undefined;
 }
 
-const { googleFileId, title, file, bytes, pages, sourceUrl } = Astro.props;
-const href = file
-  ? `/assets/generated/${encodeURIComponent(googleFileId)}/${encodeURIComponent(file)}`
-  : undefined;
-
-function formatBytes(value: number): string {
-  if (value < 1024 * 1024) {
-    return `${Math.max(1, Math.round(value / 1024))} KB`;
-  }
-  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-const facts = [
-  pages === null ? undefined : `${pages} ${pages === 1 ? 'page' : 'pages'}`,
-  formatBytes(bytes),
-]
-  .filter(Boolean)
-  .join(' · ');
+const { title, href, facts, sourceUrl } = Astro.props;
 ---
 
 <section
@@ -53,10 +47,7 @@ const facts = [
           title={title}
           aria-label={title}
         >
-          <p class="pdf-notice">
-            This browser does not show a PDF inside the page. Open it with the
-            link below.
-          </p>
+          <p class="pdf-notice">{PDF_NO_VIEWER}</p>
         </object>
         <p class="pdf-actions">
           <a href={href} rel="noopener" target="_blank">
@@ -70,12 +61,12 @@ const facts = [
       </>
     ) : (
       <p class="pdf-notice">
-        This PDF ({facts}) is larger than the site can serve.
+        This PDF ({facts}) {PDF_TOO_LARGE}
         {sourceUrl && (
           <>
             {' '}
             <a href={sourceUrl} rel="noopener noreferrer" target="_blank">
-              Open it in Google Drive
+              {PDF_IN_DRIVE}
             </a>
             .
           </>

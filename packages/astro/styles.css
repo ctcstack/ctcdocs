@@ -722,6 +722,15 @@ div:has(> mobile-starlight-toc .kb-contents > ul:only-child) {
   display: none;
 }
 
+/*
+ * A store project's PDF shell (ADR-053) folds the text the publish found
+ * under the file; a PDF without text, a scan, has nothing to fold, so the
+ * fold is not shown, as a Git project's page leaves it out.
+ */
+details.pdf-text:not(:has(> :not(summary))) {
+  display: none;
+}
+
 /* ------------------------------------------------------------- content */
 
 /*

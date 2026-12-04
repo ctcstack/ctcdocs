@@ -58,13 +58,13 @@ const ACCESS_REVIEW = {
 } as const;
 
 /**
- * The page a store project's Worker places each document in (ADR-053). A
- * Git project builds its documents' pages and has none.
+ * The pages a store project's Worker places each document in (ADR-053),
+ * one for each frame. A Git project builds its documents' pages and has
+ * none.
  */
 const PAGE_SHELL = {
   entrypoint: '@ctcstack/ctcdocs/routes/page-shell.astro',
-  // Astro names a route without its trailing slash.
-  pattern: PAGE_SHELL_PATH.replace(/\/$/u, ''),
+  pattern: `${PAGE_SHELL_PATH}[...kind]`,
 } as const;
 
 export interface CtcdocsRoutesOptions {

@@ -1,5 +1,5 @@
 /**
- * The build's last step on a store project's page shell (ADR-053).
+ * The build's last step on a store project's page shells (ADR-053).
  *
  * Starlight draws the contents column from the headings a page has, and the
  * shell has none of its own: a document's contents list is one of its parts,
@@ -15,7 +15,12 @@ import { join } from 'node:path';
 
 import * as cheerio from 'cheerio';
 
-import { PAGE_SHELL_PATH, pageShellMarker } from './page-shell.js';
+import {
+  PAGE_SHELL_KINDS,
+  PAGE_SHELL_PATH,
+  pageShellMarker,
+  pageShellPath,
+} from './page-shell.js';
 
 /** The shell's HTML with each contents list Starlight drew made a slot. */
 export function withContentsSlots(html: string): string {
@@ -48,12 +53,12 @@ export function withContentsSlots(html: string): string {
   return $.html();
 }
 
-/** A sitemap without the shell's entry. */
-export function withoutShell(sitemap: string, siteUrl: string): string {
+/** A sitemap without the shells' entries. */
+export function withoutShells(sitemap: string, siteUrl: string): string {
   const $ = cheerio.load(sitemap, { xml: true });
-  const shell = new URL(PAGE_SHELL_PATH, siteUrl).href;
+  const shells = new URL(PAGE_SHELL_PATH, siteUrl).href;
   $('url')
-    .filter((_, url) => $(url).children('loc').text().trim() === shell)
+    .filter((_, url) => $(url).children('loc').text().trim().startsWith(shells))
     .remove();
   return $.xml();
 }
@@ -78,26 +83,39 @@ async function replaceFile(path: string, text: string): Promise<void> {
 }
 
 /**
- * Places the contents slots in the shell the build wrote, if it wrote one,
- * and takes it out of the sitemaps: only a store project builds it.
+ * Places the contents slots in the shells the build wrote, if it wrote
+ * them, and takes them out of the sitemaps: only a store project builds
+ * them, every kind together.
  */
 export async function placeShellContents(
   distRoot: string,
   siteUrl: string | undefined,
 ): Promise<boolean> {
-  const path = join(distRoot, PAGE_SHELL_PATH, 'index.html');
-  const html = await readIfThere(path);
-  if (html === undefined) {
+  const pages = await Promise.all(
+    PAGE_SHELL_KINDS.map(async (kind) => {
+      const path = join(distRoot, pageShellPath(kind), 'index.html');
+      return { path, html: await readIfThere(path) };
+    }),
+  );
+  const built = pages.filter((page) => page.html !== undefined);
+  if (built.length === 0) {
     return false;
   }
-  await replaceFile(path, withContentsSlots(html));
+  if (built.length !== pages.length) {
+    throw new Error(
+      `The build wrote ${built.length} of the ${pages.length} page shells.`,
+    );
+  }
+  for (const { path, html } of pages) {
+    await replaceFile(path, withContentsSlots(html ?? ''));
+  }
   if (siteUrl !== undefined) {
     for (const name of await readdir(distRoot)) {
       if (/^sitemap-\d+\.xml$/u.test(name)) {
         const sitemap = join(distRoot, name);
         await replaceFile(
           sitemap,
-          withoutShell(await readFile(sitemap, 'utf8'), siteUrl),
+          withoutShells(await readFile(sitemap, 'utf8'), siteUrl),
         );
       }
     }
