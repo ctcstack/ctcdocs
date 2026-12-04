@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unstable_dev, type Unstable_DevWorker } from 'wrangler';
 
-import { RENDER_CHECK, renderCheck } from './render/render-check.js';
+import {
+  RENDER_CHECK,
+  renderCheck,
+} from './render/render-check.test-support.js';
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
