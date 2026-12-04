@@ -129,16 +129,35 @@ export function publisherSettings(
   };
 }
 
+/**
+ * How long a sync may take to start before it counts as refused: a hung
+ * call would otherwise hold the run's last step, or the probe's tick.
+ */
+export const INDEX_SYNC_TIMEOUT_MILLISECONDS = 30_000;
+
 /** The bound index, as a publish and the probe start its sync. */
-function indexOf(env: PublisherEnv): IndexLike | undefined {
+export function indexOf(env: PublisherEnv): IndexLike | undefined {
   const search = env.KB_SEARCH;
-  return search
-    ? {
-        sync: async () => {
-          await search.jobs.create();
-        },
+  if (!search) {
+    return undefined;
+  }
+  return {
+    sync: async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          search.jobs.create(),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new Error('The index did not answer in time.'));
+            }, INDEX_SYNC_TIMEOUT_MILLISECONDS);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
       }
-    : undefined;
+    },
+  };
 }
 
 /** A failure as a code: its own code, Google's category, or its kind. */
@@ -187,11 +206,6 @@ export interface PublisherOptions {
     env: PublisherEnv,
     settings: PublisherSettings,
   ) => PublisherDrive;
-  /**
-   * The index a publish and the probe start syncs on; by default the bound
-   * AI Search instance, `KB_SEARCH`.
-   */
-  readonly index?: (env: PublisherEnv) => IndexLike | undefined;
   /** The probe's reading of Drive: its metadata only. */
   readonly readFingerprint: (
     env: PublisherEnv,
@@ -214,7 +228,9 @@ export interface PublisherWorker {
   readonly Publish: new (
     context: unknown,
     env: PublisherEnv,
-  ) => WorkflowEntrypoint<PublisherEnv, unknown>;
+  ) => WorkflowEntrypoint<PublisherEnv, unknown> & {
+    run(event: WorkflowEvent<unknown>, step: WorkflowStep): Promise<unknown>;
+  };
   readonly PublisherProbe: new (
     state: DurableObjectStateLike,
     env: PublisherEnv,
@@ -246,7 +262,7 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
         settings,
         runId: event.instanceId,
         scan: await scan,
-        index: (options.index ?? indexOf)(this.env),
+        index: indexOf(this.env),
         now: () => new Date(),
       });
       console.log(JSON.stringify({ event: 'publish', ...result }));
@@ -303,7 +319,7 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
                 options.readFingerprint(this.env, settings),
               now: () => Date.now(),
               version: this.env.CF_VERSION_METADATA?.id,
-              index: (options.index ?? indexOf)(this.env),
+              index: indexOf(this.env),
             });
             await this.state.storage.put(STATE_KEY, next);
           } finally {

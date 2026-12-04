@@ -19,6 +19,7 @@ import {
 } from '@ctcstack/ctcdocs-sync/store';
 
 import fixture from '../../../../fixtures/project/site.config.json';
+import type { DurableObjectStateLike } from './probe.js';
 import { type PublisherEnv, publisherWorker } from './worker.js';
 
 const FOLDER = 'application/vnd.google-apps.folder';
@@ -77,24 +78,10 @@ const configuration = {
   },
 };
 
-/** Where the test's index counts the syncs a publish starts. */
+/** Where the test's index counts the syncs it took. */
 const SYNCS_KEY = 'test/index-syncs';
-
-/** An index that counts its syncs in the bucket, which outlives an isolate. */
-function countingIndex(env: PublisherEnv) {
-  const binding = env.CONTENT;
-  return binding
-    ? {
-        sync: async () => {
-          const count = await syncsOf(binding);
-          await binding.put(
-            SYNCS_KEY,
-            new TextEncoder().encode(String(count + 1)),
-          );
-        },
-      }
-    : undefined;
-}
+/** Set once the test's index has refused its first sync. */
+const REFUSED_KEY = 'test/index-refused';
 
 /** The syncs counted so far, read past the store's layout check. */
 async function syncsOf(binding: R2BucketLike): Promise<number> {
@@ -104,9 +91,39 @@ async function syncsOf(binding: R2BucketLike): Promise<number> {
     : 0;
 }
 
+/**
+ * The environment with an AI Search binding Wrangler cannot simulate: it
+ * refuses its first sync, as an instance cooling down does, then counts
+ * each one in the bucket, which every isolate shares.
+ */
+function withSearch(env: PublisherEnv): PublisherEnv {
+  const binding = env.CONTENT;
+  if (!binding) {
+    return env;
+  }
+  const encode = (text: string) => new TextEncoder().encode(text);
+  return {
+    ...env,
+    KB_SEARCH: {
+      jobs: {
+        create: async () => {
+          if (!(await binding.get(REFUSED_KEY))) {
+            await binding.put(REFUSED_KEY, encode('1'));
+            throw new Error('A sync is running.');
+          }
+          await binding.put(
+            SYNCS_KEY,
+            encode(String((await syncsOf(binding)) + 1)),
+          );
+          return {};
+        },
+      },
+    },
+  };
+}
+
 const worker = publisherWorker({
   configuration,
-  index: countingIndex,
   scanFiles: { configuration: SCAN_CONFIGURATION, ignore: '' },
   readFingerprint: (_env, settings) => fingerprintInventory(ITEMS, settings),
   drive: () => ({
@@ -137,8 +154,17 @@ const worker = publisherWorker({
   }),
 });
 
-export const Publish = worker.Publish;
-export const PublisherProbe = worker.PublisherProbe;
+export class Publish extends worker.Publish {
+  constructor(context: unknown, env: PublisherEnv) {
+    super(context, withSearch(env));
+  }
+}
+
+export class PublisherProbe extends worker.PublisherProbe {
+  constructor(state: DurableObjectStateLike, env: PublisherEnv) {
+    super(state, withSearch(env));
+  }
+}
 
 async function inspect(binding: R2BucketLike): Promise<Response> {
   const bucket = r2StoreBucket(binding);

@@ -60,7 +60,7 @@ describe('the publisher Worker in workerd', () => {
         documents: 2,
         held: 1,
         widened: 0,
-        index: 'started',
+        index: 'owed',
       },
     });
     const inspected = await (
@@ -78,7 +78,7 @@ describe('the publisher Worker in workerd', () => {
       holdingSecret: 0,
       check: { missing: [], staleMd: [], extraMd: [] },
       runs: 0,
-      syncs: 1,
+      syncs: 0,
     });
   }, 120_000);
 
@@ -100,9 +100,13 @@ describe('the publisher Worker in workerd', () => {
     expect(await again.json()).toEqual({ started: false, reason: 'too-soon' });
   });
 
-  it('runs the probe on its cron', async () => {
+  it('runs the probe on its cron, which starts the sync the publish owes', async () => {
     const response = await worker.fetch('http://publisher/__scheduled');
 
     expect(response.status).toBe(200);
+    const inspected = (await (
+      await worker.fetch('http://publisher/inspect')
+    ).json()) as { syncs: number };
+    expect(inspected.syncs).toBe(1);
   });
 });
