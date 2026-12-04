@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tag text fixture</title>
+  </head>
+  <body>
+    <p>
+      Hostile: &lt;script&gt;alert('fixture')&lt;/script&gt; and &lt;img src=x
+      onerror=alert('fixture')&gt;.
+    </p>
+    <p>
+      Markup named in prose: wrap it in &lt;div&gt; and close with &lt;/div&gt;;
+      a comment is &lt;!-- note --&gt;.
+    </p>
+    <p>
+      An autolink as text: &lt;https://example.invalid/page?a=1&amp;b=2&gt;,
+      &lt;docs@example.invalid&gt;, not &lt;javascript:alert(1)&gt;.
+    </p>
+    <p>An entity as text: &amp;lt;b&amp;gt; and &amp;#60;i&amp;#62;.</p>
+    <p>
+      Comparisons stay plain: a &lt; b, x&lt;5, 3 &lt; 4 &amp; 5 &gt; 2,
+      R&amp;D.
+    </p>
+  </body>
+</html>
