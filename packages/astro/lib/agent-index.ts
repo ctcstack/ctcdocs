@@ -41,6 +41,11 @@ export type NavigationItem =
       readonly label?: unknown;
       readonly slug?: unknown;
       readonly items?: unknown;
+      /**
+       * A store project's folder page (ADR-053), which finds a top-level
+       * folder's own index by its address rather than by its name.
+       */
+      readonly page?: unknown;
     };
 
 /** What an index shows for a document. */
@@ -121,7 +126,8 @@ function hasDocuments(section: AgentIndexSection): boolean {
  * renders and the documents that have a Markdown version.
  *
  * `sectionHref` answers where a folder's own page is, by folder trail, the way
- * the rest of the site finds it (see `sections.ts`); a folder without one gets
+ * the rest of the site finds it (see `sections.ts`), or by the navigation's
+ * group it is given beside the trail; a folder without one gets
  * no index of its own. Items that are not documents with a Markdown version —
  * section pages, hand-written pages, external links — are skipped, and folders
  * left with nothing to list are dropped.
@@ -129,9 +135,14 @@ function hasDocuments(section: AgentIndexSection): boolean {
 export function buildAgentIndex(
   navigation: readonly NavigationItem[],
   documents: ReadonlyMap<string, IndexedDocument>,
-  sectionHref: (trail: readonly string[]) => string | undefined,
+  sectionHref: (
+    trail: readonly string[],
+    group: NavigationItem,
+  ) => string | undefined,
 ): AgentIndexSection[] {
   const listed = new Set<string>();
+  /** The navigation's group each top-level section was built from. */
+  const groups = new Map<AgentIndexSection, NavigationItem>();
 
   function entry(slug: string): AgentIndexEntry | undefined {
     const document = documents.get(slug);
@@ -158,6 +169,9 @@ export function buildAgentIndex(
         const child = section([...trail, label], item.items);
         if (hasDocuments(child)) {
           node.children.push(child);
+          if (trail.length === 0) {
+            groups.set(child, item);
+          }
         }
         continue;
       }
@@ -180,7 +194,9 @@ export function buildAgentIndex(
    */
   const claimed = new Set<string>();
   for (const top of sections) {
-    const href = sectionHref(top.trail);
+    const group = groups.get(top);
+    const href =
+      group === undefined ? undefined : sectionHref(top.trail, group);
     if (href && !claimed.has(href)) {
       claimed.add(href);
       top.indexPath = `${href}llms.txt`;

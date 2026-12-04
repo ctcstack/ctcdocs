@@ -111,6 +111,11 @@ export type NavigationNode =
       };
       /** Whether its label is the page's, so it stands in for its parent's. */
       readonly namesake: boolean;
+      /**
+       * The folder page's address, whether or not it leads the group: a
+       * top-level folder's own `llms.txt` is found beside it.
+       */
+      readonly folderPage?: string;
     }
   | {
       readonly kind: 'link';
@@ -147,7 +152,6 @@ interface IndexedEntry {
   readonly title: string;
   readonly description: string | undefined;
   readonly format: MapDocument['format'];
-  readonly class: string;
 }
 
 /** How the project draws its navigation: the build's copy of its settings. */
@@ -173,11 +177,6 @@ export interface StoreView {
   readonly listings: ReadonlyMap<string, readonly ListingEntry[]>;
   /** Each served document, by its address, as an index lists it. */
   readonly indexed: ReadonlyMap<string, IndexedEntry>;
-  /**
-   * The page of each top-level folder, by its name as the navigation shows
-   * it: the first folder of a name has the index at its page.
-   */
-  readonly sections: ReadonlyMap<string, string>;
 }
 
 /** Where the site's `llms.txt` is served. */
@@ -402,6 +401,7 @@ function mapNavigation(
           }),
       namesake:
         pageLabel !== undefined && isLandingTitle(folder.label, [pageLabel]),
+      ...(href === undefined ? {} : { folderPage: href }),
     };
   };
 
@@ -634,37 +634,31 @@ export function storeView(
 
   /*
    * The site's index is read by every member, and lists for each reader
-   * what they may read. A top-level folder with a page has one of its own,
-   * read as its page is, under the first name the navigation shows it by.
+   * what they may read. A top-level folder with a page has one of its own
+   * beside it, read as its page is, found by that page's address.
    */
   entries.set(SITE_INDEX, {
     class: MEMBERS_CLASS,
     target: { kind: 'index', path: SITE_INDEX },
   });
-  const sections = new Map<string, string>();
   for (const child of children.get(map.root) ?? []) {
     const href = child.kind === 'folder' ? pages.get(child.id) : undefined;
-    const label = normalizeFolderName(
-      child.kind === 'folder' ? (map.folders[child.id]?.label ?? '') : '',
-    );
     const page = href === undefined ? undefined : entries.get(href);
-    if (href === undefined || page === undefined || sections.has(label)) {
+    if (href === undefined || page === undefined) {
       continue;
     }
-    sections.set(label, href);
     const path = `${href}llms.txt`;
     if (!entries.has(path)) {
       entries.set(path, { class: page.class, target: { kind: 'index', path } });
     }
   }
   const indexed = new Map<string, IndexedEntry>();
-  for (const [shortId, document] of Object.entries(map.documents)) {
+  for (const document of Object.values(map.documents)) {
     if (document.parts !== undefined) {
       indexed.set(document.address, {
         title: document.title,
         description: document.description,
         format: document.format,
-        class: classOf.get(shortId) ?? ADMINS_CLASS,
       });
     }
   }
@@ -693,6 +687,5 @@ export function storeView(
     navigationClasses: [...navigationClasses].sort(),
     listings: folderListings(map, children, classOf, counts, pages),
     indexed,
-    sections,
   };
 }

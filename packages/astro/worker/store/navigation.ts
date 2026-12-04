@@ -27,6 +27,8 @@ type ReaderNode =
       readonly kind: 'group';
       readonly label: string;
       readonly entries: readonly ReaderNode[];
+      /** Its folder's page, which a top-level folder's index is beside. */
+      readonly folderPage?: string;
     }
   | ReaderLink;
 
@@ -83,7 +85,14 @@ function filtered(
         ? []
         : [{ kind: 'link', ...node.page }];
     return [
-      { kind: 'group', label: node.label, entries: [...page, ...entries] },
+      {
+        kind: 'group',
+        label: node.label,
+        entries: [...page, ...entries],
+        ...(node.folderPage === undefined
+          ? {}
+          : { folderPage: node.folderPage }),
+      },
     ];
   });
 }

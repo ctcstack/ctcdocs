@@ -4,9 +4,11 @@
  * the same code that writes a Git project's (lib/agent-index.ts) from the
  * reader's navigation, so agents read the order readers see.
  *
- * Every document listed is one the reader may read, so each is described.
- * No title or description of one they may not read appears. Web-standard
- * only.
+ * An index is drawn from the reader's navigation and nothing else: it lists
+ * the documents that navigation links, which are those the reader may read,
+ * so each is described, and no title or description of another appears.
+ * Since the navigation is kept per set of classes, so is the index.
+ * Web-standard only.
  */
 import { MEMBERS_CLASS } from '@ctcstack/ctcdocs-core';
 
@@ -25,16 +27,12 @@ import type { StoreView } from './view.js';
 function items(nodes: ReaderNavigation['nodes']): NavigationItem[] {
   return nodes.map((node) =>
     node.kind === 'group'
-      ? { label: node.label, items: items(node.entries) }
+      ? { label: node.label, items: items(node.entries), page: node.folderPage }
       : { slug: node.href.slice(1, -1) },
   );
 }
 
-/**
- * The indexes written for each reader's navigation, which is kept per set
- * of classes until the map changes, by path: they are the same text for
- * every reader of that set.
- */
+/** The indexes written for each reader's navigation, by path. */
 const written = new WeakMap<
   ReaderNavigation,
   Map<string, string | undefined>
@@ -43,13 +41,11 @@ const written = new WeakMap<
 /**
  * The index at `path`, `/llms.txt` or a top-level folder's, for the reader
  * whose navigation is `navigation`, or `undefined` when they may read
- * nothing in that folder. `mayRead` must be the test that navigation was
- * drawn with.
+ * nothing in that folder.
  */
 export function agentIndex(
   view: StoreView,
   navigation: ReaderNavigation,
-  mayRead: (cls: string) => boolean,
   site: AgentIndexSite,
   path: string,
 ): string | undefined {
@@ -59,7 +55,7 @@ export function agentIndex(
     written.set(navigation, byPath);
   }
   if (!byPath.has(path)) {
-    byPath.set(path, write(view, navigation, mayRead, site, path));
+    byPath.set(path, write(view, navigation, site, path));
   }
   return byPath.get(path);
 }
@@ -67,18 +63,24 @@ export function agentIndex(
 function write(
   view: StoreView,
   navigation: ReaderNavigation,
-  mayRead: (cls: string) => boolean,
   site: AgentIndexSite,
   path: string,
 ): string | undefined {
-  // Every listed document is one the reader reads, so the index's class.
+  /*
+   * Only the documents the navigation links: the builder files a document
+   * it is given but finds in no group at the end, so giving it any other
+   * would name it.
+   */
   const documents = new Map<string, IndexedDocument>();
-  for (const [address, entry] of view.indexed) {
-    if (mayRead(entry.class)) {
+  for (const link of navigation.links) {
+    const address = link.href.slice(1, -1);
+    const entry = view.indexed.get(address);
+    if (entry !== undefined) {
       documents.set(address, {
         title: entry.title,
         description: entry.description,
         format: entry.format,
+        // Every listed document is one the reader reads: described.
         classId: MEMBERS_CLASS,
       });
     }
@@ -86,8 +88,12 @@ function write(
   const sections = buildAgentIndex(
     items(navigation.nodes),
     documents,
-    (trail) =>
-      trail.length === 1 ? view.sections.get(trail[0] ?? '') : undefined,
+    (trail, group) =>
+      trail.length === 1 &&
+      typeof group === 'object' &&
+      typeof group.page === 'string'
+        ? group.page
+        : undefined,
   );
   if (path === '/llms.txt') {
     return renderSiteIndex(site, sections);
