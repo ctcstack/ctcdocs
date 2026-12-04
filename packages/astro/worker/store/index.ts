@@ -14,11 +14,17 @@ import configuration from 'ctcdocs-site-configuration';
 
 import { siteWorker, type SiteEnv } from '../site.js';
 import { storeContent } from './serve.js';
-import { storeState, type ContentReader, type MapCache } from './state.js';
+import {
+  storeState,
+  type ByteRange,
+  type ContentReader,
+  type MapCache,
+} from './state.js';
 
 /** The part of an R2 object the gate reads. */
 interface R2ObjectLike {
   readonly etag: string;
+  readonly httpEtag: string;
   readonly size: number;
   readonly httpMetadata?: { readonly contentType?: string };
   readonly customMetadata?: Record<string, string>;
@@ -29,9 +35,24 @@ interface StoreEnv extends SiteEnv {
   readonly CONTENT: {
     get(
       key: string,
-      options?: { onlyIf: { etagDoesNotMatch: string } },
+      options?: {
+        onlyIf?: { etagDoesNotMatch: string };
+        range?: ByteRange;
+      },
     ): Promise<R2ObjectLike | null>;
   };
+}
+
+/**
+ * A Git project's configuration bundled with this entry would serve an
+ * empty store, 503 for every address the build does not list; it fails at
+ * load instead, so the deploy that bundles it fails.
+ */
+const mode = (configuration as { content?: { mode?: unknown } }).content?.mode;
+if (mode !== 'store') {
+  throw new Error(
+    'The store site Worker serves a project whose content.mode is "store".',
+  );
 }
 
 /**
@@ -51,12 +72,12 @@ const access =
 function r2Reader(bucket: StoreEnv['CONTENT']): ContentReader {
   return {
     async read(key, options = {}) {
-      const object = await bucket.get(
-        key,
-        options.ifNoneMatch === undefined
-          ? undefined
-          : { onlyIf: { etagDoesNotMatch: options.ifNoneMatch } },
-      );
+      const object = await bucket.get(key, {
+        ...(options.ifNoneMatch === undefined
+          ? {}
+          : { onlyIf: { etagDoesNotMatch: options.ifNoneMatch } }),
+        ...(options.range === undefined ? {} : { range: options.range }),
+      });
       if (object === null) {
         return undefined;
       }
@@ -66,6 +87,7 @@ function r2Reader(bucket: StoreEnv['CONTENT']): ContentReader {
       return {
         body: object.body,
         etag: object.etag,
+        httpEtag: object.httpEtag,
         size: object.size,
         ...(object.httpMetadata?.contentType === undefined
           ? {}

@@ -85,6 +85,48 @@ describe('storeState', () => {
     expect(cache.keys).toEqual([`https://store.invalid/${MAP}`]);
   });
 
+  it("passes over a cached map without its hash, and caches the bucket's", async () => {
+    const cache = memoryCache();
+    await cache.put(
+      new Request(`https://store.invalid/${MAP}`),
+      new Response('{"schemaVersion":1}'),
+    );
+    cache.keys.length = 0;
+    const { view, reads } = state(cache);
+
+    expect(await view()).toBeDefined();
+    expect(reads).toEqual([POINTER_KEY, MAP]);
+    expect(events).toEqual([{ event: 'store-map-cache-mismatch' }]);
+    expect(cache.keys).toEqual([`https://store.invalid/${MAP}`]);
+    expect(await state(cache).view()).toBeDefined();
+    expect(events).toEqual([{ event: 'store-map-cache-mismatch' }]);
+  });
+
+  it('never caches a map whose bytes do not have its hash', async () => {
+    objects.set(MAP, {
+      bytes: new TextEncoder().encode('{"schemaVersion":1}'),
+      etag: 'm1',
+    });
+    const cache = memoryCache();
+
+    expect(await state(cache).view()).toBeUndefined();
+    expect(cache.keys).toEqual([]);
+  });
+
+  it('keeps the map when the cache write fails', async () => {
+    const cache: MapCache = {
+      match: async () => undefined,
+      put: async () => {
+        throw new TypeError('refused');
+      },
+    };
+
+    expect(await state(cache).view()).toBeDefined();
+    expect(events).toEqual([
+      { event: 'store-map-cache-failed', error: 'TypeError' },
+    ]);
+  });
+
   it('follows the pointer to a new map', async () => {
     const { view } = state();
     await view();

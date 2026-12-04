@@ -31,7 +31,8 @@
   Revised again 2026-12-04, as the site Worker began reading the store: a
   store project deploys its own entry point to the same gate, which reads
   the deployed `access` section and writes the readers it finds as the
-  gate's classes.
+  gate's classes; a folder answers as unknown until folder pages are drawn
+  from the map, and a file is served by byte range.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -579,7 +580,9 @@ other's code. It binds the bucket as `CONTENT` and is bundled with the
 project's `site.config.json`, of which it reads the `access` section with
 core's parser alone; the deploy validates the rest. A permanent link or an
 old address answers a redirect to where the document is now, `302`, since
-an address can move again.
+an address can move again. Until folder pages are drawn from the map, a
+folder's address and its permanent link answer as unknown. A file is read
+by the one byte range a request asks for, `206`, and whole otherwise.
 
 **Everything listed is listed for the reader.** The navigation, the
 previous and next links, folder pages, the home page's lists, the full

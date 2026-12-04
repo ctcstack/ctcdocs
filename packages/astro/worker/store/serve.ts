@@ -8,7 +8,10 @@
  * read it. With no map, or one kept past its grace, the store admits no one.
  *
  * A document's page is assembled from its parts by the shell, which is not
- * here yet: until then its address answers as unknown. Web-standard only.
+ * here yet: until then its address answers as unknown. The map lists no
+ * folder pages yet either, so a folder's address and its permanent link
+ * answer as unknown. A file is sent by the one byte range a request asks
+ * for. Web-standard only.
  */
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead } from '../decide.js';
@@ -16,7 +19,7 @@ import type { StoreContent, StoreRequest } from '../handler.js';
 import { withPolicy } from '../headers.js';
 import { unavailablePage } from '../pages.js';
 import { sitePath } from '../paths.js';
-import type { ContentObject, ContentReader } from './state.js';
+import type { ByteRange, ContentObject, ContentReader } from './state.js';
 import type { StoreEntry, StoreView } from './view.js';
 
 export interface StoreContentOptions {
@@ -51,16 +54,79 @@ function redirect(location: string, status: number): Response {
  */
 const SVG_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
+/**
+ * The one byte range a `GET` for a file asks for, as RFC 9110 writes it.
+ * Anything else, several ranges included, is ignored and the whole file
+ * sent, as the RFC allows; so is a range with `If-Range`, since every
+ * response is `no-store` and no client holds a part to resume.
+ */
+function requestedRange(request: Request): ByteRange | undefined {
+  const header = request.headers.get('Range');
+  if (
+    request.method !== 'GET' ||
+    header === null ||
+    request.headers.has('If-Range')
+  ) {
+    return undefined;
+  }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (match === null) {
+    return undefined;
+  }
+  const [, first = '', last = ''] = match;
+  if (first === '') {
+    const suffix = Number(last);
+    return last === '' || suffix === 0 ? undefined : { suffix };
+  }
+  const offset = Number(first);
+  if (last === '') {
+    return Number.isSafeInteger(offset) ? { offset } : undefined;
+  }
+  const end = Number(last);
+  return Number.isSafeInteger(end) && end >= offset
+    ? { offset, length: end - offset + 1 }
+    : undefined;
+}
+
+/** The first and last byte `range` covers of `size` bytes, if any. */
+function rangeBounds(
+  range: ByteRange,
+  size: number,
+): { start: number; end: number } | undefined {
+  if ('suffix' in range) {
+    return size === 0
+      ? undefined
+      : { start: Math.max(0, size - range.suffix), end: size - 1 };
+  }
+  if (range.offset >= size) {
+    return undefined;
+  }
+  return {
+    start: range.offset,
+    end:
+      range.length === undefined
+        ? size - 1
+        : Math.min(range.offset + range.length, size) - 1,
+  };
+}
+
 function objectResponse(
   request: Request,
   object: ContentObject,
   contentType: string,
+  range?: { readonly start: number; readonly end: number },
 ): Response {
   const headers: Record<string, string> = {
     'Content-Type': contentType,
-    'Content-Length': String(object.size),
-    ETag: object.etag,
+    'Content-Length': String(
+      range === undefined ? object.size : range.end - range.start + 1,
+    ),
+    ETag: object.httpEtag,
   };
+  if (range !== undefined) {
+    headers['Content-Range'] =
+      `bytes ${range.start}-${range.end}/${object.size}`;
+  }
   if (contentType.split(';')[0]?.trim().toLowerCase() === 'image/svg+xml') {
     headers['Content-Security-Policy'] = SVG_POLICY;
   }
@@ -68,7 +134,17 @@ function objectResponse(
     void object.body.cancel();
     return new Response(null, { headers });
   }
-  return new Response(object.body, { headers });
+  return new Response(object.body, {
+    status: range === undefined ? 200 : 206,
+    headers,
+  });
+}
+
+function unsatisfiable(size: number): Response {
+  return new Response(null, {
+    status: 416,
+    headers: { 'Content-Range': `bytes */${size}` },
+  });
 }
 
 export function storeContent(options: StoreContentOptions): StoreContent {
@@ -110,18 +186,40 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         );
       }
       case 'file': {
-        const object = await content.read(target.key);
+        const range = requestedRange(request);
+        let object: Awaited<ReturnType<ContentReader['read']>>;
+        let ranged = range !== undefined;
+        try {
+          object = await content.read(
+            target.key,
+            range === undefined ? undefined : { range },
+          );
+        } catch (error) {
+          if (range === undefined) {
+            throw error;
+          }
+          // The bucket may refuse a range it cannot satisfy: read the
+          // whole object, to answer 416 or send it all.
+          object = await content.read(target.key);
+          ranged = false;
+        }
         if (object === undefined || object === 'unchanged') {
           return notFound();
         }
-        return noStore(
-          path,
-          objectResponse(
-            request,
-            object,
-            object.contentType ?? 'application/octet-stream',
-          ),
+        const bounds =
+          range === undefined ? undefined : rangeBounds(range, object.size);
+        if (range !== undefined && bounds === undefined) {
+          void object.body.cancel();
+          return noStore(path, unsatisfiable(object.size));
+        }
+        const response = objectResponse(
+          request,
+          object,
+          object.contentType ?? 'application/octet-stream',
+          ranged ? bounds : undefined,
         );
+        response.headers.set('Accept-Ranges', 'bytes');
+        return noStore(path, response);
       }
     }
   }

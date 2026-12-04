@@ -117,10 +117,29 @@ export function memoryContent(objects: Map<string, StoredTestObject>): {
         if (options.ifNoneMatch === object.etag) {
           return 'unchanged';
         }
+        const size = object.bytes.byteLength;
+        let bytes = object.bytes.slice();
+        const { range } = options;
+        if (range !== undefined) {
+          if ('suffix' in range) {
+            bytes = bytes.slice(Math.max(0, size - range.suffix));
+          } else if (range.offset >= size) {
+            // As R2 may: a range past the end is an error.
+            throw new RangeError('The range is not satisfiable.');
+          } else {
+            bytes = bytes.slice(
+              range.offset,
+              range.length === undefined
+                ? undefined
+                : range.offset + range.length,
+            );
+          }
+        }
         return {
-          body: new Response(object.bytes.slice()).body ?? new ReadableStream(),
+          body: new Response(bytes).body ?? new ReadableStream(),
           etag: object.etag,
-          size: object.bytes.byteLength,
+          httpEtag: `"${object.etag}"`,
+          size,
           ...(object.contentType === undefined
             ? {}
             : { contentType: object.contentType }),
