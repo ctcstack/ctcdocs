@@ -162,6 +162,15 @@ All three packages share a version and are released together.
 
 ### Fixed
 
+- **Text that looks like markup stays text.** A Google Doc converted from
+  its HTML export, as one with an image or a table is, published prose such
+  as `<script>` or `<img onerror=…>` as live HTML, because Turndown escapes
+  Markdown's punctuation but not HTML's. Every `<` and `&` in text is now
+  escaped, except an autolink to an address the link policy allows, and
+  normalization keeps an escape only where one is needed, so `a < b` stays
+  as written. An autolink to a refused address is text too, where it used to
+  fail the document.
+
 - **A secret scan exemption of a folder is caught.** gitleaks skips a folder
   an allowlist path matches, with every file in it. The sync's scan before
   the commit and `validate` checked only each file's own path, so a pattern

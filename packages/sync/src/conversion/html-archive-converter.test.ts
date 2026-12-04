@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import type { ExtractedZipEntry } from '../archive/safe-zip.js';
@@ -8,6 +9,7 @@ import {
   gridPositions,
   gridRectangle,
 } from '../test-support/png-fixture.js';
+import { parseMarkdown } from '../markdown/parse-markdown.js';
 import {
   convertHtmlArchive,
   HtmlArchiveConversionError,
@@ -429,6 +431,74 @@ describe('HTML archive conversion', () => {
     expect(result.body).toContain('<table>');
     expect(result.body).toContain(
       '../../../assets/generated/synthetic-document/image-001.png',
+    );
+  });
+
+  it('keeps text that looks like markup as text', async () => {
+    const result = convertHtmlArchive(
+      await fixtureEntries('tag-text.html'),
+      options,
+    );
+
+    expect(result.body).toBe(
+      [
+        "Hostile: \\<script>alert('fixture')\\</script> and \\<img src=x onerror=alert('fixture')>.",
+        '',
+        'Markup named in prose: wrap it in \\<div> and close with \\</div>; a comment is \\<!-- note -->.',
+        '',
+        'An autolink as text: <https://example.invalid/page?a=1&b=2>, <docs@example.invalid>, not \\<javascript:alert(1)>.',
+        '',
+        'An entity as text: \\&lt;b\\&gt; and \\&#60;i\\&#62;.',
+        '',
+        'Comparisons stay plain: a < b, x<5, 3 < 4 & 5 > 2, R\\&D.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('never turns document text into HTML', () => {
+    const markup = fc.constantFrom(
+      '<',
+      '>',
+      '&',
+      '/',
+      '!',
+      '?',
+      ';',
+      '#',
+      ':',
+      '-',
+      ' ',
+      'a',
+      'b',
+      '1',
+      'x',
+    );
+    fc.assert(
+      fc.property(fc.string({ unit: markup, maxLength: 24 }), (text) => {
+        const escaped = text
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;');
+        const { body } = convertHtmlArchive(
+          [
+            {
+              path: 'document.html',
+              bytes: Buffer.from(`<html><body><p>${escaped}</p></body></html>`),
+            },
+          ],
+          options,
+        );
+        const kinds = new Set<string>();
+        const walk = (node: { type: string; children?: unknown[] }) => {
+          kinds.add(node.type);
+          for (const child of node.children ?? []) {
+            walk(child as { type: string; children?: unknown[] });
+          }
+        };
+        walk(parseMarkdown(body));
+        expect(kinds.has('html')).toBe(false);
+      }),
     );
   });
 
