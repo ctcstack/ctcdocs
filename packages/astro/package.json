@@ -90,6 +90,7 @@
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@modelcontextprotocol/server": "2.3.0",
     "@pagefind/default-ui": "1.5.2",
+    "@shikijs/langs": "4.4.3",
     "cheerio": "1.2.0",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-astro": "3.2.1",

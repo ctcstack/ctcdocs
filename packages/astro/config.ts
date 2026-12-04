@@ -25,6 +25,7 @@ import type { AstroUserConfig } from 'astro';
 
 import { PLATFORM_CODE_FRAMES } from './lib/code-frames.js';
 import { normalizeFolderName } from './lib/folder-anchor.js';
+import { remarkCodeLanguages } from './lib/remark-code-languages.js';
 import { remarkEmptyHeadings } from './lib/remark-empty-headings.js';
 import { remarkExternalLinks } from './lib/remark-external-links.js';
 import { remarkMermaid } from './lib/remark-mermaid.js';
@@ -264,6 +265,9 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
           // A heading a Google Doc kept after its text was deleted.
           remarkEmptyHeadings,
           remarkMermaid,
+          // A block in a language the platform does not highlight is shown
+          // as plain text, as the publisher shows it (ADR-053).
+          remarkCodeLanguages,
           remarkTableScroll,
           // A link between documents is stored as a permanent link and drawn
           // as the address it leads to today (ADR-022).

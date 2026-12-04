@@ -110,6 +110,14 @@ describe('a rendered document', () => {
     expect(main).not.toMatch(/<(?:link|script|style)\b/u);
   });
 
+  it('shows code in a language it does not highlight as plain text', async () => {
+    const { main } = await render('```cobol\nDISPLAY "A".\n```\n');
+
+    expect(main).toContain('class="expressive-code"');
+    expect(main).not.toContain('cobol');
+    expect(main).toContain('data-language="plaintext"');
+  });
+
   it('keeps of raw HTML only what the converter writes', async () => {
     const { main } = await render(
       [

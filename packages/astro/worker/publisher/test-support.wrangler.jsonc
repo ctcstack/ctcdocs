@@ -6,6 +6,12 @@
   "main": "./test-support.worker.ts",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
+  // The grammars the platform highlights, as a project's publisher has them.
+  // The test's development server resolves the path from where Vitest runs,
+  // the repository's root.
+  "alias": {
+    "shiki/langs": "./packages/astro/worker/publisher/render/shiki-languages.ts",
+  },
   "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "publisher-test" }],
   "workflows": [
     { "name": "publisher-test", "binding": "PUBLISH", "class_name": "Publish" },

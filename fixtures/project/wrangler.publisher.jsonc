@@ -22,6 +22,9 @@
     "ctcdocs-site-configuration": "./site.config.json",
     "ctcdocs-gitleaks-configuration": "./.gitleaks.toml",
     "ctcdocs-gitleaks-ignore": "./.gitleaksignore",
+    // The grammars of the languages the platform highlights, not all of
+    // Shiki's: without it the bundle is three times larger.
+    "shiki/langs": "./node_modules/@ctcstack/ctcdocs/worker/publisher/render/shiki-languages.ts",
   },
   // The probe's state: one Durable Object, which starts every run.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],
