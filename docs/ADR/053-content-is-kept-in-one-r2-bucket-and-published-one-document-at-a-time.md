@@ -412,7 +412,12 @@ Shiki's JavaScript engine so that a block is never tokenized two ways. A
 part holds neither the frames' stylesheet nor their script: the shell
 links them, and CI checks that the stylesheet the renderer expects is the
 one the build links. An image is shown as stored, without Astro's image
-pipeline, until the Images slice.
+pipeline, until the Images slice. Raw HTML in a document's Markdown keeps
+only what the converter writes, its elements and their attributes, and the
+platform's own table and diagram wrappers; no element keeps an event
+handler or an address whose scheme is not http, https, mailto or tel. The
+build does not filter, so the renderer is the stricter of the two, and the
+converter writes nothing it removes.
 
 **A document's parts are one object,** each part in a `<template>`, which
 a parser keeps inert: `main`, the body; `contents`, its second- and
@@ -420,12 +425,11 @@ third-level headings as a plain nested list; and `head`, its title and
 description. CI renders each of the fixture's Google Docs and compares the
 body with the page the build makes, apart from images.
 
-A link shows the target's
-address only when the target's rules are among the linking document's and
-no move of the target waits, which holds whatever groups the rules carry;
-any other link is rendered as the target's permanent link, so the address
-does not name it. The text the author wrote stays, as part of the linking
-document.
+A link shows the target's address only when the target's rules are among
+the linking document's and no move of the target waits, which holds
+whatever groups the rules carry; any other link is rendered as the
+target's permanent link, so the address does not name it. The text the
+author wrote stays, as part of the linking document.
 
 **The secret scan is the platform's own port of the rules** the project
 scans with, since no binary runs in a Worker. It runs on a linear-time

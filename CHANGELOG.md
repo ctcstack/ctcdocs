@@ -12,9 +12,11 @@ All three packages share a version and are released together.
   directives and heading links, and Expressive Code's frames with no
   stylesheet or script of their own. Its parts are one object of three
   `<template>` elements: the body, its contents and its title and
-  description. `pnpm fixtures:render`, part of `pnpm verify`, renders each of
-  the fixture's Google Docs and compares it with the built page. The
-  publish does not write the parts yet.
+  description. Raw HTML keeps only what the converter writes, and no
+  element keeps an event handler or an unsafe address.
+  `pnpm fixtures:render`, part of `pnpm verify`, renders each of the
+  fixture's Google Docs and compares it with the built page. The publish
+  does not write the parts yet.
 
 - **The secret scan, ported from gitleaks (ADR-053).**
   `@ctcstack/ctcdocs-sync/scan`, web-standard, scans a file as

@@ -6,8 +6,8 @@
  * holds, by counts and keys, so the test can check the publish.
  * `GET /scan-check` runs the gitleaks port over a made-up page, so the test
  * knows the scan runs in `workerd` as it does in Node. `GET /render-check`
- * renders a document of every kind of block, so the test knows the renderer runs in
- * `workerd` as it does in Node.
+ * renders a document of every kind of block, so the test knows the
+ * renderer runs in `workerd` as it does in Node.
  */
 import { fingerprintInventory } from '@ctcstack/ctcdocs-sync/probe';
 import { gitleaksScanner } from '@ctcstack/ctcdocs-sync/scan';
@@ -22,7 +22,10 @@ import {
 
 import fixture from '../../../../fixtures/project/site.config.json';
 import type { DurableObjectStateLike } from './probe.js';
-import { RENDER_CHECK, renderCheck } from './render/render-check.js';
+import {
+  RENDER_CHECK,
+  renderCheck,
+} from './render/render-check.test-support.js';
 import { type PublisherEnv, publisherWorker } from './worker.js';
 
 const FOLDER = 'application/vnd.google-apps.folder';

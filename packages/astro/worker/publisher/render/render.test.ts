@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { documentRenderer } from './render.js';
-import { RENDER_CHECK, renderCheck } from './render-check.js';
+import { RENDER_CHECK, renderCheck } from './render-check.test-support.js';
 import {
   STARLIGHT_ICONS,
   STARLIGHT_PORTED,
