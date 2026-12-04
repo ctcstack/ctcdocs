@@ -156,6 +156,8 @@ export interface AccessMapFile {
    * cut into.
    */
   readonly shell?: {
+    /** The site's description, which its `llms.txt` opens with. */
+    readonly siteDescription: string;
     readonly landingTitles: readonly string[];
     readonly folderPages: boolean;
     readonly navigation: ShellNavigation;

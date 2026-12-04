@@ -70,6 +70,11 @@ type StoreTarget =
     }
   /** An image or file a document shows. */
   | { readonly kind: 'file'; readonly key: string }
+  /**
+   * An `llms.txt` index (ADR-033) of what the reader may read: the site's,
+   * or a top-level folder's, which `path` names.
+   */
+  | { readonly kind: 'index'; readonly path: string }
   /** A folder's page, which lists what the folder holds (`listings`). */
   | {
       readonly kind: 'folder';
@@ -137,6 +142,14 @@ export type ListingEntry =
       readonly class: string;
     };
 
+/** A served document, as an `llms.txt` index lists it. */
+interface IndexedEntry {
+  readonly title: string;
+  readonly description: string | undefined;
+  readonly format: MapDocument['format'];
+  readonly class: string;
+}
+
 /** How the project draws its navigation: the build's copy of its settings. */
 export interface ViewNavigation {
   /** The landing titles, which order a folder and name its page's link. */
@@ -158,7 +171,17 @@ export interface StoreView {
   readonly navigationClasses: readonly string[];
   /** The rows of each folder's page, by the folder's ID. */
   readonly listings: ReadonlyMap<string, readonly ListingEntry[]>;
+  /** Each served document, by its address, as an index lists it. */
+  readonly indexed: ReadonlyMap<string, IndexedEntry>;
+  /**
+   * The page of each top-level folder, by its name as the navigation shows
+   * it: the first folder of a name has the index at its page.
+   */
+  readonly sections: ReadonlyMap<string, string>;
 }
+
+/** Where the site's `llms.txt` is served. */
+const SITE_INDEX = '/llms.txt';
 
 /** The class prefix that keeps a store class apart from a build's. */
 const STORE_CLASS_PREFIX = 'store-';
@@ -608,6 +631,43 @@ export function storeView(
   }
 
   const children = orderedChildren(map, navigation.landingTitles);
+
+  /*
+   * The site's index is read by every member, and lists for each reader
+   * what they may read. A top-level folder with a page has one of its own,
+   * read as its page is, under the first name the navigation shows it by.
+   */
+  entries.set(SITE_INDEX, {
+    class: MEMBERS_CLASS,
+    target: { kind: 'index', path: SITE_INDEX },
+  });
+  const sections = new Map<string, string>();
+  for (const child of children.get(map.root) ?? []) {
+    const href = child.kind === 'folder' ? pages.get(child.id) : undefined;
+    const label = normalizeFolderName(
+      child.kind === 'folder' ? (map.folders[child.id]?.label ?? '') : '',
+    );
+    const page = href === undefined ? undefined : entries.get(href);
+    if (href === undefined || page === undefined || sections.has(label)) {
+      continue;
+    }
+    sections.set(label, href);
+    const path = `${href}llms.txt`;
+    if (!entries.has(path)) {
+      entries.set(path, { class: page.class, target: { kind: 'index', path } });
+    }
+  }
+  const indexed = new Map<string, IndexedEntry>();
+  for (const [shortId, document] of Object.entries(map.documents)) {
+    if (document.parts !== undefined) {
+      indexed.set(document.address, {
+        title: document.title,
+        description: document.description,
+        format: document.format,
+        class: classOf.get(shortId) ?? ADMINS_CLASS,
+      });
+    }
+  }
   const tree = mapNavigation(
     map,
     children,
@@ -632,5 +692,7 @@ export function storeView(
     navigation: tree,
     navigationClasses: [...navigationClasses].sort(),
     listings: folderListings(map, children, classOf, counts, pages),
+    indexed,
+    sections,
   };
 }

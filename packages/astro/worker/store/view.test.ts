@@ -481,3 +481,39 @@ describe('folder pages', () => {
     });
   });
 });
+
+describe('agent indexes', () => {
+  const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
+
+  it("answers the site's index for every member and a top-level folder's index for the readers of its page", () => {
+    expect(view.entries.get('/llms.txt')).toEqual({
+      class: MEMBERS_CLASS,
+      target: { kind: 'index', path: '/llms.txt' },
+    });
+    expect(view.entries.get('/guides/llms.txt')).toEqual({
+      class: view.entries.get('/guides/')?.class,
+      target: { kind: 'index', path: '/guides/llms.txt' },
+    });
+    expect(view.entries.get('/guides/team/llms.txt')).toBeUndefined();
+    expect(view.sections).toEqual(new Map([['Guides', '/guides/']]));
+  });
+
+  it('indexes each served document by its address, and no section without a folder page', () => {
+    expect(view.indexed.get('guides/handbook')).toEqual({
+      title: 'Handbook',
+      format: 'pdf',
+      class: MEMBERS_CLASS,
+    });
+    expect(view.indexed.get('guides/team/beta')).toMatchObject({
+      title: 'Beta',
+      class: TEAM,
+    });
+    const off = storeView(STORE_MAP, ACCESS, {
+      ...VIEW_NAVIGATION,
+      folderPages: false,
+    });
+    expect(off.entries.get('/llms.txt')?.class).toBe(MEMBERS_CLASS);
+    expect(off.entries.get('/guides/llms.txt')).toBeUndefined();
+    expect(off.sections.size).toBe(0);
+  });
+});

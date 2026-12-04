@@ -37,6 +37,13 @@ const ROUTES = [
       '@ctcstack/ctcdocs/routes/assets/generated/[documentId]/[asset].ts',
     pattern: '/assets/generated/[documentId]/[asset]',
   },
+] as const;
+
+/**
+ * The `llms.txt` indexes (ADR-033). A store project's site Worker writes
+ * them for each reader from the map (ADR-053), so its build has none.
+ */
+const AGENT_INDEXES = [
   { entrypoint: '@ctcstack/ctcdocs/routes/llms.txt.ts', pattern: '/llms.txt' },
   {
     entrypoint: '@ctcstack/ctcdocs/routes/[...section]/llms.txt.ts',
@@ -110,8 +117,8 @@ export function ctcdocsRoutes({
         });
         for (const route of [
           ...ROUTES,
+          ...(store ? [PAGE_SHELL] : AGENT_INDEXES),
           ...(accessRules ? [ACCESS_REVIEW] : []),
-          ...(store ? [PAGE_SHELL] : []),
         ]) {
           injectRoute({
             entrypoint: route.entrypoint,

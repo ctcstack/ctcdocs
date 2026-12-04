@@ -57,6 +57,7 @@ const map: AccessMapFile = {
   },
   csp: { scriptHashes: [] },
   shell: {
+    siteDescription: 'Documents for testing the gate',
     landingTitles: LANDING_TITLES,
     folderPages: true,
     navigation: TEST_NAVIGATION,
@@ -480,6 +481,34 @@ describe('a store project behind the gate', () => {
     expect((await get('/guides/team/', 'user-team', context)).status).toBe(404);
   });
 
+  it('writes the agent indexes each reader may read, and names no document they may not', async () => {
+    const member = await get('/llms.txt', 'user-member');
+    expect(member.status).toBe(200);
+    expect(member.headers.get('Content-Type')).toBe(
+      'text/plain; charset=utf-8',
+    );
+    expect(member.headers.get('Cache-Control')).toBe('no-store');
+    const text = await member.text();
+    expect(text).toMatch(/^# .+\n\n> Documents for testing the gate\n/u);
+    expect(text).toContain('(/guides/llms.txt)');
+    expect(text).toContain('(/guides/handbook/index.md)');
+    expect(text).not.toMatch(/Beta|Gamma|Team/u);
+
+    const team = await (await get('/llms.txt', 'user-team')).text();
+    expect(team).toContain('(/guides/team/beta/index.md)');
+
+    const section = await get('/guides/llms.txt', 'user-member');
+    expect(section.status).toBe(200);
+    expect(await section.text()).toMatch(/^# Guides\n/u);
+    expect(await (await get('/guides/team/llms.txt', 'user-team')).text()).toBe(
+      NOT_FOUND,
+    );
+
+    const head = await get('/llms.txt', 'user-member', gate(), 'HEAD');
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+  });
+
   it('admits no one to a page when the build wrote no navigation it can draw', async () => {
     const withoutShell = Object.fromEntries(
       Object.entries(map).filter(([key]) => key !== 'shell'),
@@ -489,6 +518,7 @@ describe('a store project behind the gate', () => {
       {
         ...map,
         shell: {
+          siteDescription: '',
           landingTitles: [],
           folderPages: true,
           navigation: { ...TEST_NAVIGATION, link: '<li></li>' },
@@ -498,6 +528,7 @@ describe('a store project behind the gate', () => {
       {
         ...map,
         shell: {
+          siteDescription: '',
           landingTitles: [],
           folderPages: true,
           navigation: TEST_NAVIGATION,

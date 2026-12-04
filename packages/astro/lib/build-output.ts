@@ -573,6 +573,7 @@ export async function writeBuildOutput({
       ? {}
       : {
           shell: {
+            siteDescription: site.brand.siteDescription,
             landingTitles: site.navigation.landingDocumentTitles,
             folderPages: site.navigation.sectionIndexPages,
             navigation: shell.navigation,
