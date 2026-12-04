@@ -133,7 +133,10 @@ const jsonLd =
    * an access class (ADR-039).
    */
 }
-<meta name="ctcdocs:source" content={data.sourceType} />
+{
+  // The shell is placed by its path, and frames documents of every source.
+  !shell && <meta name="ctcdocs:source" content={data.sourceType} />
+}
 {
   /*
    * The tab belongs to the browser, so its icon follows the browser's theme:

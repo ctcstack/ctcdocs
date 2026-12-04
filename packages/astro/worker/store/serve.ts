@@ -10,8 +10,8 @@
  * A document's page is the build's shell with the parts the publish
  * rendered (`page.ts`); until they are rendered, its address answers as
  * unknown. The map lists no folder pages yet, so a folder's address and its
- * permanent link answer as unknown. A file is sent by the one byte range a request asks
- * for. Web-standard only.
+ * permanent link answer as unknown. A file is sent by the one byte range a
+ * request asks for. Web-standard only.
  */
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead } from '../decide.js';

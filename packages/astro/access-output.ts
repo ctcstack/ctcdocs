@@ -13,11 +13,13 @@ import { placeShellContents } from './lib/page-shell-build.js';
 
 export function ctcdocsAccessOutput(): AstroIntegration {
   let projectRoot = process.cwd();
+  let siteUrl: string | undefined;
   return {
     name: '@ctcstack/ctcdocs/access-output',
     hooks: {
       'astro:config:done': ({ config }) => {
         projectRoot = fileURLToPath(config.root);
+        siteUrl = config.site;
       },
       /*
        * A map left by an earlier build must never be paired with new files,
@@ -28,7 +30,7 @@ export function ctcdocsAccessOutput(): AstroIntegration {
       },
       'astro:build:done': async ({ dir, logger }) => {
         // Before the map reads the pages: the shell's bytes change here.
-        await placeShellContents(fileURLToPath(dir));
+        await placeShellContents(fileURLToPath(dir), siteUrl);
         const summary = await writeBuildOutput({
           projectRoot,
           distRoot: fileURLToPath(dir),
