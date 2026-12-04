@@ -15,7 +15,7 @@
  * navigation, scripts and styles are the shell's, which the site's build
  * makes, so a part never names a class or asset of one build.
  */
-import type { Element, Root as HastRoot } from 'hast';
+import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import Slugger from 'github-slugger';
 import { toHtml } from 'hast-util-to-html';
 import rehypeExpressiveCode from 'rehype-expressive-code';
@@ -146,32 +146,74 @@ function rehypeStoredFiles(fileAddress: (key: string) => string) {
   };
 }
 
-/** Elements that run, load or submit something: never part of a page. */
-const ACTIVE_ELEMENTS = new Set([
-  'base',
+/**
+ * The HTML a document's Markdown may hold: what the converter writes, its
+ * elements and the attributes each keeps, and the wrappers the platform's
+ * remark plugins add around a table and a diagram, which a document gets
+ * from Markdown anyway.
+ */
+const RAW_ELEMENTS = new Set([
+  'a',
+  'blockquote',
+  'br',
+  'code',
+  'del',
+  'div',
+  'em',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'hr',
+  'img',
+  'li',
+  'ol',
+  'p',
+  'pre',
+  'span',
+  'strong',
+  'sub',
+  'sup',
+  'table',
+  'tbody',
+  'td',
+  'th',
+  'thead',
+  'tr',
+  'ul',
+]);
+const RAW_ATTRIBUTES: Readonly<Record<string, ReadonlySet<string>>> = {
+  a: new Set(['href', 'title']),
+  div: new Set(['className', 'dataMermaidSource']),
+  img: new Set(['alt', 'src', 'title']),
+  td: new Set(['colSpan', 'rowSpan']),
+  th: new Set(['colSpan', 'rowSpan']),
+};
+const RAW_CLASSES = new Set(['kb-mermaid', 'kb-table']);
+const NO_ATTRIBUTES: ReadonlySet<string> = new Set();
+
+/** Elements whose content is not text to show: removed with it. */
+const RAW_REMOVED_WITH_CONTENT = new Set([
   'embed',
   'form',
   'frame',
-  'frameset',
   'iframe',
-  'link',
-  'meta',
+  'math',
+  'noscript',
   'object',
   'script',
+  'select',
   'style',
+  'svg',
+  'template',
+  'textarea',
+  'title',
 ]);
 
-/** The schemes a link or source in a part may name. */
+/** The schemes a link or image in raw HTML may name. */
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:', 'tel:']);
-
-/** The properties that hold an address. */
-const ADDRESS_PROPERTIES = new Set([
-  'action',
-  'formAction',
-  'href',
-  'src',
-  'xLinkHref',
-]);
 
 /** Whether an address is relative or names a safe scheme. */
 function safeAddress(value: string): boolean {
@@ -182,32 +224,85 @@ function safeAddress(value: string): boolean {
   }
 }
 
+/** The property that marks an element the pipeline made, not raw HTML. */
+const MARK = 'dataCtcdocsRendered';
+
 /**
- * Raw HTML in a document's Markdown made inert: no active element, event
- * handler or unsafe address reaches a part, whatever the converter let
- * through. The site's pages serve parts on its own origin, so a part that
- * ran script could read whatever its reader may read.
+ * Marks every element so far with a secret of this render, which raw HTML
+ * cannot guess: after raw HTML is parsed, an element without it is raw.
  */
-function rehypeInertHtml() {
-  return (tree: HastRoot) => {
-    visit(tree, 'element', (node: Element, index, parent) => {
-      if (ACTIVE_ELEMENTS.has(node.tagName) && parent && index !== undefined) {
-        parent.children.splice(index, 1);
-        return index;
-      }
-      node.properties = Object.fromEntries(
-        Object.entries(node.properties).filter(
-          ([name, value]) =>
-            !/^on/iu.test(name) &&
-            !(
-              ADDRESS_PROPERTIES.has(name) &&
-              typeof value === 'string' &&
-              !safeAddress(value)
-            ),
-        ),
-      );
-      return undefined;
+function rehypeMarkRendered(secret: string) {
+  return () => (tree: HastRoot) => {
+    visit(tree, 'element', (node: Element) => {
+      node.properties[MARK] = secret;
     });
+  };
+}
+
+/** Raw HTML's copy of an element: allowed attributes, safe addresses. */
+function allowedRaw(node: Element): Element {
+  const allowed = RAW_ATTRIBUTES[node.tagName] ?? NO_ATTRIBUTES;
+  const properties: Element['properties'] = {};
+  for (const [name, value] of Object.entries(node.properties)) {
+    if (!allowed.has(name)) {
+      continue;
+    }
+    if (name === 'href' || name === 'src') {
+      if (typeof value === 'string' && safeAddress(value)) {
+        properties[name] = value;
+      }
+    } else if (name === 'className') {
+      const classes = (Array.isArray(value) ? value : []).filter(
+        (item): item is string =>
+          typeof item === 'string' && RAW_CLASSES.has(item),
+      );
+      if (classes.length > 0) {
+        properties[name] = classes;
+      }
+    } else {
+      properties[name] = value;
+    }
+  }
+  return {
+    type: 'element',
+    tagName: node.tagName,
+    properties,
+    children: node.children,
+  };
+}
+
+/**
+ * Raw HTML in a document's Markdown made inert, which the build does not
+ * do: an element raw HTML made keeps only what the converter writes, an
+ * element it does not write gives way to its text, and one whose content
+ * is not text is removed. The site serves parts on its own origin, where a
+ * part that ran script could read whatever its reader may read.
+ */
+function rehypeInertHtml(secret: string) {
+  const clean = (children: ElementContent[]): ElementContent[] =>
+    children.flatMap((child): ElementContent[] => {
+      if (child.type !== 'element') {
+        return child.type === 'comment' ? [] : [child];
+      }
+      if (child.properties[MARK] === secret) {
+        const properties = Object.fromEntries(
+          Object.entries(child.properties).filter(([name]) => name !== MARK),
+        );
+        return [{ ...child, properties, children: clean(child.children) }];
+      }
+      if (RAW_REMOVED_WITH_CONTENT.has(child.tagName)) {
+        return [];
+      }
+      if (!RAW_ELEMENTS.has(child.tagName)) {
+        return clean(child.children);
+      }
+      const allowed = allowedRaw(child);
+      return [{ ...allowed, children: clean(allowed.children) }];
+    });
+  return () => (tree: HastRoot) => {
+    tree.children = clean(
+      tree.children as ElementContent[],
+    ) as HastRoot['children'];
   };
 }
 
@@ -313,6 +408,13 @@ function partsDocument(parts: {
   ].join('\n');
 }
 
+/** A secret no document can guess: 128 random bits, in hex. */
+function renderSecret(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 /** A renderer of documents for one site; build it once and reuse it. */
 export async function documentRenderer(
   options: DocumentRendererOptions,
@@ -321,6 +423,7 @@ export async function documentRenderer(
   return {
     codeStylesheetHash: stylesheetHash,
     async render(input) {
+      const secret = renderSecret();
       const processor = unified()
         .use(remarkParse)
         .use(remarkGfm)
@@ -342,8 +445,9 @@ export async function documentRenderer(
           customCreateRenderer: () => renderer,
         })
         .use(rehypeHeadingIds)
+        .use(rehypeMarkRendered(secret))
         .use(rehypeRaw)
-        .use(rehypeInertHtml)
+        .use(rehypeInertHtml(secret))
         .use(rehypeStoredFiles(options.fileAddress))
         .use(rehypeStringify, { allowDangerousHtml: true });
       const file = await processor.process(input.markdown);

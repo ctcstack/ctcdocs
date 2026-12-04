@@ -110,7 +110,7 @@ describe('a rendered document', () => {
     expect(main).not.toMatch(/<(?:link|script|style)\b/u);
   });
 
-  it('makes raw HTML inert', async () => {
+  it('keeps of raw HTML only what the converter writes', async () => {
     const { main } = await render(
       [
         'Text <img src=x onerror=alert(1)> and <script>run()</script>.',
@@ -119,18 +119,27 @@ describe('a rendered document', () => {
         '',
         '<iframe src="https://example.invalid/"></iframe><style>p{}</style><form action="/x"><input></form>',
         '',
-        '<a href="/handbook/">C</a> <a href="mailto:a@example.com">D</a> <a href="#one">E</a>',
+        '<template><img src=x onerror=run()></template><svg><a><animate attributeName="href" to="javascript:run()"/><text>S</text></a></svg>',
+        '',
+        '<p id="forms" style="color:red" data-ctcdocs-rendered="guess">Kept</p><table><tr><td colspan="2" class="x">Cell</td></tr></table>',
+        '',
+        '<div class="kb-table x" onclick="run()">G</div>',
+        '',
+        '<a href="/handbook/">C</a> <a href="mailto:a@example.com">D</a> <a href="#one">E</a> <marquee>F</marquee>',
         '',
       ].join('\n'),
     );
 
     expect(main).not.toMatch(
-      /<(?:script|iframe|style|form)\b|onerror|onclick|javascript:/iu,
+      /<(?:script|iframe|style|form|template|svg|animate|input|marquee)\b|onerror|onclick|javascript:|style=|id="forms"|class="x"|data-ctcdocs/iu,
     );
     expect(main).toContain('<img src="x">');
     expect(main).toContain('<a>A</a>');
+    expect(main).toContain('<p>Kept</p>');
+    expect(main).toContain('<td colspan="2">Cell</td>');
+    expect(main).toContain('<div class="kb-table">G</div>');
     expect(main).toContain(
-      '<a href="/handbook/">C</a> <a href="mailto:a@example.com">D</a> <a href="#one">E</a>',
+      '<a href="/handbook/">C</a> <a href="mailto:a@example.com">D</a> <a href="#one">E</a> F',
     );
   });
 
