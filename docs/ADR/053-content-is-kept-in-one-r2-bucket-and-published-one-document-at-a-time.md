@@ -71,8 +71,9 @@
   environment through its Worker. Revised again 2026-12-04, as the store
   suite landed: CI publishes the fixture corpus from its synthetic Drive
   into a local bucket with the publisher itself and runs the store site
-  Worker over it, signed in through the real gate; a store project's
-  repository holds no generated corpus; and the developer's local site
+  Worker over it, signed in through the real gate; a store build leaves
+  out a generated corpus its repository still holds; and the developer's
+  local site
   reads the real bucket through a remote binding, not a copy.
 - Date: 2026-12-04
 - Owners: CTCStack
@@ -844,10 +845,12 @@ page, Markdown version, permanent link and files as each reader, checks
 the full index, `llms.txt` and search per reader, and runs the
 accessibility check on each kind of page and on the search dialog.
 
-**A store project's repository holds no generated corpus.** A page the
-build rendered from it would stand at a document's address and shadow the
-bucket's, so the fixture's store build leaves the corpus out and its
-sidebar and redirects modules are empty.
+**A store build leaves out a generated corpus its repository still holds,**
+as one does while a project moves: a page built from it would stand at a
+document's address and shadow the bucket's. The docs collection skips the
+generated folder, and the generated sidebar and redirects are not read, as
+the Worker draws both from the map. The fixture's store build keeps the
+corpus, so the suite fails if it ever shadows a document.
 
 ### Migration
 

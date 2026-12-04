@@ -7,8 +7,8 @@
  * idempotence the pipeline already guarantees, used as a staleness check.
  *
  * The Drive is synthetic (`synthetic-drive.ts`): the bytes Google would
- * return, and no network call is made. Real documentation content must never reach this
- * repository.
+ * return, and no network call is made. Real documentation content must
+ * never reach this repository.
  *
  * Run it with `pnpm fixtures:generate`.
  */

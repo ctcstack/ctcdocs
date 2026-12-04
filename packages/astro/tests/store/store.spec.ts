@@ -132,6 +132,41 @@ async function signedIn(
   });
 }
 
+/** The type a document's stored file is served with, by its extension. */
+const FILE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+};
+
+/**
+ * Whether an answer refused to `reader` shows anything of `document`: a
+ * link to its page, or its title, unless a document the reader may read has
+ * that title too, which the page's navigation may then rightly show.
+ */
+function showsDocument(
+  body: string,
+  document: Published,
+  reader: Reader,
+): boolean {
+  const page = `/${document.address}/`;
+  if (
+    body.includes(`href="${page}"`) ||
+    body.includes(`href="${encodeURI(page)}"`)
+  ) {
+    return true;
+  }
+  const titleShared = current().documents.some(
+    (other) =>
+      other.shortId !== document.shortId &&
+      other.title === document.title &&
+      mayRead(reader, other.class),
+  );
+  return !titleShared && body.includes(document.title);
+}
+
 /** Every address a document is served at, with what its answer must hold. */
 function addresses(document: Published) {
   return [
@@ -192,7 +227,10 @@ for (const name of Object.keys(READERS) as ReaderName[]) {
         const status = response.status();
         if (!allowed) {
           expect(status, path).toBe(404);
-          expect(await response.text(), path).not.toContain(document.title);
+          expect(
+            showsDocument(await response.text(), document, reader),
+            path,
+          ).toBe(false);
         } else if (path.startsWith('/d/')) {
           expect(status, path).toBe(302);
           // A Location header carries the address percent-encoded.
@@ -201,7 +239,13 @@ for (const name of Object.keys(READERS) as ReaderName[]) {
           );
         } else {
           expect(status, path).toBe(200);
-          if (!path.startsWith('/files/')) {
+          if (path.startsWith('/files/')) {
+            const extension = path.split('.').at(-1) ?? '';
+            expect(response.headers()['content-type'], path).toBe(
+              FILE_TYPES[extension],
+            );
+            expect((await response.body()).byteLength, path).toBeGreaterThan(0);
+          } else {
             expect(await response.text(), path).toContain(document.title);
           }
         }

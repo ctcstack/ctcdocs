@@ -1,12 +1,47 @@
 import { docsLoader } from '@astrojs/starlight/loaders';
 import { docsSchema } from '@astrojs/starlight/schema';
 import { defineCollection } from 'astro:content';
+import { glob, type Loader } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { PROJECT_LAYOUT } from '@ctcstack/ctcdocs-core';
 import { DOCUMENT_SOURCE_TYPES } from '@ctcstack/ctcdocs-core/document-format';
+
+import { siteConfiguration } from './lib/project.js';
+
+/** Where Starlight reads the docs collection from, in every project. */
+const DOCS_DIRECTORY = 'src/content/docs/';
+
+/**
+ * A store project's pages are the hand-written ones alone (ADR-053): its
+ * documents are in its bucket, and a generated corpus left in the
+ * repository, as one is while a project moves, would put built pages at
+ * their addresses and shadow them. Starlight's loader reads every file
+ * not named with a leading `_`, the generated folder's included, so a
+ * store project reads the same files without that folder.
+ */
+function docsCollectionLoader(): Loader {
+  if (siteConfiguration.content.mode !== 'store') {
+    return docsLoader();
+  }
+  const generated = PROJECT_LAYOUT.generatedDocumentsDirectory.slice(
+    DOCS_DIRECTORY.length,
+  );
+  return {
+    name: 'ctcdocs-store-docs-loader',
+    load: (context) =>
+      glob({
+        base: new URL(DOCS_DIRECTORY, context.config.root),
+        pattern: [
+          '**/[^_]*.{markdown,mdown,mkdn,mkd,mdwn,md,mdx}',
+          `!${generated}/**`,
+        ],
+      }).load(context),
+  };
+}
 
 export const collections = {
   docs: defineCollection({
-    loader: docsLoader(),
+    loader: docsCollectionLoader(),
     schema: docsSchema({
       extend: z.object({
         sourceType: z

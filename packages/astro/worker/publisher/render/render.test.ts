@@ -146,7 +146,7 @@ describe('a rendered document', () => {
     expect(main).toContain('<a>A</a>');
     expect(main).toContain('<p>Kept</p>');
     expect(main).toContain('<td colspan="2">Cell</td>');
-    expect(main).toContain('<div class="kb-table" tabindex="0">G</div>');
+    expect(main).toContain('<div class="kb-table">G</div>');
     expect(main).toContain(
       '<a href="/handbook/">C</a> <a href="mailto:a@example.com">D</a> <a href="#one">E</a> F',
     );

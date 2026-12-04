@@ -150,7 +150,14 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
     },
   ];
 
-  const generatedSidebar = normalizeSidebarLabels(options.sidebar);
+  /*
+   * A store project's navigation and redirects are drawn from its bucket's
+   * map by the Worker (ADR-053); a generated sidebar or redirect map left
+   * in its repository would build pages and links of their own.
+   */
+  const store = site.content.mode === 'store';
+  const generatedSidebar = store ? [] : normalizeSidebarLabels(options.sidebar);
+  const redirects = store ? {} : options.redirects;
   const sidebar = [
     ...sidebarPrefix,
     ...collapseGroups(formatIcons(generatedSidebar)),
@@ -246,7 +253,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
       prefetchAll: true,
       defaultStrategy: 'tap',
     },
-    redirects: options.redirects,
+    redirects,
     markdown: {
       /*
        * Transforms the reader interface needs and Markdown has no node for:
@@ -272,7 +279,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
           remarkTableScroll,
           // A link between documents is stored as a permanent link and drawn
           // as the address it leads to today (ADR-022).
-          remarkPermanentLinks(options.redirects),
+          remarkPermanentLinks(redirects),
           // Every environment's hostname is the site's own; any other host
           // opens in a new tab, so the reader keeps the page they came from.
           remarkExternalLinks(
@@ -288,7 +295,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
         navigation: generatedSidebar,
         sidebar,
         accessRules: site.access !== undefined,
-        store: site.content.mode === 'store',
+        store,
       }),
       starlight(starlightConfiguration),
       // After Starlight, which places its sitemap right after itself, so the
