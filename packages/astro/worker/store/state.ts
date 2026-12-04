@@ -5,7 +5,8 @@
  *   ETag, so an unchanged pointer costs a read without a body.
  * - The map it names is read by its hashed name, through the Cache API
  *   first, and trusted only when its bytes have that hash and it parses
- *   whole.
+ *   whole. Only bytes that have the hash are cached, and a cached copy that
+ *   does not is passed over for the bucket.
  * - When a check fails, the map in hand is kept for at most 5 minutes after
  *   the last check that succeeded; past that, or with no map, there is no
  *   view, and the gate admits no one to the store.
@@ -28,10 +29,20 @@ export const POINTER_CHECK_MS = 30_000;
 /** How long a map is kept after the last check that succeeded. */
 export const MAP_GRACE_MS = 5 * 60_000;
 
+/** Part of an object: from `offset`, `length` bytes or to its end, or its last `suffix` bytes. */
+export type ByteRange =
+  | { readonly offset: number; readonly length?: number }
+  | { readonly suffix: number };
+
 /** One object of the bucket, as the gate reads it. */
 export interface ContentObject {
+  /** The object's bytes, or the range asked for. */
   readonly body: ReadableStream<Uint8Array>;
+  /** The bare ETag, as `ifNoneMatch` takes it. */
   readonly etag: string;
+  /** The ETag quoted, as an `ETag` header carries it. */
+  readonly httpEtag: string;
+  /** The whole object's size, whatever range was read. */
   readonly size: number;
   readonly contentType?: string;
   readonly metadata: Readonly<Record<string, string>>;
@@ -39,12 +50,14 @@ export interface ContentObject {
 
 /**
  * The bucket, read only. `read` answers `"unchanged"` when `ifNoneMatch`
- * is the object's ETag, and `undefined` for a missing object.
+ * is the object's ETag, and `undefined` for a missing object. With `range`
+ * the body is that part of the object; a range the object cannot satisfy
+ * may throw.
  */
 export interface ContentReader {
   read(
     key: string,
-    options?: { readonly ifNoneMatch?: string },
+    options?: { readonly ifNoneMatch?: string; readonly range?: ByteRange },
   ): Promise<ContentObject | 'unchanged' | undefined>;
 }
 
@@ -77,27 +90,54 @@ export function storeState(
   let attempted = Number.NEGATIVE_INFINITY;
   let loading: Promise<void> | undefined;
 
-  async function mapBytes(key: string): Promise<Uint8Array> {
+  /** Whether `bytes` have the hash the map `key` is named by. */
+  async function named(bytes: Uint8Array, key: string): Promise<boolean> {
+    return mapKey(await sha256Hex(bytes)) === key;
+  }
+
+  /**
+   * The map's bytes, checked against its name, and the cache write that
+   * keeps them, which runs while the map is parsed. A cached copy that does
+   * not have the hash is passed over for the bucket, whose copy replaces it.
+   */
+  async function mapBytes(
+    key: string,
+  ): Promise<{ bytes: Uint8Array; stored: Promise<void> }> {
     const cached = await cache?.match(cacheRequest(key));
     if (cached?.ok) {
-      return new Uint8Array(await cached.arrayBuffer());
+      const bytes = new Uint8Array(await cached.arrayBuffer());
+      if (await named(bytes, key)) {
+        return { bytes, stored: Promise.resolve() };
+      }
+      log({ event: 'store-map-cache-mismatch' });
     }
     const object = await content.read(key);
     if (object === undefined || object === 'unchanged') {
       throw new Error('The map the pointer names is missing.');
     }
     const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-    await cache?.put(
-      cacheRequest(key),
-      new Response(bytes, {
-        headers: {
-          'Content-Type': 'application/json',
-          // A map never changes under its name.
-          'Cache-Control': 'public, max-age=86400, immutable',
-        },
-      }),
-    );
-    return bytes;
+    if (!(await named(bytes, key))) {
+      throw new Error('The map does not have the hash it is named by.');
+    }
+    const stored = (async () => {
+      await cache?.put(
+        cacheRequest(key),
+        new Response(bytes, {
+          headers: {
+            'Content-Type': 'application/json',
+            // A map never changes under its name.
+            'Cache-Control': 'public, max-age=86400, immutable',
+          },
+        }),
+      );
+    })().catch((error: unknown) => {
+      // The next isolate reads the bucket instead; the map is still good.
+      log({
+        event: 'store-map-cache-failed',
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    });
+    return { bytes, stored };
   }
 
   async function check(): Promise<void> {
@@ -120,17 +160,18 @@ export function storeState(
       kept = { ...kept, etag: pointer.etag, checked: now() };
       return;
     }
-    const bytes = await mapBytes(key);
-    if (mapKey(await sha256Hex(bytes)) !== key) {
-      throw new Error('The map does not have the hash it is named by.');
+    const { bytes, stored } = await mapBytes(key);
+    try {
+      const map = parseStoreMap(JSON.parse(new TextDecoder().decode(bytes)));
+      kept = {
+        etag: pointer.etag,
+        map: key,
+        view: storeView(map, options.access),
+        checked: now(),
+      };
+    } finally {
+      await stored;
     }
-    const map = parseStoreMap(JSON.parse(new TextDecoder().decode(bytes)));
-    kept = {
-      etag: pointer.etag,
-      map: key,
-      view: storeView(map, options.access),
-      checked: now(),
-    };
   }
 
   return async () => {

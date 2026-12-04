@@ -202,6 +202,47 @@ describe('a store project behind the gate', () => {
     expect(await head.text()).toBe('');
   });
 
+  it('serves the one byte range a reader asks for, and the whole file otherwise', async () => {
+    const ranged = async (range: string, more: Record<string, string> = {}) =>
+      handle(
+        new Request(`${ORIGIN}/${SHARED_IMAGE}`, {
+          headers: { ...(await as('user-member')), Range: range, ...more },
+        }),
+        gate(),
+      );
+
+    const middle = await ranged('bytes=1-1');
+    expect(middle.status).toBe(206);
+    expect(middle.headers.get('Content-Range')).toBe('bytes 1-1/3');
+    expect(middle.headers.get('Content-Length')).toBe('1');
+    expect(middle.headers.get('ETag')).toBe('"s"');
+    expect(middle.headers.get('Accept-Ranges')).toBe('bytes');
+    expect(middle.headers.get('Cache-Control')).toBe('no-store');
+    expect(await middle.text()).toBe('n');
+
+    const suffix = await ranged('bytes=-2');
+    expect(suffix.headers.get('Content-Range')).toBe('bytes 1-2/3');
+    expect(await suffix.text()).toBe('ng');
+    const open = await ranged('bytes=1-');
+    expect(open.headers.get('Content-Range')).toBe('bytes 1-2/3');
+    expect(await open.text()).toBe('ng');
+    const past = await ranged('bytes=1-99');
+    expect(past.headers.get('Content-Range')).toBe('bytes 1-2/3');
+
+    const beyond = await ranged('bytes=5-');
+    expect(beyond.status).toBe(416);
+    expect(beyond.headers.get('Content-Range')).toBe('bytes */3');
+
+    for (const whole of [
+      await ranged('bytes=0-0,2-2'),
+      await ranged('bytes=2-1'),
+      await ranged('bytes=1-1', { 'If-Range': '"s"' }),
+    ]) {
+      expect(whole.status).toBe(200);
+      expect(await whole.text()).toBe('png');
+    }
+  });
+
   it('leads a permanent link, an old address and a missing slash for readers only', async () => {
     const link = await get(`/d/${SHORT_ID.beta}/?q=1`, 'user-team');
     expect(link.status).toBe(302);
