@@ -315,6 +315,11 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         if (built === undefined || drawing === undefined) {
           return unavailable(path);
         }
+        const headers = { 'Content-Type': 'text/html; charset=utf-8' };
+        // A HEAD answers with the headers alone: nothing is drawn for it.
+        if (request.method === 'HEAD') {
+          return noStore(path, new Response(null, { headers }));
+        }
         const navigation = drawNavigation(
           drawing,
           readerNavigation(view, (cls) =>
@@ -329,12 +334,7 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           navigation,
           map.site.environments.production?.origin ?? url.origin,
         );
-        return noStore(
-          path,
-          new Response(request.method === 'HEAD' ? null : page, {
-            headers: { 'Content-Type': 'text/html; charset=utf-8' },
-          }),
-        );
+        return noStore(path, new Response(page, { headers }));
       }
       case 'markdown': {
         const object = await content.read(target.key);

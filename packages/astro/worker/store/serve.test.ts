@@ -344,7 +344,29 @@ describe('a store project behind the gate', () => {
 
     const head = await get('/guides/team/beta/', 'user-team', gate(), 'HEAD');
     expect(head.status).toBe(200);
+    expect(head.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     expect(await head.text()).toBe('');
+  });
+
+  it('draws no navigation for a HEAD', async () => {
+    const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
+    let drawn = 0;
+    const counted: StoreView = {
+      ...view,
+      get navigationClasses() {
+        drawn += 1;
+        return view.navigationClasses;
+      },
+    };
+    const context = gate({}, counted);
+    expect(
+      (await get('/guides/team/beta/', 'user-team', context, 'HEAD')).status,
+    ).toBe(200);
+    expect(drawn).toBe(0);
+    expect((await get('/guides/team/beta/', 'user-team', context)).status).toBe(
+      200,
+    );
+    expect(drawn).toBe(1);
   });
 
   it('draws the navigation each reader may read, and names no document they may not', async () => {
