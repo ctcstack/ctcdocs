@@ -510,12 +510,15 @@ export async function writeBuildOutput({
 
   /*
    * The documents the MCP server publishes to R2 for assistants (ADR-041),
-   * with the class each projection was judged to have here.
+   * with the class each projection was judged to have here. A store
+   * project's server reads its documents from the store's map (ADR-053), so
+   * its build lists none and carries the settings alone.
    */
   const mcp = site.mcp?.enabled === true;
   const agents = mcp
     ? await buildAgentCatalog({
-        documents: [...corpus.documents.values()],
+        documents:
+          site.content.mode === 'store' ? [] : [...corpus.documents.values()],
         folders: corpus.folders,
         files,
         pages,

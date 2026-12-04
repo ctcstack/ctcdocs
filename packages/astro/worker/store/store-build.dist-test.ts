@@ -51,6 +51,14 @@ describe('a store build', () => {
     expect(map.shell?.home.recentLimit).toBeGreaterThan(0);
   });
 
+  it("carries the MCP server's settings and none of the build's documents", () => {
+    // Its server reads the store's map; a document the build saw is not one.
+    expect(map.site.mcp).toBe(true);
+    expect(map.agents?.documents).toEqual([]);
+    expect(map.agents?.fetchCharacters).toBeGreaterThan(0);
+    expect(map.agents?.search.results).toBeGreaterThan(0);
+  });
+
   it("gives the home page's shell and templates the Worker fills for each reader", () => {
     const home = map.shell?.home;
     expect(home).toBeDefined();

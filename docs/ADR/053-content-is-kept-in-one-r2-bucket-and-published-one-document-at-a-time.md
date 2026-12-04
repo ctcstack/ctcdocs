@@ -59,6 +59,12 @@
   a sample corpus, and the site Worker fills them with the part of the
   map's corpus a reader's classes may read, so a store build injects
   neither page; the four pull requests of navigation and listings are in.
+  Revised again 2026-12-04, as MCP moved to the bucket: a store project's
+  MCP server reads each document's `md/` object by the map, judges a
+  document by its page's class and a passage by the store class of a
+  document the reader may open, and the map carries each document's
+  length; the site Worker copies nothing to R2. Search for people follows
+  in a pull request of its own.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -227,7 +233,9 @@ the Workers' names are. The bucket holds:
   projection's bytes with its class, title and short ID, like ADR-041's
   copy with the short ID added: a rename, a move or a new projection changes
   it. MCP `fetch` and the
-  Markdown projection serve it.
+  Markdown projection serve it. The map gives each document that hash and
+  the projection's length in characters, which the MCP tools report
+  without reading the object (ADR-044).
 - **`text/`, `html/` and `files/` are named by the hash of their bytes** and
   never change. A part carries no script or style, links no layout asset
   and names no class of one build, so a code release never leaves a stored
@@ -739,7 +747,16 @@ It places parts the publish rendered into a template the build produced,
 and draws lists from the map.
 
 **Files** are served from `files/` after the decision for the document that
-owns them. **MCP** keeps its tools (ADR-041, ADR-042, ADR-044).
+owns them. **MCP** keeps its tools (ADR-041, ADR-042, ADR-044) and reads
+the bucket: its catalog is the map's documents, each judged by the class
+its page is, so a document whose class does not match its place is an
+admin's alone, and `fetch` reads its `md/` object while that holds the
+map's hash. The index holds each passage under the store class its object
+carries, so the search asks for the store classes of the documents the
+reader may open, and a passage counts only when its class is one of those
+and its document is one the reader may open. The site Worker copies
+nothing: a store project binds no `KB_DOCUMENTS` bucket, and its schedule
+publishes nothing.
 
 **Search is AI Search, for people as for agents.** The site's search asks
 the same instance with the reader's classes as a filter, and judges every
@@ -1118,8 +1135,10 @@ For a project in the store mode; a Git project keeps what it has.
         folder pages, their addresses and the trail's links to them;
         `llms.txt`; the home page's lists and the full index. All four
         are in;
-     4. search through AI Search with its limits, and MCP over the bucket
-        with the site Worker's copy to R2 removed;
+     4. search through AI Search, in two pull requests: first MCP over
+        the bucket with the site Worker's copy to R2 removed, which is in;
+        then the site's search through AI Search with its limits, in
+        place of Pagefind;
      5. how the local site reads the bucket.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish

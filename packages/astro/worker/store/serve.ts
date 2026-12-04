@@ -65,6 +65,7 @@ import {
   type ContentReader,
   type StoreCache,
 } from './state.js';
+import { storeCatalog } from './agents.js';
 import type { StoreEntry, StoreView } from './view.js';
 
 export interface StoreContentOptions {
@@ -544,6 +545,16 @@ export function storeContent(options: StoreContentOptions): StoreContent {
   }
 
   return {
+    async agentDocuments() {
+      const view = await options.view();
+      return view === undefined
+        ? undefined
+        : {
+            map: decisionMap(map, view),
+            catalog: storeCatalog(view, content),
+          };
+    },
+
     async serve(request) {
       const { url, path, reader, stale, notFound } = request;
       const view = await options.view();

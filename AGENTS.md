@@ -73,9 +73,11 @@ library, the adapter and that step, and nothing else.
   Worker decides who may read a file; it serves pages and files as built and
   never changes one. Its state is the directory snapshot, the groups' pins and
   the machine keys in KV and, when the MCP server is on (ADR-041), the OAuth
-  library's own KV namespace and a copy of each document's Markdown in R2,
-  which AI Search indexes, beside a marker of the build it holds. Neither the
-  bucket nor the index decides access: the access map does, on every request.
+  library's own KV namespace and, in a Git project, a copy of each
+  document's Markdown in R2, which AI Search indexes, beside a marker of the
+  build it holds; a store project's index reads the `md/` objects of its
+  content bucket, which the Worker only reads (ADR-053). Neither the bucket
+  nor the index decides access: the access map does, on every request.
 - The Worker may keep operational state in one D1 database (ADR-050): records
   of use and editors' workflow state. Never document content, never an access
   decision, never a reader's identity, and never in the request's path: a

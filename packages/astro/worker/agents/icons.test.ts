@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { AccessMapFile } from '../access-map.js';
 import { MemoryStore } from './memory-store.js';
 import { serveMcp } from './tools.js';
-import { agentMap, FixedIndex, ORIGIN, readers } from './test-support.js';
+import {
+  agentMap,
+  FixedIndex,
+  gitDocuments,
+  ORIGIN,
+  readers,
+} from './test-support.js';
 
 /** The server's own description, as an assistant reads it on connecting. */
 async function serverInfo(map: AccessMapFile) {
@@ -26,11 +32,10 @@ async function serverInfo(map: AccessMapFile) {
       }),
     }),
     {
-      map,
+      ...gitDocuments(map, new MemoryStore()),
       reader: readers.member,
       stale: false,
       origin: ORIGIN,
-      store: new MemoryStore(),
       index: new FixedIndex([]),
       log: () => undefined,
       now: () => 0,

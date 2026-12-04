@@ -1,0 +1,290 @@
+/**
+ * A store project's MCP server (ADR-041, ADR-053): its documents are the
+ * view's, judged by the class each page is, and their text is the content
+ * bucket's `md/` object while it holds the map's hash.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { AccessMapFile } from '../access-map.js';
+import type { Reader } from '../decide.js';
+import {
+  browseFolder,
+  fetchDocument,
+  recentDocuments,
+  searchDocuments,
+  type DocumentAccess,
+  type IndexedChunk,
+} from '../agents/documents.js';
+import {
+  agentMap,
+  FixedIndex,
+  ORIGIN,
+  readers,
+} from '../agents/test-support.js';
+import type { AgentDocuments } from '../handler.js';
+import { storeContent } from './serve.js';
+import {
+  ACCESS,
+  CLASS,
+  MD_HASH,
+  memoryContent,
+  SHORT_ID,
+  STORE_MAP,
+  VIEW_NAVIGATION,
+  type StoredTestObject,
+} from './test-support.js';
+import { storeView, type StoreView } from './view.js';
+
+/** The build's map of a store project: its settings, no documents. */
+const map: AccessMapFile = {
+  ...agentMap,
+  classes: {
+    members: { id: 'members', readers: '*' },
+    admins: { id: 'admins', readers: [] },
+  },
+  files: { '/404.html': 'members' },
+  agents: {
+    ...(agentMap.agents as NonNullable<AccessMapFile['agents']>),
+    documents: [],
+  },
+};
+
+const text = (value: string) => new TextEncoder().encode(value);
+
+/** A document's text as the publisher writes it. */
+const md = (
+  shortId: string,
+  body: string,
+  hash: string,
+  cls: string,
+): [string, StoredTestObject] => [
+  `md/${shortId}.md`,
+  {
+    bytes: text(body),
+    etag: shortId,
+    contentType: 'text/markdown; charset=utf-8',
+    metadata: { class: cls, title: body, short_id: shortId, hash },
+  },
+];
+
+const objects = new Map<string, StoredTestObject>([
+  md(SHORT_ID.alpha, '# Alpha\n', MD_HASH.alpha, CLASS.guides),
+  md(SHORT_ID.beta, '# Beta\n', MD_HASH.beta, CLASS.team),
+  md(SHORT_ID.gamma, '# Gamma\n', MD_HASH.gamma, CLASS.misplaced),
+  // An object the publish has not caught up with yet.
+  md(SHORT_ID.notes, '# Old notes\n', '0'.repeat(64), CLASS.guides),
+]);
+
+async function documents(
+  /** `null`: the store's map cannot be read. */
+  view: StoreView | null = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION),
+): Promise<AgentDocuments | undefined> {
+  const { content } = memoryContent(objects);
+  return storeContent({
+    map,
+    content,
+    view: () => Promise.resolve(view ?? undefined),
+    shell: () => Promise.reject(new Error('no shell')),
+    log: () => undefined,
+  }).agentDocuments();
+}
+
+async function access(
+  reader: Reader,
+  { stale = false, index = new FixedIndex([]) } = {},
+): Promise<DocumentAccess> {
+  const found = await documents();
+  if (found === undefined) {
+    throw new Error('The view is missing.');
+  }
+  return { ...found, reader, stale, origin: ORIGIN, index };
+}
+
+const chunk = (
+  shortId: string,
+  cls: string,
+  overrides: Partial<IndexedChunk> = {},
+): IndexedChunk => ({
+  key: `md/${shortId}.md`,
+  text: `A passage of ${shortId}.`,
+  class: cls,
+  ...overrides,
+});
+
+/** A chunk of every document, each with the class its object carries. */
+const EVERY_CHUNK = [
+  chunk(SHORT_ID.alpha, CLASS.guides),
+  chunk(SHORT_ID.beta, CLASS.team),
+  chunk(SHORT_ID.gamma, CLASS.misplaced),
+];
+
+const ids = (results: readonly { id: string }[]) =>
+  results.map((result) => result.id);
+
+describe("a store project's documents", () => {
+  it('are none while the map cannot be read', async () => {
+    expect(await documents(null)).toBeUndefined();
+  });
+
+  it('list each with its folders, format and length, and nothing of its classes', async () => {
+    const found = await recentDocuments(await access(readers.admin), {}, 10);
+    expect(found.find((entry) => entry.id === SHORT_ID.pdf)).toEqual({
+      id: SHORT_ID.pdf,
+      title: 'Handbook',
+      url: `${ORIGIN}/d/${SHORT_ID.pdf}/`,
+      path: ['Guides'],
+      format: 'pdf',
+      modified: '2026-12-01T10:00Z',
+      characters: 120,
+    });
+    expect(
+      browseFolder(await access(readers.admin), 'Guides / Team')?.documents,
+    ).toEqual([
+      {
+        id: SHORT_ID.beta,
+        title: 'Beta',
+        modified: '2026-12-01',
+        characters: 120,
+      },
+      {
+        id: SHORT_ID.gamma,
+        title: 'Gamma',
+        modified: '2026-12-01',
+        characters: 120,
+      },
+    ]);
+  });
+
+  it('open to a reader as their pages do: a misplaced one to admins alone', async () => {
+    const all = [
+      SHORT_ID.alpha,
+      SHORT_ID.beta,
+      SHORT_ID.gamma,
+      SHORT_ID.notes,
+      SHORT_ID.pdf,
+      SHORT_ID.video,
+    ];
+    const listed = async (reader: Reader, stale = false) =>
+      ids(
+        await recentDocuments(await access(reader, { stale }), {}, 10),
+      ).sort();
+    expect(await listed(readers.admin)).toEqual(all.sort());
+    expect(await listed(readers.team)).toEqual(
+      all.filter((id) => id !== SHORT_ID.gamma).sort(),
+    );
+    expect(await listed(readers.member)).toEqual(
+      all.filter((id) => id !== SHORT_ID.gamma && id !== SHORT_ID.beta).sort(),
+    );
+    // A stale directory: only what every member reads, admins included.
+    expect(await listed(readers.admin, true)).toEqual(
+      await listed(readers.member),
+    );
+  });
+});
+
+describe("a store project's fetch", () => {
+  it('reads the md object while it holds the hash the map gives', async () => {
+    const fetched = await fetchDocument(
+      await access(readers.member),
+      SHORT_ID.alpha,
+    );
+    expect(fetched?.text).toBe('# Alpha\n');
+    expect(fetched?.metadata).toMatchObject({
+      path: ['Guides'],
+      format: 'doc',
+      source: 'https://docs.google.com/document/d/doc-alpha/edit',
+      characters: '# Alpha\n'.length,
+    });
+  });
+
+  it('hides a document whose object lags the map', async () => {
+    expect(
+      await fetchDocument(await access(readers.member), SHORT_ID.notes),
+    ).toBeUndefined();
+  });
+
+  it('opens a document to no one its page is closed to', async () => {
+    expect(
+      await fetchDocument(await access(readers.member), SHORT_ID.beta),
+    ).toBeUndefined();
+    expect(
+      (await fetchDocument(await access(readers.team), SHORT_ID.beta))?.text,
+    ).toBe('# Beta\n');
+    // Its object's class is one the team reads; its place is not.
+    expect(
+      await fetchDocument(await access(readers.team), SHORT_ID.gamma),
+    ).toBeUndefined();
+    expect(
+      (await fetchDocument(await access(readers.admin), SHORT_ID.gamma))?.text,
+    ).toBe('# Gamma\n');
+    expect(
+      await fetchDocument(
+        await access(readers.admin, { stale: true }),
+        SHORT_ID.beta,
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("a store project's search", () => {
+  it('asks the index for the store classes of the reader’s documents', async () => {
+    const index = new FixedIndex(EVERY_CHUNK);
+    await searchDocuments(await access(readers.team, { index }), 'plan');
+    expect(index.queries.map(({ classes, all }) => ({ classes, all }))).toEqual(
+      [
+        {
+          classes: [CLASS.guides, CLASS.team].sort(),
+          all: [CLASS.guides, CLASS.team, CLASS.misplaced].sort(),
+        },
+      ],
+    );
+  });
+
+  it('shows a document only through a chunk of its md object the reader may read', async () => {
+    const found = async (reader: Reader, chunks: readonly IndexedChunk[]) =>
+      ids(
+        await searchDocuments(
+          await access(reader, { index: new FixedIndex(chunks) }),
+          'plan',
+        ),
+      );
+    expect(await found(readers.member, EVERY_CHUNK)).toEqual([SHORT_ID.alpha]);
+    expect(await found(readers.team, EVERY_CHUNK)).toEqual([
+      SHORT_ID.alpha,
+      SHORT_ID.beta,
+    ]);
+    expect(await found(readers.admin, EVERY_CHUNK)).toEqual([
+      SHORT_ID.alpha,
+      SHORT_ID.beta,
+      SHORT_ID.gamma,
+    ]);
+    // Text from when a document the member reads was the team's.
+    expect(
+      await found(readers.member, [chunk(SHORT_ID.alpha, CLASS.team)]),
+    ).toEqual([]);
+    // A key that is not the publisher's, or a chunk without a class.
+    expect(
+      await found(readers.member, [
+        chunk(SHORT_ID.alpha, CLASS.guides, {
+          key: `docs/${SHORT_ID.alpha}.md`,
+        }),
+        chunk(SHORT_ID.alpha, CLASS.guides, {
+          key: `text/${SHORT_ID.alpha}.md`,
+        }),
+        chunk(SHORT_ID.alpha, CLASS.guides, { class: undefined }),
+      ]),
+    ).toEqual([]);
+    // A stale directory: what every member reads.
+    expect(
+      ids(
+        await searchDocuments(
+          await access(readers.admin, {
+            stale: true,
+            index: new FixedIndex(EVERY_CHUNK),
+          }),
+          'plan',
+        ),
+      ),
+    ).toEqual([SHORT_ID.alpha]);
+  });
+});

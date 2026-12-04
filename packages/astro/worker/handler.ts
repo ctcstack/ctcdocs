@@ -32,7 +32,7 @@ import {
   type AuthorizeContext,
   type GrantProps,
 } from './agents/authorize.js';
-import type { DocumentIndex, DocumentStore } from './agents/documents.js';
+import type { DocumentCatalog, DocumentIndex } from './agents/documents.js';
 import { serveMcp } from './agents/tools.js';
 import { insightsAnswer } from './insights/route.js';
 import { siteSearchAnswer } from './insights/search-route.js';
@@ -89,6 +89,8 @@ const TRANSACTION_SECONDS = 10 * 60;
 const NO_DIRECTORY =
   'The directory of groups has not been read yet. Try again in a few minutes.';
 
+const NO_DOCUMENTS = 'The documents cannot be read right now. Try again soon.';
+
 interface WorkerSecrets {
   readonly googleClientId: string | undefined;
   readonly googleClientSecret: string | undefined;
@@ -97,12 +99,26 @@ interface WorkerSecrets {
 }
 
 /**
+ * What a call to the MCP server is judged by: the classes a reader is
+ * decided by and the documents an assistant may be shown, with where their
+ * text is.
+ */
+export interface AgentDocuments {
+  readonly map: AccessMapFile;
+  readonly catalog: DocumentCatalog;
+}
+
+/**
  * The MCP server's parts that are Cloudflare's (ADR-041): its OAuth library,
- * the bucket holding each document's Markdown, and the AI Search index.
+ * the documents in their bucket, and the AI Search index.
  */
 export interface AgentContext {
   readonly oauth: (origin: string) => AgentOAuth;
-  readonly store: DocumentStore;
+  /**
+   * The build's documents, or a store project's as its current map lists
+   * them (ADR-053); `undefined` while that map cannot be read.
+   */
+  readonly documents: () => Promise<AgentDocuments | undefined>;
   readonly index: DocumentIndex;
 }
 
@@ -163,6 +179,11 @@ export interface StoreRequest {
  */
 export interface StoreContent {
   serve(request: StoreRequest): Promise<Response>;
+  /**
+   * The documents of the store's current map, for the MCP server;
+   * `undefined` while the map cannot be read.
+   */
+  agentDocuments(): Promise<AgentDocuments | undefined>;
 }
 
 export interface WorkerContext {
@@ -441,13 +462,17 @@ async function serveAgent(
       status: 403,
     });
   }
+  const documents = await agents.documents();
+  if (documents === undefined) {
+    return new Response(NO_DOCUMENTS, { status: 503 });
+  }
   return serveMcp(request, {
-    map: context.map,
+    map: documents.map,
+    catalog: documents.catalog,
     reader,
     accountAccess,
     stale: !snapshot || isStale(snapshot, gate.now),
     origin: gate.origin,
-    store: agents.store,
     index: agents.index,
     log: context.log,
     now: context.now,

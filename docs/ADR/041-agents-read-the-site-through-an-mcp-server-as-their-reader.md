@@ -1,6 +1,10 @@
 # ADR-041: Agents read the site through an MCP server, as their reader
 
-- Status: Accepted
+- Status: Accepted; superseded in part by
+  [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
+  for a project in the store mode, whose MCP server reads the `md/` objects
+  its publisher writes to the content bucket: the site Worker copies no
+  document to R2, and the catalog is the store's map
 - Date: 2026-10-03
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-038 in part: what may be specific to Cloudflare (an OAuth

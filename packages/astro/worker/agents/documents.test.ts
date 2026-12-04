@@ -8,12 +8,14 @@ import {
   recentDocuments,
   searchDocuments,
   type DocumentAccess,
+  type DocumentStore,
 } from './documents.js';
 import {
   agentMap,
   agentSettings,
   chunkOf,
   FixedIndex,
+  gitDocuments,
   ORIGIN,
   publishedStore,
   readers,
@@ -28,9 +30,11 @@ function access(
     index = new FixedIndex(ALL_KEYS),
     store = publishedStore(),
     map = agentMap,
-  }: Partial<Pick<DocumentAccess, 'stale' | 'index' | 'store' | 'map'>> = {},
+  }: Partial<Pick<DocumentAccess, 'stale' | 'index' | 'map'>> & {
+    store?: DocumentStore;
+  } = {},
 ): DocumentAccess {
-  return { map, reader, stale, origin: ORIGIN, store, index };
+  return { ...gitDocuments(map, store), reader, stale, origin: ORIGIN, index };
 }
 
 const ids = (results: readonly { id: string }[]) =>
@@ -66,7 +70,9 @@ describe('search', () => {
       {
         query: 'plan',
         classes: ['members', 'team0001'],
+        all: ['admins', 'members', 'team0001'],
         settings: agentSettings.search,
+        restriction: undefined,
       },
     ]);
     expect(results).toEqual([

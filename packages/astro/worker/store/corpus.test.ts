@@ -24,6 +24,7 @@ const doc = (id: string) => ({
   order: null,
   files: [],
   md: '9'.repeat(64),
+  characters: 120,
   parts: `html/${id}/parts.html`,
   googleFileId: `doc-${id}`,
   source: `https://docs.google.com/document/d/doc-${id}/edit`,

@@ -166,6 +166,11 @@ const documentSchema = z
       .object({
         text: storeKey('text/'),
         md: z.string().regex(HASH),
+        /**
+         * The length of its `md/` object's text, as a JavaScript string
+         * counts it, which the MCP server reports (ADR-044).
+         */
+        characters: z.number().int().nonnegative(),
         /** Its rendered parts, once the renderer writes them (slice 4). */
         parts: storeKey('html/').optional(),
         files: sortedList(storeKey('files/')),

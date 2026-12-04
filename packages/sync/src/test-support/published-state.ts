@@ -139,6 +139,7 @@ export async function publishedState(
       objects: {
         text: textKey(hash(seed.shortId[0] ?? '0')),
         md: hash('e'),
+        characters: 120,
         parts: htmlKey(seed.shortId, hash('f')),
         files: [fileKey(`img-${seed.fileId}`, hash('9'), 'png')],
       },
@@ -207,6 +208,7 @@ export async function publishedState(
           order: document.order,
           class: document.class,
           md: document.objects.md,
+          characters: document.objects.characters,
           ...(document.objects.parts === undefined
             ? {}
             : { parts: document.objects.parts }),

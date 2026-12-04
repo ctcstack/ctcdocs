@@ -123,6 +123,7 @@ export function firstPublish(
       objects: {
         text: textKey(hash(drive.id.at(-1) ?? '0')),
         md: hash('e'),
+        characters: 120,
         parts: htmlKey(planned.shortId, hash('f')),
         files: [fileKey(drive.id, hash('9'), 'png')],
       },

@@ -37,7 +37,10 @@ import { parseArgs, parseEnv } from 'node:util';
 
 import { findProjectRoot, PROJECT_LAYOUT } from '@ctcstack/ctcdocs-core';
 
-import { searchDocuments } from '../dist-node/worker/agents/documents.js';
+import {
+  gitCatalog,
+  searchDocuments,
+} from '../dist-node/worker/agents/documents.js';
 import { searchFilter } from '../dist-node/worker/agents/search-filter.js';
 
 const API = 'https://api.cloudflare.com/client/v4';
@@ -212,12 +215,14 @@ export async function evaluate({ map, questions, index, origin }) {
         const { variant, view, question } = jobs[at];
         const search = { ...built, ...variant.change(built) };
         const chunks = [];
+        const searched = withSearch(map, search);
         const access = {
-          map: withSearch(map, search),
+          map: searched,
+          // A search reads no document's text, so the bucket is never asked.
+          catalog: gitCatalog(searched, NO_STORE),
           reader: readers[view],
           stale: false,
           origin,
-          store: undefined,
           index: {
             search: async (...args) => {
               const found = await index.search(...args);
@@ -251,13 +256,21 @@ export async function evaluate({ map, questions, index, origin }) {
   return runs;
 }
 
+/** A bucket for a catalog whose text is never read. */
+const NO_STORE = {
+  get: () => Promise.resolve(null),
+  put: () => Promise.reject(new Error('The evaluation writes nothing.')),
+  list: () => Promise.resolve({ objects: [], truncated: false }),
+  delete: () => Promise.reject(new Error('The evaluation deletes nothing.')),
+};
+
 /** An AI Search instance asked over its REST API as the Worker asks it. */
-function restIndex({ api, instancePath, classes }) {
+function restIndex({ api, instancePath }) {
   const round = (value) =>
     typeof value === 'number' ? Math.round(value * 10_000) / 10_000 : null;
   return {
-    search: async (query, readable, settings, restriction) => {
-      const filters = searchFilter(classes, readable, restriction);
+    search: async (query, classes, settings, restriction) => {
+      const filters = searchFilter(classes.all, classes.readable, restriction);
       const result = await api(`${instancePath}/search`, {
         method: 'POST',
         body: JSON.stringify({
@@ -558,11 +571,7 @@ async function main() {
     map,
     questions,
     origin,
-    index: restIndex({
-      api,
-      instancePath,
-      classes: Object.keys(map.classes),
-    }),
+    index: restIndex({ api, instancePath }),
   });
   const settings = await api(instancePath);
   const { version } = JSON.parse(

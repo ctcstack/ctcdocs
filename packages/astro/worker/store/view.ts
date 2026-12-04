@@ -32,7 +32,10 @@ import {
   type OrderedSibling,
   ROOT_FOLDER_LABEL,
 } from '@ctcstack/ctcdocs-core/navigation';
-import { DOCUMENT_FORMAT_BADGES } from '@ctcstack/ctcdocs-core/document-format';
+import {
+  agentDocumentFormat,
+  DOCUMENT_FORMAT_BADGES,
+} from '@ctcstack/ctcdocs-core/document-format';
 
 import { normalizeFolderName } from '../../lib/folder-anchor.js';
 import { oneLine } from '../../lib/text.js';
@@ -46,6 +49,7 @@ import {
   SITE_SHELL_ADDRESSES,
   type PageShellKind,
 } from '../../lib/page-shell.js';
+import type { CatalogDocument } from '../agents/documents.js';
 import { storeCorpus, type StoreCorpus } from './corpus.js';
 import type { FolderFacts, PageFacts, TrailFolder } from './page.js';
 import {
@@ -186,6 +190,12 @@ export interface StoreView {
   readonly indexed: ReadonlyMap<string, IndexedEntry>;
   /** The documents the home page and the full index list. */
   readonly corpus: StoreCorpus;
+  /**
+   * Every document as the MCP server lists it, by short ID: decided by the
+   * class its page is, and indexed under the store class its `md/` object
+   * carries (ADR-053).
+   */
+  readonly agents: ReadonlyMap<string, CatalogDocument>;
 }
 
 /** Where the site's `llms.txt` is served. */
@@ -548,8 +558,27 @@ export function storeView(
       return href === undefined ? { label } : { label, href };
     });
 
+  const agents = new Map<string, CatalogDocument>();
   for (const [shortId, document] of Object.entries(map.documents)) {
     const cls = classOf.get(shortId) ?? ADMINS_CLASS;
+    const pdfPages = document.pdf?.pages;
+    agents.set(shortId, {
+      id: shortId,
+      title: document.title,
+      markdown: `/${document.address}/index.md`,
+      modified: document.modified,
+      // As a Git project's catalog names them: each folder's own label.
+      path: chainOf(document.folder).map((id) => map.folders[id]?.label ?? ''),
+      source: document.source === '' ? null : document.source,
+      format: agentDocumentFormat(document.format),
+      ...(document.format === 'pdf' && typeof pdfPages === 'number'
+        ? { pages: pdfPages }
+        : {}),
+      characters: document.characters,
+      hash: document.md,
+      class: cls,
+      indexClass: document.class,
+    });
     entries.set(`/${document.address}/`, {
       class: cls,
       target: {
@@ -710,5 +739,6 @@ export function storeView(
     listings: folderListings(map, children, classOf, counts, pages),
     indexed,
     corpus: storeCorpus(map, tree, navigation.landingTitles),
+    agents,
   };
 }

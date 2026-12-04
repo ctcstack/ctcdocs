@@ -1,19 +1,24 @@
 /**
  * What an assistant may find and read through the MCP server (ADR-041).
  *
- * Documents live in R2 as `docs/<short ID>.md`, with their class, title and
- * Markdown address as object metadata, and AI Search indexes them. Neither
- * store decides access: the search is asked to look only in the reader's
- * classes, and every result, and every document read, is judged again by the
- * build's own list of documents, which the Worker is bundled with. A short ID
- * the build does not list does not exist, its class is the one the build gives
- * its Markdown address, and an object is read only while it holds exactly the
- * build's text. A store or an index that lags a deploy, or runs ahead of a
- * rollback, can hide a document for a while, never open one.
+ * Documents live in R2, with their class, title and short ID as object
+ * metadata, and AI Search indexes them: a Git project's as
+ * `docs/<short ID>.md`, which the site Worker copies from its build, a store
+ * project's as `md/<short ID>.md` in its content bucket, which its publisher
+ * writes (ADR-053). Neither store decides access: the search is asked to
+ * look only in the reader's classes, and every result, and every document
+ * read, is judged again by the catalog, which lists the documents with the
+ * class the gate decides each by: the build's own list, which the Worker is
+ * bundled with, or the store's map as the gate reads it. A short ID the
+ * catalog does not list does not exist, its class is the one the catalog
+ * gives it, and an object is read only while it holds exactly the catalog's
+ * text. A store or an index that lags a deploy or a publish, or runs ahead
+ * of a rollback, can hide a document for a while, never open one.
  *
  * Search returns the passages that matched (ADR-042). A chunk counts only
  * when its document is one the reader may open and the class the chunk
- * carries in the index is one the reader may read: neither the index's filter
+ * carries in the index is one a document the reader may open carries in the
+ * catalog: neither the index's filter
  * nor its cache is trusted with that. A document is found only through a
  * chunk that counts, so a match on text the reader may not read neither shows
  * the document nor takes its place among the results. A passage may come from
@@ -32,7 +37,7 @@
  * reader may open, so a folder no document the reader may open sits under is
  * never named, and a count by format counts only what the reader may open.
  *
- * Web-standard code only: the bucket and the index are handed in.
+ * Web-standard code only: the catalog's store and the index are handed in.
  */
 import {
   AGENT_DOCUMENT_FORMATS,
@@ -41,8 +46,9 @@ import {
   type AgentDocument,
   type AgentDocumentFormat,
   type AgentSearchSettings,
+  type FileClass,
 } from '../access-map.js';
-import { mayRead, readableClasses, type Reader } from '../decide.js';
+import { mayRead, type Reader } from '../decide.js';
 import { FILTER_VALUES } from './search-filter.js';
 
 /** The part of an R2 bucket the server uses. */
@@ -88,16 +94,24 @@ export interface IndexedChunk {
 export type DocumentRestriction =
   { readonly in: readonly string[] } | { readonly notIn: readonly string[] };
 
+/** The classes a search looks in, among every class the index holds. */
+export interface SearchClasses {
+  /** The classes of the documents the reader may open, sorted. */
+  readonly readable: readonly string[];
+  /** Every class a document of the catalog carries in the index, sorted. */
+  readonly all: readonly string[];
+}
+
 /** The part of an AI Search instance the server uses. */
 export interface DocumentIndex {
   /**
-   * Chunks matching `query` among documents of these classes, and of the
-   * restriction when there is one, best first, asked for as the project's
-   * settings say.
+   * Chunks matching `query` among documents of the readable classes, and of
+   * the restriction when there is one, best first, asked for as the
+   * project's settings say.
    */
   search(
     query: string,
-    classes: readonly string[],
+    classes: SearchClasses,
     settings: AgentSearchSettings,
     restriction?: DocumentRestriction,
   ): Promise<readonly IndexedChunk[]>;
@@ -114,21 +128,97 @@ export function documentKey(id: string): string {
   return `${DOCUMENT_PREFIX}${id}${DOCUMENT_SUFFIX}`;
 }
 
-/** The build's documents by short ID, built once per map. */
-const catalogs = new WeakMap<
+/** A document of the catalog, with the classes it is judged by. */
+export interface CatalogDocument extends AgentDocument {
+  /** The class the gate decides a read of it by, as it decides its page. */
+  readonly class: FileClass;
+  /** The class its object carries in the index. */
+  readonly indexClass: string;
+}
+
+/**
+ * The documents an assistant may be shown, and where their text is: a Git
+ * project's build, or a store project's map (ADR-053).
+ */
+export interface DocumentCatalog {
+  /** By short ID. */
+  readonly documents: ReadonlyMap<string, CatalogDocument>;
+  /** Every class a document carries in the index, sorted. */
+  readonly indexClasses: readonly string[];
+  /** The short ID an index key names, if it names a document's object. */
+  idOf(key: string): string | undefined;
+  /**
+   * The document's text, while its object holds exactly the text the
+   * catalog lists; `undefined` otherwise.
+   */
+  text(document: CatalogDocument): Promise<string | undefined>;
+}
+
+/** Each class once, sorted. */
+export function sortedClasses(classes: Iterable<string>): string[] {
+  return [...new Set(classes)].sort();
+}
+
+/** The short ID between a prefix and `.md`, if the key is one's. */
+function idBetween(key: string, prefix: string): string | undefined {
+  return key.startsWith(prefix) &&
+    key.endsWith(DOCUMENT_SUFFIX) &&
+    key.length > prefix.length + DOCUMENT_SUFFIX.length
+    ? key.slice(prefix.length, -DOCUMENT_SUFFIX.length)
+    : undefined;
+}
+
+/** A Git build's documents by short ID, built once per map. */
+const gitDocuments = new WeakMap<
   AccessMapFile,
-  ReadonlyMap<string, AgentDocument>
+  {
+    documents: ReadonlyMap<string, CatalogDocument>;
+    indexClasses: readonly string[];
+  }
 >();
 
-function catalogOf(map: AccessMapFile): ReadonlyMap<string, AgentDocument> {
-  let catalog = catalogs.get(map);
-  if (!catalog) {
-    catalog = new Map(
-      (map.agents?.documents ?? []).map((document) => [document.id, document]),
-    );
-    catalogs.set(map, catalog);
+/**
+ * A Git project's catalog: the documents its build lists, each judged by
+ * the class the build gives its Markdown address, which is also the class
+ * the site Worker writes beside its copy in the bucket.
+ */
+export function gitCatalog(
+  map: AccessMapFile,
+  store: DocumentStore,
+): DocumentCatalog {
+  let built = gitDocuments.get(map);
+  if (!built) {
+    const documents = new Map<string, CatalogDocument>();
+    for (const document of map.agents?.documents ?? []) {
+      const fileClass = map.files[document.markdown];
+      // The build lists only a document of one class; any other is closed.
+      if (typeof fileClass === 'string') {
+        documents.set(document.id, {
+          ...document,
+          class: fileClass,
+          indexClass: fileClass,
+        });
+      }
+    }
+    built = {
+      documents,
+      indexClasses: sortedClasses(
+        [...documents.values()].map((document) => document.indexClass),
+      ),
+    };
+    gitDocuments.set(map, built);
   }
-  return catalog;
+  return {
+    ...built,
+    idOf: (key) => idBetween(key, DOCUMENT_PREFIX),
+    async text(document) {
+      const object = await store.get(documentKey(document.id));
+      // Another build's text, until the schedule publishes this one.
+      return object && object.customMetadata?.hash === document.hash
+        ? object.text()
+        : undefined;
+    },
+  };
 }
 
 /** The permanent link a citation uses, which survives a rename (ADR-022). */
@@ -142,29 +232,32 @@ export function linkPattern(origin: string): string {
 }
 
 export interface DocumentAccess {
+  /**
+   * The project's settings, and the classes a reader is decided by: the
+   * build's, with a store project's own beside them.
+   */
   readonly map: AccessMapFile;
+  readonly catalog: DocumentCatalog;
   readonly reader: Reader;
   readonly stale: boolean;
   readonly origin: string;
-  readonly store: DocumentStore;
   readonly index: DocumentIndex;
 }
 
-/** The build's entry for a short ID, when it lists one the reader may open. */
+/** The catalog's entry for a short ID, when it lists one the reader may open. */
 function readableDocument(
-  { map, reader, stale }: DocumentAccess,
+  { map, catalog, reader, stale }: DocumentAccess,
   id: string,
-): AgentDocument | undefined {
-  const document = catalogOf(map).get(id);
-  const fileClass = document && map.files[document.markdown];
-  return fileClass !== undefined && mayRead(map, reader, fileClass, stale)
+): CatalogDocument | undefined {
+  const document = catalog.documents.get(id);
+  return document && mayRead(map, reader, document.class, stale)
     ? document
     : undefined;
 }
 
-/** Every document the build lists that the reader may open, by short ID. */
-function readableDocuments(access: DocumentAccess): AgentDocument[] {
-  return [...catalogOf(access.map).values()]
+/** Every document the catalog lists that the reader may open, by short ID. */
+function readableDocuments(access: DocumentAccess): CatalogDocument[] {
+  return [...access.catalog.documents.values()]
     .filter((document) => readableDocument(access, document.id))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
@@ -742,13 +835,6 @@ export interface SearchResult extends ListedDocument {
   readonly morePassages?: number;
 }
 
-/** The short ID an index key names, if it names a document object. */
-function idOf(key: string): string | undefined {
-  return key.startsWith(DOCUMENT_PREFIX) && key.endsWith(DOCUMENT_SUFFIX)
-    ? key.slice(DOCUMENT_PREFIX.length, -DOCUMENT_SUFFIX.length)
-    : undefined;
-}
-
 /** How much a search returns: fewer documents, or no passages. */
 export interface SearchShape {
   /** Documents at most, up to the project's `results`. */
@@ -777,12 +863,16 @@ export async function scoredSearch(
   narrowing: Narrowing = {},
   shape: SearchShape = {},
 ): Promise<{ results: SearchResult[]; topScore: number | undefined }> {
-  const { map, reader, stale, origin, index } = access;
+  const { map, catalog, origin, index } = access;
   // Read first, so a date the server cannot read is refused before searching.
-  const openable = narrows(narrowing) ? readableDocuments(access) : undefined;
+  const readable = readableDocuments(access);
+  const openable = narrows(narrowing) ? readable : undefined;
   const matching = openable && narrowed(openable, narrowing);
   const settings = map.agents?.search;
-  const classes = readableClasses(map, reader, stale);
+  // The classes the reader's documents carry in the index, and no other.
+  const classes = sortedClasses(
+    readable.map((document) => document.indexClass),
+  );
   const none = { results: [], topScore: undefined };
   if (!settings || classes.length === 0 || query.trim().length === 0) {
     return none;
@@ -813,26 +903,26 @@ export async function scoredSearch(
     settings.results,
   );
   const compact = shape.compact === true;
-  const readable = new Set(classes);
+  const readableClasses = new Set(classes);
 
   // The documents found through chunks that count, in rank order, and every
   // such chunk, in the order the index ranked them.
-  const found = new Map<string, AgentDocument>();
+  const found = new Map<string, CatalogDocument>();
   const ranked: { readonly id: string; readonly text: string }[] = [];
   let topScore: number | undefined;
   for (const chunk of await index.search(
     query,
-    classes,
+    { readable: classes, all: catalog.indexClasses },
     settings,
     restriction,
   )) {
-    const id = idOf(chunk.key);
+    const id = catalog.idOf(chunk.key);
     // Judged before the chunk's document takes a place among the results.
     if (
       id === undefined ||
       (kept !== undefined && !kept.has(id)) ||
       chunk.class === undefined ||
-      !readable.has(chunk.class) ||
+      !readableClasses.has(chunk.class) ||
       chunk.text.trim().length === 0
     ) {
       continue;
@@ -936,12 +1026,10 @@ export async function fetchDocument(
   if (!document || limit === undefined) {
     return undefined;
   }
-  const object = await access.store.get(documentKey(id));
-  // Another build's text, until the schedule publishes this one.
-  if (!object || object.customMetadata?.hash !== document.hash) {
+  const text = await access.catalog.text(document);
+  if (text === undefined) {
     return undefined;
   }
-  const text = await object.text();
   const url = permanentLink(access.origin, id);
   const truncated = text.length > limit;
   return {

@@ -376,8 +376,8 @@ export async function assemblePublish(
       folderPath: selected.path
         .slice(1, -1)
         .map((segment) => parseOrderedLabel(segment).label),
-      // The projection's hash and the parts are filled in below.
-      objects: { ...objects, md: '' },
+      // The projection's hash, its length and the parts are filled in below.
+      objects: { ...objects, md: '', characters: 0 },
     };
   }
 
@@ -491,6 +491,7 @@ async function renderDocuments(
         objects: {
           ...document.objects,
           md: was?.objects.md ?? '',
+          characters: was?.objects.characters ?? 0,
           ...(renderer === undefined || was?.objects.parts === undefined
             ? {}
             : { parts: was.objects.parts }),
@@ -509,15 +510,14 @@ async function renderDocuments(
     }
     const body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     const links = viewNow(document);
-    const text = new TextEncoder().encode(
-      publishedMarkdownBody({
-        title: document.title,
-        ownershipHeader: '',
-        body,
-        stableSlugs,
-        permanentLinks: links,
-      }),
-    );
+    const markdown = publishedMarkdownBody({
+      title: document.title,
+      ownershipHeader: '',
+      body,
+      stableSlugs,
+      permanentLinks: links,
+    });
+    const text = new TextEncoder().encode(markdown);
     const hash = await mdHash(text, {
       class: document.class,
       title: document.title,
@@ -539,6 +539,7 @@ async function renderDocuments(
       objects: {
         ...document.objects,
         md: hash,
+        characters: markdown.length,
         ...(partsKey === undefined ? {} : { parts: partsKey }),
       },
     };

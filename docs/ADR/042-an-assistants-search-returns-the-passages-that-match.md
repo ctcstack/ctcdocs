@@ -1,6 +1,10 @@
 # ADR-042: An assistant's search returns the passages that match
 
-- Status: Proposed
+- Status: Proposed; superseded in part by
+  [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
+  for a project in the store mode: the objects AI Search indexes are the
+  `md/` objects its publisher writes, and a passage is held under the
+  store class its object carries
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-041 in part, once accepted: what `search` and `fetch`

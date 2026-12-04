@@ -62,7 +62,7 @@ const index = {
       chunk('cccccc', 'The secret plan: admins only.', 'admins'),
       chunk('bbbbbb', 'Leave is requested in the HR portal.'),
       chunk('aaaaaa', 'Holidays are listed by country.'),
-    ].filter((entry) => classes.includes(entry.class)),
+    ].filter((entry) => classes.readable.includes(entry.class)),
 };
 
 const questions = [

@@ -293,6 +293,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'guides',
       class: CLASS.guides,
       md: MD_HASH.alpha,
+      characters: 120,
       files: [SHARED_IMAGE, ALPHA_IMAGE].sort(),
     },
     // An address in the documents' own script.
@@ -304,6 +305,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'guides',
       class: CLASS.guides,
       md: MD_HASH.notes,
+      characters: 120,
       files: [DRAWING],
     },
     [SHORT_ID.beta]: {
@@ -314,6 +316,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'team',
       class: CLASS.team,
       md: MD_HASH.beta,
+      characters: 120,
       parts: BETA_PARTS,
       files: [SHARED_IMAGE],
     },
@@ -325,6 +328,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'team',
       class: CLASS.misplaced,
       md: MD_HASH.gamma,
+      characters: 120,
       parts: GAMMA_PARTS,
       files: [],
     },
@@ -338,6 +342,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'guides',
       class: CLASS.guides,
       md: 'a'.repeat(64),
+      characters: 120,
       parts: PDF_PARTS,
       files: [PDF_FILE],
       pdf: { file: PDF_FILE, bytes: 1_572_864, pages: 12 },
@@ -352,6 +357,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'guides',
       class: CLASS.guides,
       md: 'b'.repeat(64),
+      characters: 120,
       parts: VIDEO_PARTS,
       files: [],
       media: {

@@ -23,6 +23,7 @@ import {
   agentMap,
   agentSettings,
   FixedIndex,
+  gitDocuments,
   ORIGIN,
   readers,
 } from './test-support.js';
@@ -150,11 +151,10 @@ function access(
   { map = MAP, stale = false, index = everything(DOCUMENTS) } = {},
 ): DocumentAccess {
   return {
-    map,
+    ...gitDocuments(map, new MemoryStore()),
     reader,
     stale,
     origin: ORIGIN,
-    store: new MemoryStore(),
     index,
   };
 }

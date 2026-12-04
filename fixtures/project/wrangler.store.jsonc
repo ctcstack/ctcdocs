@@ -7,6 +7,11 @@
 // CONTENT and only ever reads it, and is bundled with the build's access
 // map, for the site and its own files, and with site.config.json, whose
 // `access` section turns the map's classes into groups.
+//
+// With MCP on (ADR-041) it keeps the OAuth library's state in OAUTH_KV and
+// searches through the KB_SEARCH AI Search instance, which indexes the
+// CONTENT bucket's `md/**` objects the publisher writes; it copies nothing,
+// so it binds no KB_DOCUMENTS bucket.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs",
@@ -36,9 +41,13 @@
       "routes": [{ "pattern": "docs.example.com", "custom_domain": true }],
       "kv_namespaces": [
         { "binding": "KB_STATE", "id": "00000000000000000000000000000000" },
+        { "binding": "OAUTH_KV", "id": "11111111111111111111111111111111" },
       ],
       "r2_buckets": [
         { "binding": "CONTENT", "bucket_name": "example-docs-content" },
+      ],
+      "ai_search": [
+        { "binding": "KB_SEARCH", "instance_name": "example-docs-search" },
       ],
     },
   },
