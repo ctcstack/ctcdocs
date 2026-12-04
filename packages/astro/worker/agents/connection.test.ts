@@ -233,12 +233,16 @@ async function register(
 const VERIFIER = 'a-pkce-verifier-that-is-long-enough-for-the-rules-0123456789';
 const CHALLENGE = createHash('sha256').update(VERIFIER).digest('base64url');
 
-function authorizeUrl(clientId: string, redirectUri = CALLBACK): string {
+function authorizeUrl(
+  clientId: string,
+  redirectUri = CALLBACK,
+  scope = 'kb:read offline_access',
+): string {
   return `${ORIGIN}/auth/authorize?${new URLSearchParams({
     response_type: 'code',
     client_id: clientId,
     redirect_uri: redirectUri,
-    scope: 'kb:read offline_access',
+    scope,
     state: 'client-state',
     code_challenge: CHALLENGE,
     code_challenge_method: 'S256',
@@ -246,9 +250,14 @@ function authorizeUrl(clientId: string, redirectUri = CALLBACK): string {
   })}`;
 }
 
-async function consent(jar: Jar, clientId: string, redirectUri = CALLBACK) {
+async function consent(
+  jar: Jar,
+  clientId: string,
+  redirectUri = CALLBACK,
+  scope?: string,
+) {
   const page = await call(
-    new Request(authorizeUrl(clientId, redirectUri), {
+    new Request(authorizeUrl(clientId, redirectUri, scope), {
       headers: { Cookie: jar.header() },
     }),
   );
@@ -286,10 +295,14 @@ async function follow(jar: Jar, response: Response): Promise<Response> {
  * Connects an assistant for `sub`: consent, then the site's own sign-in with
  * Google, which returns to `/auth/connect`. Returns each step and the tokens.
  */
-async function connect(sub: string, name: string | null = 'Example Assistant') {
+async function connect(
+  sub: string,
+  name: string | null = 'Example Assistant',
+  scope?: string,
+) {
   const clientId = await register(CALLBACK, name);
   const jar = new Jar();
-  const { handle } = await consent(jar, clientId);
+  const { handle, html } = await consent(jar, clientId, CALLBACK, scope);
   const approved = await answer(jar, handle);
   jar.take(approved);
   const toGoogle = await follow(jar, approved);
@@ -321,6 +334,7 @@ async function connect(sub: string, name: string | null = 'Example Assistant') {
   return {
     clientId,
     jar,
+    html,
     approved,
     googleUrl,
     back,
@@ -370,8 +384,10 @@ async function mcp(token: string, method: string, params: object = {}) {
         }[];
         structuredContent?: Record<string, unknown>;
         content?: { type: string; text?: string }[];
+        contents?: { uri: string; mimeType: string; text: string }[];
         isError?: boolean;
       };
+      error?: { code: number };
     },
   };
 }
@@ -432,7 +448,7 @@ describe('discovery', () => {
       token_endpoint: `${ORIGIN}/auth/token`,
       registration_endpoint: `${ORIGIN}/auth/register`,
       code_challenge_methods_supported: ['S256'],
-      scopes_supported: ['kb:read', 'offline_access'],
+      scopes_supported: ['kb:read', 'offline_access', 'account:read'],
       authorization_response_iss_parameter_supported: true,
     });
   });
@@ -680,6 +696,49 @@ describe('connecting an assistant', () => {
 });
 
 describe('an assistant reading', () => {
+  it('identifies only the active reader named by its OAuth grant', async () => {
+    const uri = 'ctcdocs://account';
+    const scope = 'kb:read offline_access account:read';
+    snapshot = snapshotWith(['user-member', 'user-other']);
+    const unscoped = await connect('user-member');
+    expect(unscoped.html).not.toContain('using your account ID');
+    expect(unscoped.tokens.scope).not.toContain('account:read');
+    expect(
+      (await mcp(unscoped.tokens.access_token, 'resources/read', { uri })).body
+        .error,
+    ).toBeDefined();
+    for (const [subject, other] of [
+      ['user-member', 'user-other'],
+      ['user-other', 'user-member'],
+    ] as const) {
+      const { tokens, html } = await connect(subject, undefined, scope);
+      expect(html).toContain('using your account ID');
+      expect(tokens.scope).toContain('account:read');
+      const answer = await mcp(tokens.access_token, 'resources/read', {
+        uri,
+        subject: other,
+      });
+      expect(answer.status).toBe(200);
+      expect(answer.body.result?.contents).toEqual([
+        {
+          uri,
+          mimeType: 'application/json',
+          text: JSON.stringify({ subject }),
+        },
+      ]);
+    }
+    expect((await mcp('invalid', 'resources/read', { uri })).status).toBe(401);
+    const { tokens } = await connect('user-member', undefined, scope);
+    snapshot = snapshotWith(['user-member'], [], 3 * 60 * 60_000);
+    expect(
+      (await mcp(tokens.access_token, 'resources/read', { uri })).body.error,
+    ).toBeDefined();
+    snapshot = snapshotWith([]);
+    expect(
+      (await mcp(tokens.access_token, 'resources/read', { uri })).status,
+    ).toBe(403);
+  });
+
   it('lists four read-only tools', async () => {
     const { tokens } = await connect('user-member');
     const listed = await mcp(tokens.access_token, 'tools/list');

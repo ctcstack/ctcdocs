@@ -398,7 +398,7 @@ async function serveAgent(
   gate: Gate,
   agents: AgentContext,
   request: Request,
-  { sub, client }: GrantProps,
+  { sub, client, accountAccess }: GrantProps & { accountAccess: boolean },
 ): Promise<Response> {
   const { context } = gate;
   const snapshot = await context.snapshot();
@@ -415,6 +415,7 @@ async function serveAgent(
   return serveMcp(request, {
     map: context.map,
     reader,
+    accountAccess,
     stale: !snapshot || isStale(snapshot, gate.now),
     origin: gate.origin,
     store: agents.store,
@@ -442,8 +443,8 @@ async function agentRoute(
       return finishConnection(request, authorizeContext(gate, oauth, request));
     case AGENT_PATHS.mcp:
     case MCP_METADATA:
-      return oauth.protect(request, (props) =>
-        serveAgent(gate, agents, request, props),
+      return oauth.protect(request, (props, accountAccess) =>
+        serveAgent(gate, agents, request, { ...props, accountAccess }),
       );
     case AGENT_PATHS.resourceMetadata:
       // Some clients look at the root; the one resource is `/mcp`. The

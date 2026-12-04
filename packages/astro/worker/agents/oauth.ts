@@ -16,6 +16,7 @@ import {
 } from '@cloudflare/workers-oauth-provider';
 
 import {
+  ACCOUNT_SCOPE,
   AGENT_PATHS,
   REQUIRED_SCOPES,
   SCOPES,
@@ -97,7 +98,10 @@ export function agentOAuth({
           // The library advertises the required scopes; enforcing them is ours.
           fetch: (_request, _environment, context) =>
             REQUIRED_SCOPES.every((scope) => context.auth.scope.includes(scope))
-              ? handler(context.props)
+              ? handler(
+                  context.props,
+                  context.auth.scope.includes(ACCOUNT_SCOPE),
+                )
               : insufficientScope(context.auth, [...REQUIRED_SCOPES]),
         },
       }).fetch(request, env, executionContext),
