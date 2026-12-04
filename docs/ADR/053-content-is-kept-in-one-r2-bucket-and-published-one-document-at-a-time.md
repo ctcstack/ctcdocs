@@ -16,6 +16,10 @@
   landed: its engine, what it follows of `gitleaks` and what it refuses.
   Revised again 2026-12-04, as the scan joined a document's step: what it
   reads, under which paths, and how the project's files reach it.
+  Revised again 2026-12-04, as the publisher started the index: a run that
+  committed starts the AI Search sync in a step of its own, a sync the
+  instance refuses is owed to the probe's next tick, and MCP over the
+  bucket and the removal of the site Worker's copy to R2 move to slice 4.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -225,7 +229,13 @@ document for a while, and never opens one.
 2. The `md/` objects of changed documents, and the deletion of removed ones.
 3. The manifest and the map, then one conditional write of
    `state/current.json`: the publish's single commit point.
-4. An AI Search sync, or at the next tick if one is in cooldown.
+4. An AI Search sync, in a step of its own, only when the commit wrote a
+   new state. A sync the instance refuses, because one is running or it is
+   cooling down, is owed: the run still finishes, its output says so, and
+   the probe starts the sync on each tick after it until the instance takes
+   it. A run that failed or was terminated owes one too, as it may have
+   failed after its commit. The 15-minute interval below is the backstop
+   for a probe that cannot.
 5. The deletion of `runs/<run ID>/`, then garbage collection against the
    pointer just written.
 
@@ -362,8 +372,9 @@ two.
    prefix, a compile-time constant; every document and file placed by the
    map; every group that can read a document allowed by its folders' rules
    and, while a move waits, also by its readers history.
-6. **Write** as above. A last step removes the run's files and what the
-   pointer no longer names.
+6. **Write** as above, then start the index's sync when the write
+   committed. A last step removes the run's files and what the pointer no
+   longer names.
 7. **Record** one row per changed document in D1: its short ID, when it was
    edited in Drive and when it was published. This is a kind of record
    ADR-050 does not list, written after the commit, never in a request's
@@ -869,15 +880,19 @@ For a project in the store mode; a Git project keeps what it has.
            with the move, in slice 6, where it is needed;
         4. the platform's port of the secret scan rules, in the Workflow's
            step that publishes a document, before the bucket is indexed;
-     4. MCP and AI Search on the bucket, and the site Worker's copy to R2
-        removed.
+     4. the index: the publisher binds the AI Search instance over the
+        bucket, a run that committed starts its sync, and the probe starts
+        a sync a run owes. MCP over the bucket needs the site Worker to
+        read the store's map, so it moves to slice 4 with the removal of
+        the site Worker's copy to R2.
 
      Nothing is deployed for slices 3 to 5: they are tested in `workerd`
      with a local bucket, and deployed once when slice 5 is done.
 
   4. The renderer and the shell: parts rendered at publish, pages assembled
      by the site Worker, navigation and listings per reader, search through
-     AI Search with its limits, and how the local site reads the bucket.
+     AI Search with its limits, MCP over the bucket and the site Worker's
+     copy to R2 removed, and how the local site reads the bucket.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish
      in D1 (its step 7).

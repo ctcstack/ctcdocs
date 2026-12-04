@@ -33,6 +33,7 @@ import { z } from 'zod';
 
 import {
   type DurableObjectStateLike,
+  type IndexLike,
   publisherTick,
   requestPublish,
   type PublisherProbeState,
@@ -46,8 +47,18 @@ interface DurableObjectNamespaceLike {
   };
 }
 
+/** The part of an AI Search instance binding the publisher uses. */
+interface AiSearchLike {
+  readonly jobs: { create(): Promise<unknown> };
+}
+
 export interface PublisherEnv {
   readonly CONTENT?: R2BucketLike;
+  /**
+   * The AI Search instance that indexes the bucket's `md/` objects. A
+   * publish starts its sync; without it, the instance's own interval does.
+   */
+  readonly KB_SEARCH?: AiSearchLike;
   readonly PUBLISH?: WorkflowLike;
   /** The probe's one Durable Object, which starts every run. */
   readonly PROBE?: DurableObjectNamespaceLike;
@@ -118,6 +129,18 @@ export function publisherSettings(
   };
 }
 
+/** The bound index, as a publish and the probe start its sync. */
+function indexOf(env: PublisherEnv): IndexLike | undefined {
+  const search = env.KB_SEARCH;
+  return search
+    ? {
+        sync: async () => {
+          await search.jobs.create();
+        },
+      }
+    : undefined;
+}
+
 /** A failure as a code: its own code, Google's category, or its kind. */
 export function failureCode(error: unknown): string {
   if (error instanceof PublishStepError) {
@@ -164,6 +187,11 @@ export interface PublisherOptions {
     env: PublisherEnv,
     settings: PublisherSettings,
   ) => PublisherDrive;
+  /**
+   * The index a publish and the probe start syncs on; by default the bound
+   * AI Search instance, `KB_SEARCH`.
+   */
+  readonly index?: (env: PublisherEnv) => IndexLike | undefined;
   /** The probe's reading of Drive: its metadata only. */
   readonly readFingerprint: (
     env: PublisherEnv,
@@ -218,6 +246,7 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
         settings,
         runId: event.instanceId,
         scan: await scan,
+        index: (options.index ?? indexOf)(this.env),
         now: () => new Date(),
       });
       console.log(JSON.stringify({ event: 'publish', ...result }));
@@ -274,6 +303,7 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
                 options.readFingerprint(this.env, settings),
               now: () => Date.now(),
               version: this.env.CF_VERSION_METADATA?.id,
+              index: (options.index ?? indexOf)(this.env),
             });
             await this.state.storage.put(STATE_KEY, next);
           } finally {

@@ -77,8 +77,36 @@ const configuration = {
   },
 };
 
+/** Where the test's index counts the syncs a publish starts. */
+const SYNCS_KEY = 'test/index-syncs';
+
+/** An index that counts its syncs in the bucket, which outlives an isolate. */
+function countingIndex(env: PublisherEnv) {
+  const binding = env.CONTENT;
+  return binding
+    ? {
+        sync: async () => {
+          const count = await syncsOf(binding);
+          await binding.put(
+            SYNCS_KEY,
+            new TextEncoder().encode(String(count + 1)),
+          );
+        },
+      }
+    : undefined;
+}
+
+/** The syncs counted so far, read past the store's layout check. */
+async function syncsOf(binding: R2BucketLike): Promise<number> {
+  const found = await binding.get(SYNCS_KEY);
+  return found
+    ? Number(new TextDecoder().decode(await found.arrayBuffer()))
+    : 0;
+}
+
 const worker = publisherWorker({
   configuration,
+  index: countingIndex,
   scanFiles: { configuration: SCAN_CONFIGURATION, ignore: '' },
   readFingerprint: (_env, settings) => fingerprintInventory(ITEMS, settings),
   drive: () => ({
@@ -142,6 +170,7 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
     holdingSecret,
     check: await checkStore(bucket, index),
     runs: (await bucket.list('runs/')).length,
+    syncs: await syncsOf(binding),
   });
 }
 

@@ -10,8 +10,13 @@
  * publish costs none and touches only what changed. One run goes at a time,
  * and one still going after an hour is terminated and counted as failed.
  *
+ * A run that committed but whose index sync the instance refused owes one,
+ * as does a run that failed, which may have failed after its commit; each
+ * tick after it starts that sync until the instance takes it.
+ *
  * Its state is one Durable Object's: fingerprints, times, a Workflow
- * instance's ID and a deployed version's. Never a name, a path or a text.
+ * instance's ID, a deployed version's and whether a sync is owed. Never a
+ * name, a path or a text.
  */
 import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 
@@ -52,7 +57,7 @@ export interface DurableObjectStateLike {
 
 interface WorkflowInstanceLike {
   readonly id: string;
-  status(): Promise<{ readonly status: string }>;
+  status(): Promise<{ readonly status: string; readonly output?: unknown }>;
   terminate(): Promise<void>;
 }
 
@@ -69,6 +74,13 @@ export interface PublisherProbeState {
   readonly version?: string;
   /** When the probe last started a run, for any reason. */
   readonly startedAt?: number;
+  /** A run committed, and the index has not yet taken its sync. */
+  readonly indexOwed?: true;
+}
+
+/** The index the probe starts an owed sync on. */
+export interface IndexLike {
+  sync(): Promise<void>;
 }
 
 export interface PublisherTickDependencies {
@@ -77,6 +89,8 @@ export interface PublisherTickDependencies {
   readonly now: () => number;
   /** The deployed version's ID, when the Worker is bound to its metadata. */
   readonly version: string | undefined;
+  /** The instance that indexes the bucket, when one is bound. */
+  readonly index?: IndexLike | undefined;
 }
 
 const RUNNING = new Set([
@@ -97,20 +111,28 @@ async function stillGoing(
   id: string,
 ): Promise<
   | { going: true; instance?: WorkflowInstanceLike }
-  | { going: false; succeeded: boolean }
+  | { going: false; succeeded: boolean; indexOwed: boolean }
 > {
   let instance: WorkflowInstanceLike;
   let status: string;
+  let output: unknown;
   try {
     instance = await workflow.get(id);
-    ({ status } = await instance.status());
+    ({ status, output } = await instance.status());
   } catch {
     return { going: true };
   }
   if (RUNNING.has(status)) {
     return { going: true, instance };
   }
-  return { going: false, succeeded: status === 'complete' };
+  return {
+    going: false,
+    succeeded: status === 'complete',
+    indexOwed:
+      typeof output === 'object' &&
+      output !== null &&
+      (output as { index?: unknown }).index === 'owed',
+  };
 }
 
 function log(event: string, fields: Record<string, unknown> = {}): void {
@@ -129,6 +151,7 @@ async function watchRun(
   }
   const watched = await stillGoing(workflow, id);
   let succeeded: boolean;
+  let indexOwed = state.indexOwed === true;
   if (watched.going) {
     const startedAt = governor.run?.dispatchedAt ?? now;
     if (now - startedAt < PUBLISHER_PROBE_SETTINGS.longestRunMilliseconds) {
@@ -144,13 +167,18 @@ async function watchRun(
       JSON.stringify({ event: 'publish-run-released', instance: id }),
     );
     succeeded = false;
+    indexOwed = true;
   } else {
     succeeded = watched.succeeded;
+    // A run that failed may have failed after its commit, with no output
+    // to say so: a sync it did not need costs nothing.
+    indexOwed ||= watched.indexOwed || !succeeded;
     log('publish-run-ended', { instance: id, succeeded });
   }
   return {
     ...(state.version === undefined ? {} : { version: state.version }),
     ...(state.startedAt === undefined ? {} : { startedAt: state.startedAt }),
+    ...(indexOwed ? { indexOwed: true as const } : {}),
     governor: runEnded(governor, { succeeded, minutes: 0 }, now),
   };
 }
@@ -185,6 +213,10 @@ export async function publisherTick(
     dependencies.workflow,
     now,
   );
+
+  if (state.indexOwed && dependencies.index) {
+    state = await syncOwed(state, dependencies.index);
+  }
 
   if (state.instance === undefined) {
     const { version } = dependencies;
@@ -227,6 +259,25 @@ export async function publisherTick(
     ...(state.instance === undefined ? {} : { instance: state.instance }),
   });
   return state;
+}
+
+/** Starts the sync a run owes; a refusal keeps it owed for the next tick. */
+async function syncOwed(
+  state: PublisherProbeState,
+  index: IndexLike,
+): Promise<PublisherProbeState> {
+  try {
+    await index.sync();
+  } catch {
+    log('index-sync-owed');
+    return state;
+  }
+  log('index-synced');
+  const synced: {
+    -readonly [K in keyof PublisherProbeState]: PublisherProbeState[K];
+  } = { ...state };
+  delete synced.indexOwed;
+  return synced;
 }
 
 export type RunRequest =

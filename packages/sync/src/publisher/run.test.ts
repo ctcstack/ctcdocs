@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   BASE_CASE,
@@ -20,6 +20,7 @@ import {
   confirmPublish,
   planPublish,
   publishDocument,
+  type PublishIndex,
   PublishStepError,
   runPublish,
   writePublish,
@@ -230,6 +231,79 @@ describe('a publish run', () => {
     await writePublish({ ...common, holds: confirmed.holds, now: NOW });
 
     expect((await published(bucket)).key).toBe(first.key);
+  });
+});
+
+describe('the index sync in a publish run', () => {
+  async function indexed(
+    bucket: StoreBucket,
+    index: PublishIndex | undefined,
+    runId: string,
+  ) {
+    const steps = directSteps();
+    const result = await runPublish(steps, {
+      bucket,
+      drive: caseDrive(BASE_CASE),
+      settings: SETTINGS,
+      runId,
+      scan: SCAN,
+      index,
+      now: () => NOW,
+    });
+    return { result, steps: steps.names };
+  }
+
+  it('starts a sync after a run that committed, in a step of its own', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    let syncs = 0;
+    const index = {
+      sync: () => {
+        syncs += 1;
+        return Promise.resolve();
+      },
+    };
+
+    const { result, steps } = await indexed(bucket, index, 'run-1');
+
+    expect(result).toMatchObject({ committed: true, index: 'started' });
+    expect(steps.slice(-2)).toEqual(['index', 'finish']);
+    expect(syncs).toBe(1);
+
+    // Nothing written, nothing to index.
+    const again = await indexed(bucket, index, 'run-2');
+    expect(again.result).toMatchObject({
+      committed: false,
+      index: 'unchanged',
+    });
+    expect(again.steps).not.toContain('index');
+    expect(syncs).toBe(1);
+  });
+
+  it('owes the sync the instance refused, and still finishes the run', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const { result } = await indexed(
+      bucket,
+      { sync: () => Promise.reject(new Error('A sync is running.')) },
+      'run-1',
+    );
+
+    expect(result).toMatchObject({ committed: true, index: 'owed' });
+    expect(logs).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'publish-index-owed' }),
+    );
+    expect(bucket.keys().filter((key) => key.startsWith('runs/'))).toEqual([]);
+    logs.mockRestore();
+  });
+
+  it('starts none without an index', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+
+    const { result, steps } = await indexed(bucket, undefined, 'run-1');
+
+    expect(result).toMatchObject({ committed: true, index: 'off' });
+    expect(steps).not.toContain('index');
   });
 });
 

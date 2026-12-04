@@ -2,6 +2,7 @@ import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type IndexLike,
   publisherTick,
   type PublisherProbeState,
   requestPublish,
@@ -14,6 +15,7 @@ const START = Date.UTC(2026, 11, 3, 9, 0);
 /** A Workflow binding whose instances end as the test says. */
 function fakeWorkflow() {
   const statuses = new Map<string, string>();
+  const outputs = new Map<string, unknown>();
   const terminated: string[] = [];
   let created = 0;
   const workflow: WorkflowLike = {
@@ -31,7 +33,11 @@ function fakeWorkflow() {
   function instance(id: string) {
     return {
       id,
-      status: () => Promise.resolve({ status: statuses.get(id) ?? 'unknown' }),
+      status: () =>
+        Promise.resolve({
+          status: statuses.get(id) ?? 'unknown',
+          output: outputs.get(id),
+        }),
       terminate: () => {
         terminated.push(id);
         statuses.set(id, 'terminated');
@@ -42,6 +48,7 @@ function fakeWorkflow() {
   return {
     workflow,
     statuses,
+    outputs,
     terminated,
     created: () => created,
   };
@@ -53,7 +60,7 @@ const reading = (fingerprint: string): DriveFingerprint => ({
   scope: 'selection',
 });
 
-function ticker(fake: ReturnType<typeof fakeWorkflow>) {
+function ticker(fake: ReturnType<typeof fakeWorkflow>, index?: IndexLike) {
   let state: PublisherProbeState | undefined;
   return async (
     at: number,
@@ -73,6 +80,7 @@ function ticker(fake: ReturnType<typeof fakeWorkflow>) {
           : Promise.resolve(reading(fingerprint)),
       now: () => at,
       version: options.version,
+      index,
     });
     return state;
   };
@@ -228,6 +236,93 @@ describe('the publisher probe', () => {
 
     expect(refused.instance).toBeUndefined();
     expect(refused.governor.failures).toBe(1);
+  });
+});
+
+describe('an owed index sync', () => {
+  /** An index that refuses the syncs the test says, then takes them. */
+  function fakeIndex(refusals: number) {
+    let left = refusals;
+    const index = {
+      synced: 0,
+      sync: () => {
+        if (left > 0) {
+          left -= 1;
+          return Promise.reject(new Error('A sync is running.'));
+        }
+        index.synced += 1;
+        return Promise.resolve();
+      },
+    };
+    return index;
+  }
+
+  it('is started on the next tick after a run that owes one, until the instance takes it', async () => {
+    const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fake = fakeWorkflow();
+    const index = fakeIndex(1);
+    const tick = ticker(fake, index);
+    await tick(START, 'a');
+    await tick(START + 5 * MINUTE, 'a');
+    fake.statuses.set('run-1', 'complete');
+    fake.outputs.set('run-1', { committed: true, index: 'owed' });
+
+    const refused = await tick(START + 6 * MINUTE, 'a');
+    expect(refused.indexOwed).toBe(true);
+    expect(index.synced).toBe(0);
+    expect(logs).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'index-sync-owed' }),
+    );
+
+    const taken = await tick(START + 7 * MINUTE, 'a');
+    expect(taken.indexOwed).toBeUndefined();
+    expect(index.synced).toBe(1);
+
+    await tick(START + 8 * MINUTE, 'a');
+    expect(index.synced).toBe(1);
+  });
+
+  it('is not owed by a run whose sync started', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fake = fakeWorkflow();
+    const index = fakeIndex(0);
+    const tick = ticker(fake, index);
+    await tick(START, 'a');
+    await tick(START + 5 * MINUTE, 'a');
+    fake.statuses.set('run-1', 'complete');
+    fake.outputs.set('run-1', { committed: true, index: 'started' });
+
+    const after = await tick(START + 6 * MINUTE, 'a');
+
+    expect(after.indexOwed).toBeUndefined();
+    expect(index.synced).toBe(0);
+  });
+
+  it('is owed by a run that failed, which may have committed first', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fake = fakeWorkflow();
+    const index = fakeIndex(0);
+    const tick = ticker(fake, index);
+    await tick(START, 'a');
+    await tick(START + 5 * MINUTE, 'a');
+    fake.statuses.set('run-1', 'errored');
+
+    await tick(START + 6 * MINUTE, 'a');
+
+    expect(index.synced).toBe(1);
+  });
+
+  it('stays owed while no index is bound', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fake = fakeWorkflow();
+    const tick = ticker(fake);
+    await tick(START, 'a');
+    await tick(START + 5 * MINUTE, 'a');
+    fake.statuses.set('run-1', 'complete');
+    fake.outputs.set('run-1', { index: 'owed' });
+
+    expect((await tick(START + 6 * MINUTE, 'a')).indexOwed).toBe(true);
+    expect((await tick(START + 7 * MINUTE, 'a')).indexOwed).toBe(true);
   });
 });
 

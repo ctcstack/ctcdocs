@@ -42,6 +42,8 @@ export {
 export {
   finishPublish,
   type Holds,
+  type IndexOutcome,
+  type PublishIndex,
   MAX_ROUNDS,
   planPublish,
   type PlannedExport,

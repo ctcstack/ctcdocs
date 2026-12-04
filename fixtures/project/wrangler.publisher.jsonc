@@ -37,6 +37,15 @@
       "r2_buckets": [
         { "binding": "CONTENT", "bucket_name": "example-docs-content" },
       ],
+      // The AI Search instance over the bucket, set to index md/** with the
+      // class, title, short_id and hash metadata fields. A publish starts
+      // its sync.
+      "ai_search": [
+        {
+          "binding": "KB_SEARCH",
+          "instance_name": "example-docs-content-search",
+        },
+      ],
       "workflows": [
         {
           "name": "example-docs-publish",
