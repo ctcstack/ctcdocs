@@ -96,6 +96,17 @@ describe('mountSiteSearch', () => {
     expect(await message(answering(503, 'Down'))).toBe('Search failed');
   });
 
+  it('names its field for assistive technology, in the page’s language', () => {
+    const { document } = parseHTML(
+      '<html><body><div id="starlight__search"></div></body></html>',
+    );
+    const frame = document.getElementById('starlight__search') as HTMLElement;
+    mountSiteSearch(frame, { placeholder: 'Поиск' }, fetch);
+    expect(frame.querySelector('input')?.getAttribute('aria-label')).toBe(
+      'Поиск',
+    );
+  });
+
   it('asks nothing for an empty query and hides the drawer', async () => {
     let asked = 0;
     const { frame, search } = mounted((async () => {

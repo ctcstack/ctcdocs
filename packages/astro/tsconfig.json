@@ -26,6 +26,8 @@
     "lib/agent-index-source.ts",
     "lib/corpus.ts",
     "lib/sections.ts",
-    "routes/**"
+    "routes/**",
+    // Checked by its own configuration, which lets it import `.ts` files.
+    "tests/store/**"
   ]
 }

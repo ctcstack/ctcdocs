@@ -11,9 +11,12 @@ export const CLASS_ID = /^[0-9a-f]{16}$/u;
 export const PUBLISHED_SHORT_ID = /^[0-9a-f]{6,32}$/u;
 /** A Drive file or folder ID. */
 export const DRIVE_ID = /^[\w-]{1,128}$/u;
-/** An address: slug segments of letters and digits joined by hyphens. */
+/**
+ * An address: slug segments of letters and digits joined by hyphens, where
+ * two hyphens set off the suffix a colliding name is given (ADR-022).
+ */
 export const ADDRESS =
-  /^[\p{Letter}\p{Number}]+(?:-[\p{Letter}\p{Number}]+)*(?:\/[\p{Letter}\p{Number}]+(?:-[\p{Letter}\p{Number}]+)*)*$/u;
+  /^[\p{Letter}\p{Number}]+(?:--?[\p{Letter}\p{Number}]+)*(?:\/[\p{Letter}\p{Number}]+(?:--?[\p{Letter}\p{Number}]+)*)*$/u;
 /** A group address, lowercased, as the configuration holds it. */
 export const GROUP = /^[a-z0-9._%+-]+@[a-z0-9.-]+$/u;
 

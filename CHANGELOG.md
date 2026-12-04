@@ -6,6 +6,15 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **The store suite (ADR-053).** `pnpm fixtures:store-site`, part of
+  `pnpm verify`, publishes the fixture corpus from its synthetic Drive into
+  a local bucket with the real publisher Worker, serves the fixture's store
+  build over it with the store site Worker under Wrangler, and signs in as
+  made-up readers through the real gate. Each reader is asked for every
+  document's page, Markdown version, permanent link and files; the full
+  index, `llms.txt` and search list only what they may read; and each kind
+  of page and the search dialog pass the accessibility check. It runs in
+  this repository's CI alone and is not in the package.
 - **A store project's site search goes through AI Search (ADR-053).** A
   store project's site Worker answers `GET /_kb/search?q=` for a signed-in
   reader with at most ten documents they may open, judged by the store's
@@ -248,6 +257,16 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **Web-standard parts of `@ctcstack/ctcdocs-core` have entry points of
+  their own:** `./project-layout` and `./inline-markdown`, and
+  `MEMBERS_CLASS` and `ADMINS_CLASS` are exported from
+  `./access-configuration` as well. The site Worker imports them there.
+- **`@ctcstack/ctcdocs-sync/publisher` exports `GoogleApiError` and
+  `readSourceTitle`,** which a made-up Drive needs to behave as Google does.
+- **The fixture's store build holds no generated corpus,** as a store
+  project's repository does not: pages built from it would shadow the
+  bucket's documents at their addresses.
+
 - **The MCP server reads documents through a catalog.** `DocumentAccess`
   takes a `catalog` in place of a `store`, built by `gitCatalog` for a Git
   project, and `DocumentIndex.search` takes the reader's classes beside
@@ -307,6 +326,19 @@ All three packages share a version and are released together.
   a template's content included. Such an export used to fail conversion.
 
 ### Fixed
+
+- **A store publish accepts a colliding name's address.** Two documents
+  whose names give the same address get a suffix after two hyphens
+  (ADR-022), which the store's manifest and map refused, stopping the
+  publish of any project with such a pair.
+- **A store project's site Worker loads on Cloudflare.** It imported
+  `@ctcstack/ctcdocs-core` whole, and with it `node:fs` and `node:path`,
+  which a Worker without `nodejs_compat` cannot load; a dry run only warns
+  of it.
+- **A table too wide for its frame scrolls from the keyboard.** Its
+  scroller takes the focus, as a code block's does, in both modes.
+- **A store project's search field has a name assistive technology
+  reads,** not only a placeholder and a title.
 
 - **Text that looks like markup stays text.** A Google Doc converted from
   its HTML export, as one with an image or a table is, published prose such

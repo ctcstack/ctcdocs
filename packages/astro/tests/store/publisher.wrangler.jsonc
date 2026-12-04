@@ -1,0 +1,35 @@
+// The store suite's publisher: a local R2 bucket, a local Workflow and the
+// probe's Durable Object, which Wrangler's development server simulates.
+// Paths resolve from the repository's root, where the suite starts it.
+{
+  "name": "store-suite-publisher",
+  "main": "./publisher.worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The grammars the platform highlights, as a project's publisher has them.
+  "alias": {
+    "shiki/langs": "./packages/astro/worker/publisher/render/shiki-languages.ts",
+    "shiki/themes": "./packages/astro/worker/publisher/render/shiki-themes.ts",
+    "shiki/engine/oniguruma": "./packages/astro/worker/publisher/render/shiki-oniguruma.ts",
+    "shiki/wasm": "./packages/astro/worker/publisher/render/shiki-oniguruma.ts",
+  },
+  "r2_buckets": [
+    { "binding": "CONTENT", "bucket_name": "fixture-store-production" },
+  ],
+  "workflows": [
+    {
+      "name": "store-suite-publish",
+      "binding": "PUBLISH",
+      "class_name": "Publish",
+    },
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "PROBE", "class_name": "PublisherProbe" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],
+  "vars": {
+    "GOOGLE_DRIVE_ID": "fixture-drive",
+    "GOOGLE_ROOT_FOLDER_ID": "folder-root",
+    "GOOGLE_IGNORED_FOLDER_IDS": "folder-drafts",
+  },
+}

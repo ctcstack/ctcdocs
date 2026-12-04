@@ -15,11 +15,9 @@
  *
  * See docs/ADR/033-publish-llms-txt-indexes.md.
  */
-import {
-  inlineMarkdown,
-  markdownProjectionPath,
-  MEMBERS_CLASS,
-} from '@ctcstack/ctcdocs-core';
+import { MEMBERS_CLASS } from '@ctcstack/ctcdocs-core/access-configuration';
+import { inlineMarkdown } from '@ctcstack/ctcdocs-core/inline-markdown';
+import { markdownProjectionPath } from '@ctcstack/ctcdocs-core/project-layout';
 import {
   DOCUMENT_FORMAT_NOUNS,
   type DocumentFormat,

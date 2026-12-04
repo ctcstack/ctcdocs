@@ -68,7 +68,12 @@
   `mcp.search` settings whether MCP is on or not, lists ten documents with
   a short excerpt each, and holds each reader to a Rate Limiting binding;
   the public daily cap waits until a store project serves a public
-  environment through its Worker.
+  environment through its Worker. Revised again 2026-12-04, as the store
+  suite landed: CI publishes the fixture corpus from its synthetic Drive
+  into a local bucket with the publisher itself and runs the store site
+  Worker over it, signed in through the real gate; a store project's
+  repository holds no generated corpus; and the developer's local site
+  reads the real bucket through a remote binding, not a copy.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -820,9 +825,29 @@ for a sync that was not started.
 ### Local development
 
 **The local site reads the environment's bucket,** with the developer's
-own Cloudflare login, through the same wrapper that only reads; how it
-reaches it, a copy or a remote binding, is settled with the shell in slice 4.
-The publisher alone writes.
+own Cloudflare login, through the same wrapper that only reads. It binds
+the bucket remotely rather than copying it, so no copy of the content
+lands on a laptop and nothing goes stale. The publisher alone writes.
+
+**CI runs the store's pages and search the way a reader meets them.** The
+publisher Worker, with only its Drive made up, publishes the fixture
+corpus from the same synthetic Drive the Git corpus is generated from into
+a local R2 bucket under Wrangler's development server; the store site
+Worker then serves the fixture's store build over that bucket. Readers are
+signed in through the real gate, with a session the suite seals under a
+secret only the local Worker has and a directory snapshot made up for the
+run; nothing in a shipped entry point bypasses it. AI Search, which
+Wrangler cannot simulate, is a keyword search over the bucket's `md/`
+objects that applies no filter, so what a reader finds is what the
+Worker's own check lets through. The suite asks for every document's
+page, Markdown version, permanent link and files as each reader, checks
+the full index, `llms.txt` and search per reader, and runs the
+accessibility check on each kind of page and on the search dialog.
+
+**A store project's repository holds no generated corpus.** A page the
+build rendered from it would stand at a document's address and shadow the
+bucket's, so the fixture's store build leaves the corpus out and its
+sidebar and redirects modules are empty.
 
 ### Migration
 
@@ -1167,7 +1192,10 @@ For a project in the store mode; a Git project keeps what it has.
         then the site's search through AI Search with its limits, in
         place of Pagefind. Both are in;
      5. how the local site reads the bucket, with the browser and
-        accessibility suites run against the store's pages and search.
+        accessibility suites run against the store's pages and search, in
+        two pull requests: first the store suite in CI over a local bucket
+        the publisher fills; then the developer's local site over the
+        environment's bucket through a remote binding.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish
      in D1 (its step 7).

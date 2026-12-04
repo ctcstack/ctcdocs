@@ -63,3 +63,6 @@ export {
   documentFailure,
   type DocumentSources,
 } from '../conversion/convert-document.js';
+// What a publisher's Drive raises, and how it reads a document's title.
+export { GoogleApiError } from '../google/google-api-error.js';
+export { readSourceTitle } from '../titles/source-title.js';

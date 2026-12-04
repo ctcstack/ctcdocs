@@ -9,6 +9,10 @@
  *
  * Every path is repository-relative and POSIX-separated, because they are
  * compared against Git paths and written into the manifest.
+ *
+ * Web-standard only, with no imports: the site Worker reads the platform's
+ * routes from it, and a Worker cannot load the Node modules the rest of the
+ * package uses.
  */
 export const PROJECT_LAYOUT = {
   /** Identifies a project root; `findProjectRoot` walks up looking for it. */

@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.json",
+  /*
+   * The store suite imports the fixture's synthetic Drive, which Node also
+   * runs as it is, so its imports name `.ts` files. Nothing here is emitted.
+   */
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true
+  },
+  "include": [
+    "**/*.ts",
+    "../../worker/**/*.d.ts",
+    "../../../../fixtures/synthetic-drive.ts"
+  ],
+  "exclude": []
+}

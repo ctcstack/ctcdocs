@@ -20,7 +20,9 @@
         "worker/index.ts",
         "worker/store/index.ts",
         "worker/directory/index.ts",
-        "worker/publisher/index.ts"
+        "worker/publisher/index.ts",
+        "tests/store/{playwright.config,publisher.worker,site.worker}.ts",
+        "tests/store/serve.mjs"
       ]
     },
     "packages/core": {
@@ -28,7 +30,9 @@
         "src/index.ts",
         "src/published-markdown.ts",
         "src/access-configuration.ts",
-        "src/navigation.ts"
+        "src/navigation.ts",
+        "src/project-layout.ts",
+        "src/inline-markdown.ts"
       ]
     },
     "packages/sync": {
