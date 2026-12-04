@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { AstroIntegration } from 'astro';
 
 import { accessMapPath, writeBuildOutput } from './lib/build-output.js';
+import { placeShellContents } from './lib/page-shell-build.js';
 
 export function ctcdocsAccessOutput(): AstroIntegration {
   let projectRoot = process.cwd();
@@ -26,6 +27,8 @@ export function ctcdocsAccessOutput(): AstroIntegration {
         await rm(accessMapPath(projectRoot), { force: true });
       },
       'astro:build:done': async ({ dir, logger }) => {
+        // Before the map reads the pages: the shell's bytes change here.
+        await placeShellContents(fileURLToPath(dir));
         const summary = await writeBuildOutput({
           projectRoot,
           distRoot: fileURLToPath(dir),

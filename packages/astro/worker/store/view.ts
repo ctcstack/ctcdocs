@@ -23,6 +23,7 @@ import {
   type StoreMap,
 } from '@ctcstack/ctcdocs-sync/store';
 
+import type { PageFacts } from './page.js';
 import {
   ADMINS_CLASS,
   MEMBERS_CLASS,
@@ -32,8 +33,15 @@ import {
 
 /** What answers a path the map names. */
 type StoreTarget =
-  /** A document's page, assembled from its parts. */
-  | { readonly kind: 'page'; readonly shortId: string }
+  /**
+   * A document's page, assembled from its parts, while the publish has
+   * rendered them, and the facts its header shows.
+   */
+  | {
+      readonly kind: 'page';
+      readonly parts: string | undefined;
+      readonly facts: PageFacts;
+    }
   /** A document's Markdown projection, served while it carries `hash`. */
   | {
       readonly kind: 'markdown';
@@ -72,6 +80,25 @@ function gateClass(readers: Readers, storeClass: string): string {
     : `${STORE_CLASS_PREFIX}${storeClass}`;
 }
 
+/**
+ * The labels of `folder` and the folders above it, from the top, below the
+ * root. A chain longer than the folders, which only a broken map has, stops.
+ */
+function folderTrail(map: StoreMap, folder: string): string[] {
+  const labels: string[] = [];
+  const limit = Object.keys(map.folders).length;
+  let id = folder;
+  while (id !== map.root && labels.length <= limit) {
+    const found = Object.hasOwn(map.folders, id) ? map.folders[id] : undefined;
+    if (found === undefined) {
+      break;
+    }
+    labels.unshift(found.label);
+    id = found.parent;
+  }
+  return labels;
+}
+
 /** The view of `map` under the deployed `access` section. */
 export function storeView(
   map: StoreMap,
@@ -99,7 +126,17 @@ export function storeView(
     pageClass.set(shortId, { address: document.address, class: cls });
     entries.set(`/${document.address}/`, {
       class: cls,
-      target: { kind: 'page', shortId },
+      target: {
+        kind: 'page',
+        parts: document.parts,
+        facts: {
+          title: document.title,
+          modified: document.modified,
+          address: document.address,
+          shortId,
+          trail: folderTrail(map, document.folder),
+        },
+      },
     });
     entries.set(`/${document.address}/index.md`, {
       class: cls,

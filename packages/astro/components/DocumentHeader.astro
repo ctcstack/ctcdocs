@@ -13,15 +13,27 @@
  */
 import DocumentMetadata from './DocumentMetadata.astro';
 import { folderAnchorHref, folderTrail } from '../lib/folder-anchor';
+import {
+  isPageShell,
+  pageShellMarker,
+  pageShellValue,
+} from '../lib/page-shell';
 import { loadSectionHrefs, sectionHref } from '../lib/sections';
 
 // Starlight's PAGE_TITLE_ID. It is the skip link's target and is not exported.
 const PAGE_TITLE_ID = '_top';
 
 const { entry } = Astro.locals.starlightRoute;
-const { folderPath, title } = entry.data;
+const { folderPath } = entry.data;
 
-const trail = folderTrail(folderPath);
+/*
+ * The page shell of a store project (ADR-053): the site Worker writes the
+ * folders, without links until folder pages are drawn from the map, and the
+ * title.
+ */
+const shell = isPageShell(Astro.url);
+const title = shell ? pageShellValue('title') : entry.data.title;
+const trail = shell ? [] : folderTrail(folderPath);
 const sections = await loadSectionHrefs();
 const segments = trail.map((folder, index) => ({
   folder,
@@ -50,6 +62,7 @@ const showBreadcrumb = entry.data.template !== 'splash';
         <li>
           <a href="/">Home</a>
         </li>
+        {shell && <Fragment set:html={pageShellMarker('trail')} />}
         {segments.map((segment) => (
           <li>
             {segment.href ? (
@@ -107,7 +120,11 @@ const showBreadcrumb = entry.data.template !== 'splash';
       padding: 0;
     }
 
-    .doc-breadcrumb li {
+    /*
+     * The items are styled whoever wrote them: in a store project's shell
+     * the site Worker writes them, without this component's scope.
+     */
+    .doc-breadcrumb :global(li) {
       align-items: center;
       display: inline-flex;
     }
@@ -119,7 +136,7 @@ const showBreadcrumb = entry.data.template !== 'splash';
      * contrast floor in the light theme. It is a thin chevron, which reads
      * as "inside" where a slash reads as a file path.
      */
-    .doc-breadcrumb li + li::before {
+    .doc-breadcrumb :global(li + li)::before {
       background-color: var(--kb-gray-3);
       content: '';
       display: inline-block;
@@ -134,13 +151,13 @@ const showBreadcrumb = entry.data.template !== 'splash';
      * The whole trail sits at one muted tone. The leaf repeats the heading
      * directly below it, so nothing here competes with the title for weight.
      */
-    .doc-breadcrumb a,
-    .doc-breadcrumb span {
+    .doc-breadcrumb :global(a),
+    .doc-breadcrumb :global(span) {
       color: var(--kb-gray-3);
       text-decoration: none;
     }
 
-    .doc-breadcrumb a:hover {
+    .doc-breadcrumb :global(a:hover) {
       color: var(--kb-text-accent);
       text-decoration: underline;
       text-underline-offset: 0.2em;

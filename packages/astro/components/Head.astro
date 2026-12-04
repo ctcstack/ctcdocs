@@ -21,6 +21,11 @@ import { markdownProjectionPath } from '@ctcstack/ctcdocs-core';
 import { STARLIGHT_LAYER_ORDER } from '../lib/layer-order';
 import { siteConfiguration } from '../lib/project';
 import { SIDEBAR_STATE_KEY } from '../lib/sidebar-state';
+import {
+  isPageShell,
+  pageShellMarker,
+  pageShellValue,
+} from '../lib/page-shell';
 import { hasMarkdownProjection } from '../lib/projection';
 import { structuredData, type StructuredPage } from '../lib/structured-data';
 
@@ -33,28 +38,69 @@ import { structuredData, type StructuredPage } from '../lib/structured-data';
 const { entry } = Astro.locals.starlightRoute;
 const { data } = entry;
 
+/*
+ * The page shell of a store project (ADR-053) leaves out what names a page:
+ * its description and address. Its title keeps the site's, as Starlight
+ * frames it, with the document's left for the site Worker, which places the
+ * document's own head lines at the marker.
+ */
+const shell = isPageShell(Astro.url);
+const PAGE_OWN_META = new Set([
+  'description',
+  'og:title',
+  'og:description',
+  'og:url',
+]);
+if (shell) {
+  Astro.locals.starlightRoute.head = Astro.locals.starlightRoute.head.flatMap(
+    (line) => {
+      const { tag, attrs, content } = line;
+      if (tag === 'title') {
+        if (!content?.startsWith(data.title)) {
+          throw new Error("The page shell's title is not framed as expected.");
+        }
+        return [
+          {
+            ...line,
+            content: `${pageShellValue('title')}${content.slice(data.title.length)}`,
+          },
+        ];
+      }
+      const named = String(attrs?.name ?? attrs?.property ?? '');
+      return (tag === 'link' && attrs?.rel === 'canonical') ||
+        (tag === 'meta' && PAGE_OWN_META.has(named))
+        ? []
+        : [line];
+    },
+  );
+}
+
 const base = import.meta.env.BASE_URL.replace(/\/?$/u, '/');
 const withBase = (path: string) => `${base}${path.replace(/^\//u, '')}`;
-const markdownPath = hasMarkdownProjection(data.sourceType)
-  ? withBase(markdownProjectionPath(entry.id))
-  : undefined;
+const markdownPath =
+  !shell && hasMarkdownProjection(data.sourceType)
+    ? withBase(markdownProjectionPath(entry.id))
+    : undefined;
 
 const { pathname } = Astro.url;
 const isHome = pathname === base || `${pathname}/` === base;
-const page: StructuredPage | undefined = isHome
-  ? { kind: 'home' }
-  : markdownPath
-    ? {
-        kind: 'document',
-        title: data.title,
-        description: data.description,
-        modified: data.googleModifiedTime,
-        sourceUrl: typeof data.editUrl === 'string' ? data.editUrl : undefined,
-        markdownPath,
-      }
-    : data.sourceType === 'section-index'
-      ? { kind: 'section', title: data.title }
-      : undefined;
+const page: StructuredPage | undefined = shell
+  ? undefined
+  : isHome
+    ? { kind: 'home' }
+    : markdownPath
+      ? {
+          kind: 'document',
+          title: data.title,
+          description: data.description,
+          modified: data.googleModifiedTime,
+          sourceUrl:
+            typeof data.editUrl === 'string' ? data.editUrl : undefined,
+          markdownPath,
+        }
+      : data.sourceType === 'section-index'
+        ? { kind: 'section', title: data.title }
+        : undefined;
 const siteUrl = Astro.site ? new URL(base, Astro.site).href : undefined;
 const jsonLd =
   page && siteUrl
@@ -68,6 +114,18 @@ const jsonLd =
 ---
 
 <Default />
+{
+  shell && (
+    <>
+      <Fragment set:html={pageShellMarker('head')} />
+      <link
+        rel="alternate"
+        type="text/markdown"
+        href={pageShellValue('markdown')}
+      />
+    </>
+  )
+}
 <style is:inline set:html={STARLIGHT_LAYER_ORDER}></style>
 {
   /*

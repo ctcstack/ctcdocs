@@ -12,13 +12,14 @@
 import { parseAccessConfiguration } from '@ctcstack/ctcdocs-core/access-configuration';
 import configuration from 'ctcdocs-site-configuration';
 
+import { PAGE_SHELL_PATH } from '../../lib/page-shell.js';
 import { siteWorker, type SiteEnv } from '../site.js';
 import { storeContent } from './serve.js';
 import {
   storeState,
   type ByteRange,
   type ContentReader,
-  type MapCache,
+  type StoreCache,
 } from './state.js';
 
 /** The part of an R2 object the gate reads. */
@@ -104,7 +105,7 @@ const log = (event: Readonly<Record<string, unknown>>) =>
 export default siteWorker<StoreEnv>({
   store: (env, map) => {
     const content = r2Reader(env.CONTENT);
-    const cache = (globalThis as { caches?: { default?: MapCache } }).caches
+    const cache = (globalThis as { caches?: { default?: StoreCache } }).caches
       ?.default;
     return storeContent({
       map,
@@ -116,6 +117,17 @@ export default siteWorker<StoreEnv>({
         now: () => Date.now(),
         log,
       }),
+      shell: async () => {
+        // The site's own files answer any host; this one names none.
+        const response = await env.ASSETS.fetch(
+          new Request(new URL(PAGE_SHELL_PATH, 'https://assets.invalid')),
+        );
+        if (!response.ok) {
+          throw new Error(`The page shell answered ${response.status}.`);
+        }
+        return response.text();
+      },
+      cache,
       log,
     });
   },

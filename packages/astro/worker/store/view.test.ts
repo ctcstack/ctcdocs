@@ -4,6 +4,7 @@ import { ADMINS_CLASS, MEMBERS_CLASS } from '../access-map.js';
 import {
   ACCESS,
   ALPHA_IMAGE,
+  BETA_PARTS,
   CLASS,
   MD_HASH,
   SHARED_IMAGE,
@@ -21,7 +22,21 @@ describe('storeView', () => {
   it("decides each document by its class's rules in the deployed configuration", () => {
     expect(entry('/guides/alpha/')).toEqual({
       class: MEMBERS_CLASS,
-      target: { kind: 'page', shortId: SHORT_ID.alpha },
+      target: {
+        kind: 'page',
+        parts: undefined,
+        facts: {
+          title: 'Alpha',
+          modified: '2026-12-01T10:00:00.000Z',
+          address: 'guides/alpha',
+          shortId: SHORT_ID.alpha,
+          trail: ['Guides'],
+        },
+      },
+    });
+    expect(entry('/guides/team/beta/')?.target).toMatchObject({
+      parts: BETA_PARTS,
+      facts: { trail: ['Guides', 'Team'] },
     });
     expect(entry('/guides/team/beta/')?.class).toBe(TEAM);
     expect(view.classes).toEqual({

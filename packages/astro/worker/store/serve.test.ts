@@ -6,16 +6,21 @@ import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
 import { GoogleKeys } from '../oidc.js';
 import { seal, sealKeys } from '../seal.js';
 import type { DirectorySnapshot } from '../snapshot.js';
-import { storeContent } from './serve.js';
+import { storeContent, type StoreContentOptions } from './serve.js';
+import type { StoreCache } from './state.js';
 import {
   ACCESS,
   ALPHA_IMAGE,
+  BETA_PARTS,
   DRAWING,
+  GAMMA_PARTS,
   MD_HASH,
   memoryContent,
+  partsObject,
   SHARED_IMAGE,
   SHORT_ID,
   STORE_MAP,
+  TEST_SHELL,
   type StoredTestObject,
 } from './test-support.js';
 import { storeView, type StoreView } from './view.js';
@@ -82,6 +87,21 @@ const objects = new Map<string, StoredTestObject>([
   [SHARED_IMAGE, { bytes: text('png'), etag: 's', contentType: 'image/png' }],
   [ALPHA_IMAGE, { bytes: text('png'), etag: 'i', contentType: 'image/png' }],
   [DRAWING, { bytes: text('<svg/>'), etag: 'd', contentType: 'image/svg+xml' }],
+  [
+    BETA_PARTS,
+    {
+      bytes: text(
+        partsObject({
+          main: '<p>Beta body</p>',
+          contents: '<ul><li><a href="#one">One</a></li></ul>',
+          head: '<meta property="og:title" content="Beta">',
+        }),
+      ),
+      etag: 'h',
+    },
+  ],
+  // Not shaped as the renderer writes parts.
+  [GAMMA_PARTS, { bytes: text('<p>Gamma</p>'), etag: 'g' }],
 ]);
 
 let google: FakeGoogle;
@@ -94,6 +114,7 @@ function gate(
   overrides: Partial<WorkerContext> = {},
   /** `null`: the store has no map. */
   view: StoreView | null = storeView(STORE_MAP, ACCESS),
+  store: Partial<StoreContentOptions> = {},
 ): WorkerContext & { events: unknown[] } {
   const events: unknown[] = [];
   const fetcher = google.fetch(() => Promise.reject(new Error('no token')));
@@ -124,7 +145,9 @@ function gate(
       map,
       view: async () => view ?? undefined,
       content: memoryContent(objects).content,
+      shell: async () => TEST_SHELL,
       log,
+      ...store,
     }),
     ...overrides,
   };
@@ -299,7 +322,81 @@ describe('a store project behind the gate', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
   });
 
-  it('answers a document’s page as unknown until the shell serves it', async () => {
+  it('serves a document’s page to its readers, with its parts and facts', async () => {
+    const page = await get('/guides/team/beta/', 'user-team');
+    expect(page.status).toBe(200);
+    expect(page.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+    expect(page.headers.get('Cache-Control')).toBe('no-store');
+    expect(page.headers.get('Content-Security-Policy')).toContain(
+      "default-src 'self'",
+    );
+    const html = await page.text();
+    expect(html).toContain('<title>Beta | Site</title>');
+    expect(html).toContain('<main><p>Beta body</p></main>');
+    expect(html).toContain(
+      '<li><span>Guides</span></li><li><span>Team</span></li>',
+    );
+    expect(html).toContain(`data-path="/d/${SHORT_ID.beta}/"`);
+
+    const head = await get('/guides/team/beta/', 'user-team', gate(), 'HEAD');
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+  });
+
+  it('answers a page as unknown to anyone else, before it is rendered, and when its parts are not whole', async () => {
+    const refused = await get('/guides/team/beta/', 'user-member');
+    expect(refused.status).toBe(404);
+    expect(await refused.text()).toBe(NOT_FOUND);
+
     expect((await get('/guides/alpha/', 'user-member')).status).toBe(404);
+
+    const context = gate();
+    expect(
+      (await get('/guides/team/gamma/', 'user-admin', context)).status,
+    ).toBe(404);
+    expect(context.events).toContainEqual({ event: 'store-parts-malformed' });
+  });
+
+  it('admits no one to a page while the shell cannot be read, and reads it again', async () => {
+    let shell = async (): Promise<string> => {
+      throw new TypeError('no shell');
+    };
+    const context = gate({}, undefined, { shell: () => shell() });
+
+    const first = await get('/guides/team/beta/', 'user-team', context);
+    expect(first.status).toBe(503);
+    expect(first.headers.get('Cache-Control')).toBe('no-store');
+    expect(context.events).toContainEqual({
+      event: 'store-shell-failed',
+      error: 'TypeError',
+    });
+
+    shell = async () => TEST_SHELL;
+    expect((await get('/guides/team/beta/', 'user-team', context)).status).toBe(
+      200,
+    );
+  });
+
+  it('keeps a page’s parts in the cache by their name, once the request is decided', async () => {
+    const kept = new Map<string, string>();
+    const cache: StoreCache = {
+      match: async (request) => {
+        const value = kept.get(request.url);
+        return value === undefined ? undefined : new Response(value);
+      },
+      put: async (request, response) => {
+        kept.set(request.url, await response.text());
+      },
+    };
+    const bucket = memoryContent(objects);
+    const context = gate({}, undefined, { content: bucket.content, cache });
+
+    await get('/guides/team/beta/', 'user-member', context);
+    expect(kept.size).toBe(0);
+
+    await get('/guides/team/beta/', 'user-team', context);
+    await get('/guides/team/beta/', 'user-team', context);
+    expect([...kept.keys()]).toEqual([`https://store.invalid/${BETA_PARTS}`]);
+    expect(bucket.reads.filter((key) => key === BETA_PARTS)).toHaveLength(1);
   });
 });

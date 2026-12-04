@@ -7,10 +7,10 @@
  * an unknown address does, so no response names it or the groups that may
  * read it. With no map, or one kept past its grace, the store admits no one.
  *
- * A document's page is assembled from its parts by the shell, which is not
- * here yet: until then its address answers as unknown. The map lists no
- * folder pages yet either, so a folder's address and its permanent link
- * answer as unknown. A file is sent by the one byte range a request asks
+ * A document's page is the build's shell with the parts the publish
+ * rendered (`page.ts`); until they are rendered, its address answers as
+ * unknown. The map lists no folder pages yet, so a folder's address and its
+ * permanent link answer as unknown. A file is sent by the one byte range a request asks
  * for. Web-standard only.
  */
 import type { AccessMapFile } from '../access-map.js';
@@ -19,7 +19,21 @@ import type { StoreContent, StoreRequest } from '../handler.js';
 import { withPolicy } from '../headers.js';
 import { unavailablePage } from '../pages.js';
 import { sitePath } from '../paths.js';
-import type { ByteRange, ContentObject, ContentReader } from './state.js';
+import {
+  documentPage,
+  documentParts,
+  pageShell,
+  type DocumentParts,
+  type PageShell,
+} from './page.js';
+import {
+  cachedObjectHeaders,
+  cacheRequest,
+  type ByteRange,
+  type ContentObject,
+  type ContentReader,
+  type StoreCache,
+} from './state.js';
 import type { StoreEntry, StoreView } from './view.js';
 
 export interface StoreContentOptions {
@@ -27,6 +41,10 @@ export interface StoreContentOptions {
   readonly map: AccessMapFile;
   readonly view: () => Promise<StoreView | undefined>;
   readonly content: ContentReader;
+  /** The page shell the build wrote, from the site's own files. */
+  readonly shell: () => Promise<string>;
+  /** Where a document's parts are kept once a request for them is decided. */
+  readonly cache?: StoreCache | undefined;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
 }
 
@@ -147,13 +165,68 @@ function unsatisfiable(size: number): Response {
   });
 }
 
+const errorName = (error: unknown) =>
+  error instanceof Error ? error.name : 'unknown';
+
 export function storeContent(options: StoreContentOptions): StoreContent {
-  const { map, content, log } = options;
+  const { map, content, cache, log } = options;
   const noStore = (path: string, response: Response) =>
     withPolicy(response, { path, policy: 'no-store', map });
+  const unavailable = (path: string) =>
+    noStore(path, unavailablePage(map.site.title, UNAVAILABLE));
+
+  /** The shell, cut once an isolate: a deploy replaces both together. */
+  let shell: PageShell | undefined;
+  async function frame(): Promise<PageShell | undefined> {
+    try {
+      shell ??= pageShell(await options.shell());
+      return shell;
+    } catch (error) {
+      log({ event: 'store-shell-failed', error: errorName(error) });
+      return undefined;
+    }
+  }
+
+  /**
+   * A document's parts, from the cache or the bucket, and the cache write
+   * that keeps them, which runs while the page is assembled. Parts not
+   * shaped as the renderer writes them are never shown or kept.
+   */
+  async function partsOf(
+    key: string,
+  ): Promise<{ parts: DocumentParts; stored: Promise<void> } | undefined> {
+    const cached = await cache?.match(cacheRequest(key));
+    if (cached?.ok) {
+      const parts = documentParts(await cached.text());
+      if (parts !== undefined) {
+        return { parts, stored: Promise.resolve() };
+      }
+    }
+    const object = await content.read(key);
+    if (object === undefined || object === 'unchanged') {
+      return undefined;
+    }
+    const text = await new Response(object.body).text();
+    const parts = documentParts(text);
+    if (parts === undefined) {
+      log({ event: 'store-parts-malformed' });
+      return undefined;
+    }
+    const stored = (async () => {
+      await cache?.put(
+        cacheRequest(key),
+        new Response(text, {
+          headers: cachedObjectHeaders('text/html; charset=utf-8'),
+        }),
+      );
+    })().catch((error: unknown) => {
+      log({ event: 'store-parts-cache-failed', error: errorName(error) });
+    });
+    return { parts, stored };
+  }
 
   async function answer(
-    { request, path, notFound }: StoreRequest,
+    { request, url, path, notFound }: StoreRequest,
     entry: StoreEntry,
   ): Promise<Response> {
     const { target } = entry;
@@ -165,8 +238,38 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           redirect(`${sitePath(target.location)}${search}`, 302),
         );
       }
-      case 'page':
-        return notFound();
+      case 'page': {
+        // Until the publish renders them, the page answers as unknown.
+        if (target.parts === undefined) {
+          return notFound();
+        }
+        const [found, built] = await Promise.all([
+          partsOf(target.parts),
+          frame(),
+        ]);
+        if (found === undefined) {
+          return notFound();
+        }
+        try {
+          if (built === undefined) {
+            return unavailable(path);
+          }
+          const page = documentPage(
+            built,
+            found.parts,
+            target.facts,
+            map.site.environments.production?.origin ?? url.origin,
+          );
+          return noStore(
+            path,
+            new Response(request.method === 'HEAD' ? null : page, {
+              headers: { 'Content-Type': 'text/html; charset=utf-8' },
+            }),
+          );
+        } finally {
+          await found.stored;
+        }
+      }
       case 'markdown': {
         const object = await content.read(target.key);
         // An object that lags the map hides the document; it never opens one.
@@ -229,7 +332,7 @@ export function storeContent(options: StoreContentOptions): StoreContent {
       const { url, path, reader, stale, notFound } = request;
       const view = await options.view();
       if (view === undefined) {
-        return noStore(path, unavailablePage(map.site.title, UNAVAILABLE));
+        return unavailable(path);
       }
       const decisions = decisionMap(map, view);
       const entry = view.entries.get(path);

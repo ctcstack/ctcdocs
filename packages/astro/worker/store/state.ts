@@ -61,24 +61,34 @@ export interface ContentReader {
   ): Promise<ContentObject | 'unchanged' | undefined>;
 }
 
-/** The part of the Cache API the loader uses. */
-export interface MapCache {
+/** The part of the Cache API the store uses, for maps and parts. */
+export interface StoreCache {
   match(request: Request): Promise<Response | undefined>;
   put(request: Request, response: Response): Promise<void>;
 }
 
 export interface StoreStateOptions {
   readonly content: ContentReader;
-  readonly cache?: MapCache | undefined;
+  readonly cache?: StoreCache | undefined;
   /** The deployed configuration's `access` section. */
   readonly access: AccessRules | undefined;
   readonly now: () => number;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
 }
 
-/** Where a map is kept in the Cache API: its hashed name, on no real host. */
-const cacheRequest = (key: string) =>
+/**
+ * Where an object named by its hash is kept in the Cache API: its name, on
+ * no real host.
+ */
+export const cacheRequest = (key: string) =>
   new Request(`https://store.invalid/${key}`);
+
+/** The headers an object kept in the Cache API carries. */
+export const cachedObjectHeaders = (contentType: string) => ({
+  'Content-Type': contentType,
+  // An object never changes under its name.
+  'Cache-Control': 'public, max-age=86400, immutable',
+});
 
 /** The current view, kept for the isolate. */
 export function storeState(
@@ -123,11 +133,7 @@ export function storeState(
       await cache?.put(
         cacheRequest(key),
         new Response(bytes, {
-          headers: {
-            'Content-Type': 'application/json',
-            // A map never changes under its name.
-            'Cache-Control': 'public, max-age=86400, immutable',
-          },
+          headers: cachedObjectHeaders('application/json'),
         }),
       );
     })().catch((error: unknown) => {

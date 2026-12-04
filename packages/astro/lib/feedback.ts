@@ -1,5 +1,6 @@
 import { feedbackHref } from '@ctcstack/ctcdocs-core';
 
+import { isPageShell, pageShellValue } from './page-shell';
 import { siteConfiguration } from './project';
 
 /**
@@ -13,6 +14,13 @@ export function feedbackLinkFor(pathname: string): string | undefined {
   if (!feedback) {
     return undefined;
   }
-  const page = new URL(pathname, deployment.environments.production.url).href;
-  return feedbackHref(feedback, page);
+  const base = deployment.environments.production.url;
+  if (isPageShell(new URL(pathname, base))) {
+    // A store project's shell names no page: the site Worker writes it.
+    const token = pageShellValue('feedback-page');
+    return feedbackHref(feedback, token)
+      .split(encodeURIComponent(token))
+      .join(token);
+  }
+  return feedbackHref(feedback, new URL(pathname, base).href);
 }

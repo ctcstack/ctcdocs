@@ -14,6 +14,8 @@
 import { PLATFORM_ROUTES } from '@ctcstack/ctcdocs-core';
 import type { AstroIntegration } from 'astro';
 
+import { PAGE_SHELL_PATH } from './lib/page-shell.js';
+
 const ROUTES = [
   { entrypoint: '@ctcstack/ctcdocs/routes/index.astro', pattern: '/' },
   // Replaces Starlight's own, which is switched off in the preset.
@@ -55,16 +57,29 @@ const ACCESS_REVIEW = {
   pattern: `/${PLATFORM_ROUTES.accessReview}`,
 } as const;
 
+/**
+ * The page a store project's Worker places each document in (ADR-053). A
+ * Git project builds its documents' pages and has none.
+ */
+const PAGE_SHELL = {
+  entrypoint: '@ctcstack/ctcdocs/routes/page-shell.astro',
+  // Astro names a route without its trailing slash.
+  pattern: PAGE_SHELL_PATH.replace(/\/$/u, ''),
+} as const;
+
 export interface CtcdocsRoutesOptions {
   /** The generated sidebar, without the project's prefix. */
   navigation: readonly unknown[];
   /** Whether the project has access rules, so an access review to build. */
   accessRules: boolean;
+  /** Whether the project keeps its content in the store. */
+  store: boolean;
 }
 
 export function ctcdocsRoutes({
   navigation,
   accessRules,
+  store,
 }: CtcdocsRoutesOptions): AstroIntegration {
   return {
     name: '@ctcstack/ctcdocs/routes',
@@ -87,7 +102,11 @@ export function ctcdocsRoutes({
             ],
           },
         });
-        for (const route of accessRules ? [...ROUTES, ACCESS_REVIEW] : ROUTES) {
+        for (const route of [
+          ...ROUTES,
+          ...(accessRules ? [ACCESS_REVIEW] : []),
+          ...(store ? [PAGE_SHELL] : []),
+        ]) {
           injectRoute({
             entrypoint: route.entrypoint,
             pattern: route.pattern,

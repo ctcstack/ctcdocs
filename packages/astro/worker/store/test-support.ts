@@ -5,6 +5,7 @@
  */
 import type { AccessRules, StoreMap } from '@ctcstack/ctcdocs-sync/store';
 
+import { pageShellMarker, pageShellValue } from '../../lib/page-shell.js';
 import type { ContentReader } from './state.js';
 
 export const CLASS = {
@@ -30,6 +31,38 @@ export const MD_HASH = {
 export const SHARED_IMAGE = `files/img-1/${'4'.repeat(64)}.png`;
 export const ALPHA_IMAGE = `files/img-2/${'5'.repeat(64)}.png`;
 export const DRAWING = `files/img-3/${'7'.repeat(64)}.svg`;
+export const BETA_PARTS = `html/${SHORT_ID.beta}/${'8'.repeat(64)}.html`;
+export const GAMMA_PARTS = `html/${SHORT_ID.gamma}/${'9'.repeat(64)}.html`;
+
+/** A parts object, as the renderer writes one. */
+export function partsObject(parts: {
+  main: string;
+  contents: string;
+  head: string;
+}): string {
+  return [
+    `<template data-part="main">${parts.main}</template>`,
+    `<template data-part="contents">${parts.contents}</template>`,
+    `<template data-part="head">${parts.head}</template>`,
+    '',
+  ].join('\n');
+}
+
+/** A shell with every slot, as the build places them, in a frame of its own. */
+export const TEST_SHELL = [
+  `<html><head><title>${pageShellValue('title')} | Site</title>`,
+  pageShellMarker('head'),
+  `<link rel="alternate" type="text/markdown" href="${pageShellValue('markdown')}"></head><body>`,
+  `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>`,
+  `<h1 id="_top">${pageShellValue('title')}</h1>`,
+  `<time datetime="${pageShellValue('modified')}">${pageShellValue('modified-label')}</time>`,
+  `<copy-link data-path="${pageShellValue('permanent-link')}"></copy-link>`,
+  `<a href="https://forms.example.com/?page=${pageShellValue('feedback-page')}">Report a problem</a>`,
+  `<div class="kb-contents kb-contents-mobile">${pageShellMarker('contents')}</div>`,
+  `<main>${pageShellMarker('main')}</main>`,
+  `<div class="kb-contents">${pageShellMarker('contents')}</div>`,
+  '</body></html>',
+].join('');
 
 export const ACCESS: AccessRules = {
   admins: ['admins@example.com'],
@@ -84,6 +117,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'team',
       class: CLASS.team,
       md: MD_HASH.beta,
+      parts: BETA_PARTS,
       files: [SHARED_IMAGE],
     },
     [SHORT_ID.gamma]: {
@@ -93,6 +127,7 @@ export const STORE_MAP: StoreMap = {
       folder: 'team',
       class: CLASS.misplaced,
       md: MD_HASH.gamma,
+      parts: GAMMA_PARTS,
       files: [],
     },
   },

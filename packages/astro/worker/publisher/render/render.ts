@@ -380,7 +380,11 @@ function contentsList(headings: readonly RenderedHeading[]): HastRoot {
   return { type: 'root', children: listed.length > 0 ? [top] : [] };
 }
 
-/** The head's own lines for the document: its title and description. */
+/**
+ * The head's own lines for the document: its title and description, as
+ * Starlight writes them. The page's `<title>` is the shell's, which frames
+ * the title with the site's as the build does, so it is not here.
+ */
 function headPart(title: string, description: string | undefined): HastRoot {
   const meta = (name: string, content: string): Element => ({
     type: 'element',
@@ -393,12 +397,6 @@ function headPart(title: string, description: string | undefined): HastRoot {
   return {
     type: 'root',
     children: [
-      {
-        type: 'element',
-        tagName: 'title',
-        properties: {},
-        children: [{ type: 'text', value: title }],
-      },
       meta('og:title', title),
       ...(description
         ? [
@@ -411,8 +409,18 @@ function headPart(title: string, description: string | undefined): HastRoot {
 }
 
 /**
+ * A part with no end tag of a template in it. The inert HTML has no
+ * template element and text escapes `<`, so one can only stand in an
+ * attribute's value, where the reference means the same.
+ */
+const sealedPart = (html: string) =>
+  html.replace(/<\/template/giu, '&#x3C;/template');
+
+/**
  * The stored object: each part in a `<template>`, which a parser keeps
- * inert, so the shell places them by name.
+ * inert, in this order, each ended by its end tag and a newline. No part holds that
+ * end tag, so the site Worker finds each part by its place without parsing
+ * HTML.
  */
 function partsDocument(parts: {
   main: string;
@@ -420,9 +428,9 @@ function partsDocument(parts: {
   head: HastRoot;
 }): string {
   return [
-    `<template data-part="main">${parts.main}</template>`,
-    `<template data-part="contents">${toHtml(parts.contents)}</template>`,
-    `<template data-part="head">${toHtml(parts.head)}</template>`,
+    `<template data-part="main">${sealedPart(parts.main)}</template>`,
+    `<template data-part="contents">${sealedPart(toHtml(parts.contents))}</template>`,
+    `<template data-part="head">${sealedPart(toHtml(parts.head))}</template>`,
     '',
   ].join('\n');
 }
