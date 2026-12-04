@@ -23,6 +23,14 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import { HASH, mapKey } from './layout.js';
 import { type PublishedManifest } from './manifest.js';
 import {
+  type GeneratedMediaFacts,
+  type GeneratedPdfFacts,
+  type GeneratedSheetFacts,
+  mediaFactsSchema,
+  pdfFactsSchema,
+  sheetFactsSchema,
+} from './page-facts.js';
+import {
   ADDRESS,
   CLASS_ID,
   classSchema,
@@ -49,6 +57,14 @@ const folderSchema = z
   })
   .strict();
 
+/** What a PDF's page says of it, with the file the site serves. */
+const pdfSchema = pdfFactsSchema.extend({
+  /** The PDF among its files; absent for one too large to serve. */
+  file: storeKey('files/')
+    .refine((key) => key.endsWith('.pdf'))
+    .optional(),
+});
+
 const documentSchema = z
   .object({
     address: z.string().regex(ADDRESS),
@@ -57,6 +73,10 @@ const documentSchema = z
     /** When it was last edited in Drive. */
     modified: z.iso.datetime(),
     format: z.enum(DOCUMENT_FORMATS),
+    /** Its Drive file, which a recording's player plays. */
+    googleFileId: z.string().regex(DRIVE_ID),
+    /** Where it opens in Google's own editor or in Drive. */
+    source: z.url({ protocol: /^https$/u }),
     /** The Drive folder it sits in: the root, or one of `folders`. */
     folder: z.string().regex(DRIVE_ID),
     order: z.number().int().nonnegative().nullable(),
@@ -67,8 +87,29 @@ const documentSchema = z
     parts: storeKey('html/').optional(),
     /** Its images and files, sorted. */
     files: sortedList(storeKey('files/')),
+    /**
+     * What its page says of a PDF, a spreadsheet or a recording (ADR-027,
+     * ADR-046, ADR-047), whose frame the site draws from it.
+     */
+    pdf: pdfSchema.optional(),
+    sheet: sheetFactsSchema.optional(),
+    media: mediaFactsSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (document) =>
+      (document.format === 'pdf') === (document.pdf !== undefined) &&
+      (document.format === 'sheet') === (document.sheet !== undefined) &&
+      (document.media === undefined
+        ? document.format !== 'video' && document.format !== 'audio'
+        : document.media.kind === document.format) &&
+      (document.pdf?.file === undefined ||
+        document.files.includes(document.pdf.file)),
+    {
+      message:
+        'A document records the facts its format has, and no others, and serves the PDF it names.',
+    },
+  );
 
 const mapSchema = z
   .object({
@@ -91,18 +132,29 @@ export interface MapFolder {
   readonly shortId?: string;
 }
 
+export interface MapPdf {
+  readonly file?: string;
+  readonly bytes: number;
+  readonly pages: number | null;
+}
+
 export interface MapDocument {
   readonly address: string;
   readonly title: string;
   readonly description?: string;
   readonly modified: string;
   readonly format: DocumentFormat;
+  readonly googleFileId: string;
+  readonly source: string;
   readonly folder: string;
   readonly order: number | null;
   readonly class: string;
   readonly md: string;
   readonly parts?: string;
   readonly files: readonly string[];
+  readonly pdf?: MapPdf;
+  readonly sheet?: GeneratedSheetFacts;
+  readonly media?: GeneratedMediaFacts;
 }
 
 export interface StoreMap {
@@ -142,6 +194,24 @@ export async function serializeStoreMap(
 }
 
 /**
+ * A PDF's facts as the map holds them: the file the site serves is the one
+ * PDF among the document's files, which the converter wrote only when the
+ * site can serve it.
+ */
+function mapPdf(pdf: GeneratedPdfFacts, files: readonly string[]): MapPdf {
+  if (pdf.file === undefined) {
+    return { bytes: pdf.bytes, pages: pdf.pages };
+  }
+  const [file, ...more] = files.filter((key) => key.endsWith('.pdf'));
+  if (file === undefined || more.length > 0) {
+    throw new StoreMapError(
+      "A PDF's page names its file, and it has no PDF file, or more than one.",
+    );
+  }
+  return { file, bytes: pdf.bytes, pages: pdf.pages };
+}
+
+/**
  * The map a manifest gives: each document by short ID with what serving
  * needs, the folders below the root, the classes, and each redirect whose
  * target is a published document. The check step compares the two apart
@@ -160,6 +230,8 @@ export function mapOfManifest(manifest: PublishedManifest): StoreMap {
         : { description: document.description }),
       modified: document.googleModifiedTime,
       format: document.format,
+      googleFileId: fileId,
+      source: document.sourceUrl,
       folder: document.googleParentId,
       order: document.order,
       class: document.class,
@@ -168,6 +240,11 @@ export function mapOfManifest(manifest: PublishedManifest): StoreMap {
         ? {}
         : { parts: document.objects.parts }),
       files: document.objects.files,
+      ...(document.pdf === undefined
+        ? {}
+        : { pdf: mapPdf(document.pdf, document.objects.files) }),
+      ...(document.sheet === undefined ? {} : { sheet: document.sheet }),
+      ...(document.media === undefined ? {} : { media: document.media }),
     };
   }
   const folders: Record<string, MapFolder> = {};

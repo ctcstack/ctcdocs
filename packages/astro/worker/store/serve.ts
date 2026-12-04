@@ -7,14 +7,15 @@
  * an unknown address does, so no response names it or the groups that may
  * read it. With no map, or one kept past its grace, the store admits no one.
  *
- * A document's page is the build's shell with the parts the publish
- * rendered (`page.ts`); until they are rendered, its address answers as
- * unknown. The map lists no folder pages yet, so a folder's address and its
- * permanent link answer as unknown. A file is sent by the one byte range a
- * request asks for. Web-standard only.
+ * A document's page is the build's shell of its kind with the parts the
+ * publish rendered (`page.ts`); until they are rendered, its address
+ * answers as unknown. The map lists no folder pages yet, so a folder's
+ * address and its permanent link answer as unknown. A file is sent by the
+ * one byte range a request asks for. Web-standard only.
  */
 import { htmlKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
 
+import type { PageShellKind } from '../../lib/page-shell.js';
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead } from '../decide.js';
 import type { StoreContent, StoreRequest } from '../handler.js';
@@ -43,8 +44,8 @@ export interface StoreContentOptions {
   readonly map: AccessMapFile;
   readonly view: () => Promise<StoreView | undefined>;
   readonly content: ContentReader;
-  /** The page shell the build wrote, from the site's own files. */
-  readonly shell: () => Promise<string>;
+  /** The page shell of a kind the build wrote, from the site's own files. */
+  readonly shell: (kind: PageShellKind) => Promise<string>;
   /** Where a document's parts are kept once a request for them is decided. */
   readonly cache?: StoreCache | undefined;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
@@ -178,21 +179,24 @@ export function storeContent(options: StoreContentOptions): StoreContent {
     noStore(path, unavailablePage(map.site.title, UNAVAILABLE));
 
   /**
-   * The shell, cut once an isolate: a deploy replaces both together. The
-   * read is shared by the requests that wait for it, and one that fails is
-   * dropped, so the next request reads it again.
+   * The shells, each cut once an isolate: a deploy replaces them and this
+   * code together. A read is shared by the requests that wait for it, and
+   * one that fails is dropped, so the next request reads it again.
    */
-  let shell: Promise<PageShell> | undefined;
-  async function frame(): Promise<PageShell | undefined> {
-    shell ??= options.shell().then(pageShell);
-    const reading = shell;
+  const shells = new Map<PageShellKind, Promise<PageShell>>();
+  async function frame(kind: PageShellKind): Promise<PageShell | undefined> {
+    let reading = shells.get(kind);
+    if (reading === undefined) {
+      reading = options.shell(kind).then((html) => pageShell(html, kind));
+      shells.set(kind, reading);
+    }
     try {
       return await reading;
     } catch (error) {
-      if (shell === reading) {
-        shell = undefined;
+      if (shells.get(kind) === reading) {
+        shells.delete(kind);
       }
-      log({ event: 'store-shell-failed', error: errorName(error) });
+      log({ event: 'store-shell-failed', kind, error: errorName(error) });
       return undefined;
     }
   }
@@ -271,7 +275,7 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         }
         const [found, built] = await Promise.all([
           partsOf(target.parts, target.facts.shortId),
-          frame(),
+          frame(target.facts.kind),
         ]);
         if (found === undefined) {
           return notFound();

@@ -1,19 +1,27 @@
 ---
 /**
- * The page shell of a store project (ADR-053), built only in that mode.
+ * The page shells of a store project (ADR-053), built only in that mode,
+ * one for each frame a document's page has (lib/page-shell.ts).
  *
  * Starlight's frame with the platform's components, in which the site Worker
- * places a document's parts and its header at markers (lib/page-shell.ts).
- * The components draw a marker in place of a document's own markup when the
- * page they draw is this one. Built with a heading so the frame keeps its
- * contents column, whose list is the document's.
+ * places a document's parts and its header at markers. The components draw
+ * a marker in place of a document's own markup when the page they draw is a
+ * shell, and the frame of its kind. Built with a heading so the frame keeps
+ * its contents column, whose list is the document's.
  *
  * The navigation is the build's own, the pages a project writes; the tree of
  * documents is drawn per reader later, as are the previous and next links.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import type { GetStaticPaths } from 'astro';
 
-import { pageShellMarker } from '../lib/page-shell';
+import { PAGE_SHELL_KINDS, pageShellMarker } from '../lib/page-shell';
+
+export const getStaticPaths = (() =>
+  PAGE_SHELL_KINDS.map((kind) => ({
+    // The document's shell is the folder's own page.
+    params: { kind: kind === 'document' ? undefined : kind },
+  }))) satisfies GetStaticPaths;
 ---
 
 <StarlightPage

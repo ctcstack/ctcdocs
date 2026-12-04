@@ -8,7 +8,13 @@ import {
   PublishedManifestError,
   serializePublishedManifest,
 } from './manifest.js';
-import { parseStoreMap, serializeStoreMap, StoreMapError } from './map.js';
+import {
+  mapOfManifest,
+  parseStoreMap,
+  serializeStoreMap,
+  StoreMapError,
+} from './map.js';
+import type { GeneratedPdfFacts } from './page-facts.js';
 
 /** A copy of `value` as JSON would carry it, to change freely. */
 function copy(value: unknown): Record<string, unknown> {
@@ -83,6 +89,30 @@ describe('parseStoreMap', () => {
       },
     ],
     [
+      'a source that is not https',
+      (map: Record<string, unknown>) => {
+        record(record(map.documents).aaaaaa).source = 'javascript:alert(1)';
+      },
+    ],
+    [
+      "a PDF's facts on a Google Doc",
+      (map: Record<string, unknown>) => {
+        record(record(map.documents).aaaaaa).pdf = { bytes: 1, pages: 1 };
+      },
+    ],
+    [
+      'a PDF file it does not serve',
+      (map: Record<string, unknown>) => {
+        const document = record(record(map.documents).aaaaaa);
+        document.format = 'pdf';
+        document.pdf = {
+          file: `files/a/${'0'.repeat(64)}.pdf`,
+          bytes: 1,
+          pages: 1,
+        };
+      },
+    ],
+    [
       'a schema version it does not know',
       (map: Record<string, unknown>) => {
         map.schemaVersion = 2;
@@ -112,6 +142,53 @@ describe('parseStoreMap', () => {
     record(record(map.documents).aaaaaa).address = 'A secret/../path';
     expect(() => parseStoreMap(map)).toThrow(/\(documents\)/u);
     expect(() => parseStoreMap(map)).not.toThrow(/secret/u);
+  });
+});
+
+describe('mapOfManifest', () => {
+  it('gives the map the publisher writes', async () => {
+    const { manifest, map } = await publishedState();
+    expect(mapOfManifest(manifest)).toEqual(map);
+  });
+
+  it("names a PDF's file among its files, unless it is too large to serve", async () => {
+    const { manifest } = await publishedState();
+    const [fileId, document] = Object.entries(manifest.documents)[0] ?? [];
+    if (fileId === undefined || document === undefined) {
+      throw new Error('The test manifest has no document.');
+    }
+    const file = `files/${fileId}/${'0'.repeat(64)}.pdf`;
+    const image = `files/${fileId}/${'1'.repeat(64)}.png`;
+    const asPdf = (pdf: GeneratedPdfFacts, files: string[]) =>
+      mapOfManifest({
+        ...manifest,
+        documents: {
+          ...manifest.documents,
+          [fileId]: {
+            ...document,
+            format: 'pdf',
+            pdf,
+            objects: { ...document.objects, files },
+          },
+        },
+      }).documents[document.shortId];
+
+    expect(
+      asPdf(
+        { file: 'handbook.pdf', bytes: 10, pages: 2 },
+        [file, image].sort(),
+      ),
+    ).toMatchObject({
+      googleFileId: fileId,
+      pdf: { file, bytes: 10, pages: 2 },
+    });
+    expect(asPdf({ bytes: 10, pages: null }, [])?.pdf).toEqual({
+      bytes: 10,
+      pages: null,
+    });
+    expect(() =>
+      asPdf({ file: 'handbook.pdf', bytes: 10, pages: 2 }, []),
+    ).toThrow(StoreMapError);
   });
 });
 

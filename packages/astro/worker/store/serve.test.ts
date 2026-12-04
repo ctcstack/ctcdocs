@@ -18,10 +18,15 @@ import {
   GAMMA_PARTS_TEXT,
   MD_HASH,
   memoryContent,
+  PDF_FILE,
+  PDF_PARTS,
+  PDF_PARTS_TEXT,
   SHARED_IMAGE,
   SHORT_ID,
   STORE_MAP,
-  TEST_SHELL,
+  testShell,
+  VIDEO_PARTS,
+  VIDEO_PARTS_TEXT,
   type StoredTestObject,
 } from './test-support.js';
 import { storeView, type StoreView } from './view.js';
@@ -90,6 +95,12 @@ const objects = new Map<string, StoredTestObject>([
   [DRAWING, { bytes: text('<svg/>'), etag: 'd', contentType: 'image/svg+xml' }],
   [BETA_PARTS, { bytes: text(BETA_PARTS_TEXT), etag: 'h' }],
   [GAMMA_PARTS, { bytes: text(GAMMA_PARTS_TEXT), etag: 'g' }],
+  [PDF_PARTS, { bytes: text(PDF_PARTS_TEXT), etag: 'p' }],
+  [VIDEO_PARTS, { bytes: text(VIDEO_PARTS_TEXT), etag: 'v' }],
+  [
+    PDF_FILE,
+    { bytes: text('%PDF-1.7'), etag: 'f', contentType: 'application/pdf' },
+  ],
 ]);
 
 let google: FakeGoogle;
@@ -133,7 +144,7 @@ function gate(
       map,
       view: async () => view ?? undefined,
       content: memoryContent(objects).content,
-      shell: async () => TEST_SHELL,
+      shell: async (kind) => testShell(kind),
       log,
       ...store,
     }),
@@ -331,6 +342,36 @@ describe('a store project behind the gate', () => {
     expect(await head.text()).toBe('');
   });
 
+  it('places a PDF and a recording in the shell of their frame', async () => {
+    const shells: string[] = [];
+    const context = gate({}, undefined, {
+      shell: async (kind) => {
+        shells.push(kind);
+        return testShell(kind);
+      },
+    });
+
+    const pdf = await (
+      await get('/guides/handbook/', 'user-member', context)
+    ).text();
+    expect(pdf).toContain(`<object data="/${PDF_FILE}"></object>`);
+    expect(pdf).toContain('<span>PDF · 12 pages · 1.5 MB</span>');
+    expect(pdf).toContain(
+      '<a class="source" href="https://drive.google.com/file/d/pdf-1/view">Open in Google Drive</a>',
+    );
+    expect((await get(`/${PDF_FILE}`, 'user-member', context)).status).toBe(
+      200,
+    );
+
+    const video = await (
+      await get('/guides/talk/', 'user-member', context)
+    ).text();
+    expect(video).toContain(
+      '<iframe src="https://drive.google.com/file/d/video-1/preview" style="aspect-ratio: 1080 / 1920"></iframe>',
+    );
+    expect(shells).toEqual(['pdf', 'video']);
+  });
+
   it('answers a page as unknown to anyone else, before it is rendered, and when its parts are not whole', async () => {
     const refused = await get('/guides/team/beta/', 'user-member');
     expect(refused.status).toBe(404);
@@ -356,10 +397,11 @@ describe('a store project behind the gate', () => {
     expect(first.headers.get('Cache-Control')).toBe('no-store');
     expect(context.events).toContainEqual({
       event: 'store-shell-failed',
+      kind: 'document',
       error: 'TypeError',
     });
 
-    shell = async () => TEST_SHELL;
+    shell = async () => testShell('document');
     expect((await get('/guides/team/beta/', 'user-team', context)).status).toBe(
       200,
     );
@@ -370,7 +412,7 @@ describe('a store project behind the gate', () => {
     const context = gate({}, undefined, {
       shell: async () => {
         reads += 1;
-        return TEST_SHELL;
+        return testShell('document');
       },
     });
     const pages = await Promise.all(

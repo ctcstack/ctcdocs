@@ -40,6 +40,7 @@ import {
   type FileClass,
 } from './access-map.js';
 import { writeBrandIcons } from './brand-icons.js';
+import { FRAME_WORDING } from './format-frames.js';
 import { languageName } from './language-name.js';
 import {
   findLeaks,
@@ -407,6 +408,7 @@ export async function writeBuildOutput({
         site.brand.siteTitle,
         site.brand.siteDescription,
         site.home.lede,
+        ...FRAME_WORDING,
         ...[...corpus.folders.values()].flatMap((folder) => [
           folder.name,
           folder.label,

@@ -20,6 +20,7 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import { documentFormatOf } from '@ctcstack/ctcdocs-core/document-format';
 
+import { sourceLabel as sourceLabelOf } from '../lib/format-frames';
 import {
   editedDateLabel,
   isPageShell,
@@ -39,8 +40,8 @@ const {
 
 /*
  * The page shell of a store project (ADR-053) holds the row with the
- * document's facts left for the site Worker to write. Where the document
- * is in Drive is not among them yet.
+ * document's facts left for the site Worker to write, where it is in
+ * Drive among them.
  */
 const shell = isPageShell(Astro.url);
 const permanentPath = shell
@@ -55,7 +56,11 @@ const modifiedLabel = shell
 const syncedTitle =
   !shell && syncedAt ? `Synced ${formatUtcDateTime(syncedAt)} UTC` : undefined;
 
-const sourceUrl = typeof editUrl === 'string' ? editUrl : undefined;
+const sourceUrl = shell
+  ? pageShellValue('source')
+  : typeof editUrl === 'string'
+    ? editUrl
+    : undefined;
 const markdownUrl = shell
   ? pageShellValue('markdown')
   : markdownProjectionPath(entry.id);
@@ -73,21 +78,15 @@ const showMetadata =
   shell ||
   (format !== undefined && sourceUrl && googleModifiedTime && syncedAt);
 const showSectionLink = sourceType === 'section-index' && permanentPath;
-/*
- * A Google Sheet opens in Google Sheets and a Google Vids video in Google Vids;
- * a PDF, an uploaded spreadsheet or a recording is a file Drive stores
- * (ADR-046, ADR-047).
- */
-const sourceLabel =
-  format === 'google-doc'
-    ? 'Open in Google Docs'
-    : (sheet?.googleSheet ??
+const sourceLabel = shell
+  ? pageShellValue('source-label')
+  : sourceLabelOf(format, {
+      googleSheet:
+        sheet?.googleSheet ??
         // A page written before 0.22.1 records no fact; its address says.
-        sourceUrl?.startsWith('https://docs.google.com/spreadsheets/'))
-      ? 'Open in Google Sheets'
-      : media?.vids
-        ? 'Open in Google Vids'
-        : 'Open in Google Drive';
+        sourceUrl?.startsWith('https://docs.google.com/spreadsheets/'),
+      vids: media?.vids,
+    });
 ---
 
 {

@@ -17,6 +17,16 @@ All three packages share a version and are released together.
   `pnpm fixtures:render`, part of `pnpm verify`, renders each of the
   fixture's Google Docs and compares it with the built page.
 
+- **A store project's PDF, spreadsheet and recording pages (ADR-053).**
+  The build of a store project makes a shell for each frame a page has:
+  a spreadsheet's, a PDF's the site serves and one too large to serve, a
+  video's, an audio file's and a Google Vids video's, beside the Google
+  Doc's. The site Worker places each document in the shell of its format,
+  with its PDF, its player and its link to Drive filled from the map, which
+  gains each document's Drive file, its source link and the facts its frame
+  shows. A recording's card now reads its link and its note apart when its
+  text is copied, and the leak check allows the frames' own sentences.
+
 - **A store project's document pages (ADR-053).** The build of a store
   project makes one page shell, `/_shell/`, with slots for a document's
   head lines, folder trail, title, body, contents and facts; the site

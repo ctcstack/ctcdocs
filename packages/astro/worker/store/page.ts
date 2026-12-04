@@ -11,9 +11,11 @@
  */
 import {
   editedDateLabel,
+  PAGE_SHELL_KIND_VALUES,
   PAGE_SHELL_MARKERS,
   PAGE_SHELL_OPTIONAL_VALUES,
   PAGE_SHELL_VALUES,
+  type PageShellKind,
   type PageShellMarker,
   type PageShellValue,
 } from '../../lib/page-shell.js';
@@ -25,6 +27,7 @@ type Slot =
 
 /** The shell, cut at its slots: one piece more than slots. */
 export interface PageShell {
+  readonly kind: PageShellKind;
   readonly pieces: readonly string[];
   readonly slots: readonly Slot[];
 }
@@ -34,10 +37,16 @@ const MARKERS: ReadonlySet<string> = new Set(PAGE_SHELL_MARKERS);
 const VALUES: ReadonlySet<string> = new Set(PAGE_SHELL_VALUES);
 
 /**
- * The shell the build wrote, cut at its slots. A slot it does not know, or
- * one missing, means the shell and this Worker are not of one release.
+ * The shell of `kind` the build wrote, cut at its slots. A slot it does
+ * not know, one its kind has no value for, or one missing, means the shell
+ * and this Worker are not of one release.
  */
-export function pageShell(html: string): PageShell {
+export function pageShell(html: string, kind: PageShellKind): PageShell {
+  const required = PAGE_SHELL_KIND_VALUES[kind];
+  const values: ReadonlySet<string> = new Set([
+    ...required,
+    ...PAGE_SHELL_OPTIONAL_VALUES,
+  ]);
   const pieces: string[] = [];
   const slots: Slot[] = [];
   let start = 0;
@@ -52,24 +61,23 @@ export function pageShell(html: string): PageShell {
       if (value === undefined || !VALUES.has(value)) {
         throw new Error(`The page shell has an unknown value: ${value}.`);
       }
+      if (!values.has(value)) {
+        throw new Error(
+          `The ${kind} shell has a value it takes none of: ${value}.`,
+        );
+      }
       slots.push({ kind: 'value', name: value as PageShellValue });
     }
     pieces.push(html.slice(start, match.index));
     start = match.index + whole.length;
   }
   pieces.push(html.slice(start));
-  const required = [
-    ...PAGE_SHELL_MARKERS,
-    ...PAGE_SHELL_VALUES.filter(
-      (name) => !PAGE_SHELL_OPTIONAL_VALUES.has(name),
-    ),
-  ];
-  for (const name of required) {
+  for (const name of [...PAGE_SHELL_MARKERS, ...required]) {
     if (!slots.some((slot) => slot.name === name)) {
       throw new Error(`The page shell has no slot for ${name}.`);
     }
   }
-  return { pieces, slots };
+  return { kind, pieces, slots };
 }
 
 /** A document's parts, as the renderer wrote them. */
@@ -113,6 +121,8 @@ export function documentParts(text: string): DocumentParts | undefined {
 
 /** What the map holds of a document that its page shows. */
 export interface PageFacts {
+  /** The shell its page is placed in, the one with its frame. */
+  readonly kind: PageShellKind;
   readonly title: string;
   /** When it was last edited in Drive. */
   readonly modified: string;
@@ -120,6 +130,15 @@ export interface PageFacts {
   readonly shortId: string;
   /** The labels of its folders, from the top. */
   readonly trail: readonly string[];
+  /** Where it is in Drive, and the words of the link there. */
+  readonly source: string;
+  readonly sourceLabel: string;
+  /** A PDF's address on the site, unless too large to serve, and its facts. */
+  readonly pdfFile?: string;
+  readonly pdfFacts?: string;
+  /** A recording's player, unless a Google Vids video, and its shape. */
+  readonly mediaPlayer?: string;
+  readonly mediaShape?: string;
 }
 
 /** `text`, safe in an element and in a quoted attribute alike. */
@@ -133,7 +152,7 @@ function escaped(text: string): string {
 }
 
 /**
- * The document's page: the shell with every slot filled. The production
+ * The document's page: the shell of its kind with every slot filled. The production
  * site's origin names the page where a reader reports a problem, as the
  * build names every page it makes.
  */
@@ -152,7 +171,7 @@ export function documentPage(
     main: parts.main,
     contents: parts.contents,
   };
-  const values: Record<PageShellValue, string> = {
+  const values: Record<PageShellValue, string | undefined> = {
     title: facts.title,
     modified: facts.modified,
     'modified-label': editedDateLabel(facts.modified),
@@ -161,11 +180,28 @@ export function documentPage(
     'feedback-page': encodeURIComponent(
       new URL(`/${facts.address}/`, productionOrigin).href,
     ),
+    source: facts.source,
+    'source-label': facts.sourceLabel,
+    'pdf-file': facts.pdfFile,
+    'pdf-facts': facts.pdfFacts,
+    'media-player': facts.mediaPlayer,
+    'media-shape': facts.mediaShape,
   };
+  if (shell.kind !== facts.kind) {
+    throw new Error(`A ${facts.kind} page was given the ${shell.kind} shell.`);
+  }
   let page = shell.pieces[0] ?? '';
   shell.slots.forEach((slot, index) => {
-    page +=
-      slot.kind === 'marker' ? markers[slot.name] : escaped(values[slot.name]);
+    if (slot.kind === 'marker') {
+      page += markers[slot.name];
+    } else {
+      const value = values[slot.name];
+      if (value === undefined) {
+        // The view gives each kind the facts its shell holds.
+        throw new Error(`A page has no ${slot.name} for its shell.`);
+      }
+      page += escaped(value);
+    }
     page += shell.pieces[index + 1] ?? '';
   });
   return page;

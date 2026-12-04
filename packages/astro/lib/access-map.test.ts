@@ -76,6 +76,7 @@ describe('buildAccessMap', () => {
     pages: [
       page({ path: '/' }),
       page({ path: '/_shell/' }),
+      page({ path: '/_shell/pdf/' }),
       page({ path: '/content-health/' }),
       page({ path: '/access-review/' }),
       page({ path: '/d/abc123/', redirect: true }),
@@ -116,8 +117,9 @@ describe('buildAccessMap', () => {
     const map = buildAccessMap(input);
     expect(map.files).toMatchObject({
       '/': MEMBERS_CLASS,
-      // A store project's page shell: the frame, without a document.
+      // A store project's page shells: frames, without a document.
       '/_shell/': MEMBERS_CLASS,
+      '/_shell/pdf/': MEMBERS_CLASS,
       '/content-health/': ADMINS_CLASS,
       '/access-review/': ADMINS_CLASS,
       '/d/abc123/': MEMBERS_CLASS,

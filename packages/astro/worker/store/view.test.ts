@@ -1,3 +1,4 @@
+import type { MapDocument } from '@ctcstack/ctcdocs-sync/store';
 import { describe, expect, it } from 'vitest';
 
 import { ADMINS_CLASS, MEMBERS_CLASS } from '../access-map.js';
@@ -7,6 +8,7 @@ import {
   BETA_PARTS,
   CLASS,
   MD_HASH,
+  PDF_FILE,
   SHARED_IMAGE,
   SHORT_ID,
   STORE_MAP,
@@ -26,11 +28,14 @@ describe('storeView', () => {
         kind: 'page',
         parts: undefined,
         facts: {
+          kind: 'document',
           title: 'Alpha',
           modified: '2026-12-01T10:00:00.000Z',
           address: 'guides/alpha',
           shortId: SHORT_ID.alpha,
           trail: ['Guides'],
+          source: 'https://docs.google.com/document/d/doc-alpha/edit',
+          sourceLabel: 'Open in Google Docs',
         },
       },
     });
@@ -44,6 +49,81 @@ describe('storeView', () => {
     });
     // Its class names the guides rule alone, but it sits under the team's.
     expect(entry('/guides/team/gamma/')?.class).toBe(ADMINS_CLASS);
+  });
+
+  it('gives each format the shell of its frame, with what the frame shows', () => {
+    const facts = (path: string) => {
+      const target = entry(path)?.target;
+      return target?.kind === 'page' ? target.facts : undefined;
+    };
+    expect(facts('/guides/handbook/')).toMatchObject({
+      kind: 'pdf',
+      pdfFile: `/${PDF_FILE}`,
+      pdfFacts: '12 pages · 1.5 MB',
+      sourceLabel: 'Open in Google Drive',
+    });
+    expect(facts('/guides/talk/')).toMatchObject({
+      kind: 'video',
+      mediaPlayer: 'https://drive.google.com/file/d/video-1/preview',
+      mediaShape: '1080 / 1920',
+    });
+
+    const pdf = STORE_MAP.documents[SHORT_ID.pdf];
+    const video = STORE_MAP.documents[SHORT_ID.video];
+    if (pdf?.pdf === undefined || video?.media === undefined) {
+      throw new Error('The test map has no PDF or recording.');
+    }
+    // Each in the PDF's place, at an address of its own.
+    const kindOf = (document: MapDocument) =>
+      storeView(
+        {
+          ...STORE_MAP,
+          documents: {
+            ...STORE_MAP.documents,
+            [SHORT_ID.pdf]: { ...document, address: 'guides/probe' },
+          },
+        },
+        ACCESS,
+      ).entries.get('/guides/probe/')?.target;
+    const withoutPdf = Object.fromEntries(
+      Object.entries(pdf).filter(([key]) => key !== 'pdf'),
+    ) as Omit<MapDocument, 'pdf'>;
+    expect(
+      kindOf({ ...pdf, files: [], pdf: { bytes: 1, pages: null } }),
+    ).toMatchObject({ facts: { kind: 'pdf-large', pdfFacts: '1 KB' } });
+    expect(
+      kindOf({ ...video, media: { ...video.media, vids: true } }),
+    ).toMatchObject({
+      facts: { kind: 'vids', sourceLabel: 'Open in Google Vids' },
+    });
+    expect(
+      kindOf({
+        ...video,
+        format: 'audio',
+        media: { ...video.media, kind: 'audio', width: null, height: null },
+      }),
+    ).toMatchObject({ facts: { kind: 'audio' } });
+    expect(
+      kindOf({
+        ...withoutPdf,
+        format: 'sheet',
+        files: [],
+        source: 'https://docs.google.com/spreadsheets/d/s/edit',
+        sheet: { sheets: 1, formulas: 0, googleSheet: true },
+      }),
+    ).toMatchObject({
+      facts: { kind: 'sheet', sourceLabel: 'Open in Google Sheets' },
+    });
+    // A spreadsheet that records no fact is told by its address.
+    expect(
+      kindOf({
+        ...withoutPdf,
+        format: 'sheet',
+        files: [],
+        source: 'https://docs.google.com/spreadsheets/d/s/edit',
+        sheet: { sheets: 1, formulas: 0 },
+      }),
+    ).toMatchObject({ facts: { sourceLabel: 'Open in Google Sheets' } });
   });
 
   it('serves a projection while it carries the hash the map names', () => {

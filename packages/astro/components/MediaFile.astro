@@ -11,32 +11,30 @@
  * Google Vids video's page has the link alone.
  *
  * The text below the card says what Drive knows about the file, its length
- * included, so the card does not repeat it.
+ * included, so the card does not repeat it. The caller says where it plays,
+ * so that a store project's shell (ADR-053) draws the same card with slots
+ * in place of what the map holds.
  */
+import { MEDIA_NOTE, mediaAction } from '../lib/format-frames';
+
 interface Props {
-  googleFileId: string;
   title: string;
   kind: 'video' | 'audio';
   /** A Google Vids video, which plays in Google Vids rather than Drive. */
   vids: boolean;
-  width: number | null;
-  height: number | null;
+  /** Where Drive's player plays it; absent for a Google Vids video. */
+  playerUrl?: string | undefined;
+  /** A video's `aspect-ratio`, as `mediaShape` gives it. */
+  shape?: string | undefined;
   sourceUrl: string;
 }
 
-const { googleFileId, title, kind, vids, width, height, sourceUrl } =
-  Astro.props;
-const action = `${kind === 'audio' ? 'Listen' : 'Watch'} in ${vids ? 'Google Vids' : 'Google Drive'}`;
-const playerUrl = vids
-  ? undefined
-  : `https://drive.google.com/file/d/${encodeURIComponent(googleFileId)}/preview`;
-// A video keeps its own shape, a phone's upright recording included.
-const shape =
-  kind === 'audio'
+const { title, kind, vids, playerUrl, shape, sourceUrl } = Astro.props;
+const action = mediaAction(kind, vids);
+const style =
+  kind === 'audio' || shape === undefined
     ? undefined
-    : width !== null && height !== null
-      ? `aspect-ratio: ${width} / ${height}`
-      : 'aspect-ratio: 16 / 9';
+    : `aspect-ratio: ${shape}`;
 ---
 
 <section
@@ -48,9 +46,9 @@ const shape =
   {
     playerUrl && (
       <iframe
-        class:list={['media-player', { 'media-player-audio': !shape }]}
+        class:list={['media-player', { 'media-player-audio': !style }]}
         src={playerUrl}
-        style={shape}
+        style={style}
         title={title}
         allow="fullscreen; picture-in-picture"
         allowfullscreen
@@ -78,10 +76,12 @@ const shape =
       target="_blank">{action}</a
     >
     {
+      // A space, so the note reads apart from the link when copied.
       playerUrl && (
-        <span class="media-note">
-          If the player does not play it, this link always does.
-        </span>
+        <>
+          {' '}
+          <span class="media-note">{MEDIA_NOTE}</span>
+        </>
       )
     }
   </p>

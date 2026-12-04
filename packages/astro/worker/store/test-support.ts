@@ -7,7 +7,11 @@ import { createHash } from 'node:crypto';
 
 import type { AccessRules, StoreMap } from '@ctcstack/ctcdocs-sync/store';
 
-import { pageShellMarker, pageShellValue } from '../../lib/page-shell.js';
+import {
+  pageShellMarker,
+  pageShellValue,
+  type PageShellKind,
+} from '../../lib/page-shell.js';
 import type { ContentReader } from './state.js';
 
 export const CLASS = {
@@ -21,6 +25,8 @@ export const SHORT_ID = {
   beta: 'bbbbbb',
   gamma: 'cccccc',
   notes: 'dddddd',
+  pdf: 'eeeeee',
+  video: 'ffffff',
 } as const;
 
 export const MD_HASH = {
@@ -62,21 +68,53 @@ export const BETA_PARTS = partsKey(SHORT_ID.beta, BETA_PARTS_TEXT);
 export const GAMMA_PARTS_TEXT = '<p>Gamma</p>';
 export const GAMMA_PARTS = partsKey(SHORT_ID.gamma, GAMMA_PARTS_TEXT);
 
-/** A shell with every slot, as the build places them, in a frame of its own. */
-export const TEST_SHELL = [
-  `<html><head><title>${pageShellValue('title')} | Site</title>`,
-  pageShellMarker('head'),
-  `<link rel="alternate" type="text/markdown" href="${pageShellValue('markdown')}"></head><body>`,
-  `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>`,
-  `<h1 id="_top">${pageShellValue('title')}</h1>`,
-  `<time datetime="${pageShellValue('modified')}">${pageShellValue('modified-label')}</time>`,
-  `<copy-link data-path="${pageShellValue('permanent-link')}"></copy-link>`,
-  `<a href="https://forms.example.com/?page=${pageShellValue('feedback-page')}">Report a problem</a>`,
-  `<div class="kb-contents kb-contents-mobile">${pageShellMarker('contents')}</div>`,
-  `<main>${pageShellMarker('main')}</main>`,
-  `<div class="kb-contents">${pageShellMarker('contents')}</div>`,
-  '</body></html>',
-].join('');
+export const PDF_FILE = `files/pdf-1/${'6'.repeat(64)}.pdf`;
+export const PDF_PARTS_TEXT = partsObject({
+  main: '<p>Text of the PDF</p>',
+  contents: '',
+  head: '<meta property="og:title" content="Handbook">',
+});
+export const PDF_PARTS = partsKey(SHORT_ID.pdf, PDF_PARTS_TEXT);
+export const VIDEO_PARTS_TEXT = partsObject({
+  main: '<p>A recording</p>',
+  contents: '',
+  head: '<meta property="og:title" content="Talk">',
+});
+export const VIDEO_PARTS = partsKey(SHORT_ID.video, VIDEO_PARTS_TEXT);
+
+/** What the shell of each kind adds: its frame's slots. */
+const FRAMES: Readonly<Record<PageShellKind, string>> = {
+  document: '',
+  sheet: '<sheet-tables></sheet-tables>',
+  pdf: `<object data="${pageShellValue('pdf-file')}"></object><span>PDF · ${pageShellValue('pdf-facts')}</span>`,
+  'pdf-large': `<p>This PDF (${pageShellValue('pdf-facts')}) is larger than the site can serve.</p>`,
+  video: `<iframe src="${pageShellValue('media-player')}" style="aspect-ratio: ${pageShellValue('media-shape')}"></iframe>`,
+  audio: `<iframe src="${pageShellValue('media-player')}"></iframe>`,
+  vids: '<p>Watch in Google Vids</p>',
+};
+
+/** A shell of `kind` with every slot, as the build places them. */
+export function testShell(kind: PageShellKind): string {
+  return [
+    `<html><head><title>${pageShellValue('title')} | Site</title>`,
+    pageShellMarker('head'),
+    `<link rel="alternate" type="text/markdown" href="${pageShellValue('markdown')}"></head><body>`,
+    `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>`,
+    `<h1 id="_top">${pageShellValue('title')}</h1>`,
+    `<time datetime="${pageShellValue('modified')}">${pageShellValue('modified-label')}</time>`,
+    `<copy-link data-path="${pageShellValue('permanent-link')}"></copy-link>`,
+    `<a class="source" href="${pageShellValue('source')}">${pageShellValue('source-label')}</a>`,
+    `<a href="https://forms.example.com/?page=${pageShellValue('feedback-page')}">Report a problem</a>`,
+    `<div class="kb-contents kb-contents-mobile">${pageShellMarker('contents')}</div>`,
+    `<div class="frame">${FRAMES[kind]}</div>`,
+    `<main>${pageShellMarker('main')}</main>`,
+    `<div class="kb-contents">${pageShellMarker('contents')}</div>`,
+    '</body></html>',
+  ].join('');
+}
+
+/** A Google Doc's shell. */
+export const TEST_SHELL = testShell('document');
 
 export const ACCESS: AccessRules = {
   admins: ['admins@example.com'],
@@ -91,6 +129,12 @@ const document = {
   format: 'google-doc',
   order: null,
 } as const;
+
+/** Where a document of `id` opens in Google Docs. */
+const docs = (id: string) => ({
+  googleFileId: id,
+  source: `https://docs.google.com/document/d/${id}/edit`,
+});
 
 export const STORE_MAP: StoreMap = {
   schemaVersion: 1,
@@ -107,6 +151,7 @@ export const STORE_MAP: StoreMap = {
   documents: {
     [SHORT_ID.alpha]: {
       ...document,
+      ...docs('doc-alpha'),
       address: 'guides/alpha',
       title: 'Alpha',
       folder: 'guides',
@@ -117,6 +162,7 @@ export const STORE_MAP: StoreMap = {
     // An address in the documents' own script.
     [SHORT_ID.notes]: {
       ...document,
+      ...docs('doc-notes'),
       address: 'guides/заметки',
       title: 'Notes',
       folder: 'guides',
@@ -126,6 +172,7 @@ export const STORE_MAP: StoreMap = {
     },
     [SHORT_ID.beta]: {
       ...document,
+      ...docs('doc-beta'),
       address: 'guides/team/beta',
       title: 'Beta',
       folder: 'team',
@@ -136,6 +183,7 @@ export const STORE_MAP: StoreMap = {
     },
     [SHORT_ID.gamma]: {
       ...document,
+      ...docs('doc-gamma'),
       address: 'guides/team/gamma',
       title: 'Gamma',
       folder: 'team',
@@ -143,6 +191,40 @@ export const STORE_MAP: StoreMap = {
       md: MD_HASH.gamma,
       parts: GAMMA_PARTS,
       files: [],
+    },
+    [SHORT_ID.pdf]: {
+      ...document,
+      format: 'pdf',
+      googleFileId: 'pdf-1',
+      source: 'https://drive.google.com/file/d/pdf-1/view',
+      address: 'guides/handbook',
+      title: 'Handbook',
+      folder: 'guides',
+      class: CLASS.guides,
+      md: 'a'.repeat(64),
+      parts: PDF_PARTS,
+      files: [PDF_FILE],
+      pdf: { file: PDF_FILE, bytes: 1_572_864, pages: 12 },
+    },
+    [SHORT_ID.video]: {
+      ...document,
+      format: 'video',
+      googleFileId: 'video-1',
+      source: 'https://drive.google.com/file/d/video-1/view',
+      address: 'guides/talk',
+      title: 'Talk',
+      folder: 'guides',
+      class: CLASS.guides,
+      md: 'b'.repeat(64),
+      parts: VIDEO_PARTS,
+      files: [],
+      media: {
+        kind: 'video',
+        vids: false,
+        seconds: 60,
+        width: 1080,
+        height: 1920,
+      },
     },
   },
   redirects: { 'old/alpha': SHORT_ID.alpha },

@@ -1,7 +1,8 @@
 /**
- * The page shell of a store project (ADR-053): one page the build makes
- * with Starlight's frame and the platform's components, in which the site
- * Worker places each document's parts and the facts the map holds of it.
+ * The page shells of a store project (ADR-053): pages the build makes with
+ * Starlight's frame and the platform's components, one for each frame a
+ * document's page has, in which the site Worker places each document's
+ * parts and the facts the map holds of it.
  *
  * The shell holds two kinds of slot, neither of which any other markup of
  * the build writes:
@@ -18,8 +19,30 @@
  * only.
  */
 
-/** Where the build writes the shell; no document's address has `_`. */
+/** Where the build writes the shells; no document's address has `_`. */
 export const PAGE_SHELL_PATH = '/_shell/';
+
+/**
+ * The shells, one for each frame a page has: a Google Doc's, a
+ * spreadsheet's, a PDF's the site serves and one too large to serve, a
+ * video's, an audio file's and a Google Vids video's, which has no player.
+ */
+export const PAGE_SHELL_KINDS = [
+  'document',
+  'sheet',
+  'pdf',
+  'pdf-large',
+  'video',
+  'audio',
+  'vids',
+] as const;
+
+export type PageShellKind = (typeof PAGE_SHELL_KINDS)[number];
+
+/** Where the build writes the shell of `kind`. */
+export function pageShellPath(kind: PageShellKind): string {
+  return kind === 'document' ? PAGE_SHELL_PATH : `${PAGE_SHELL_PATH}${kind}/`;
+}
 
 /** The slots that take markup. */
 export const PAGE_SHELL_MARKERS = [
@@ -50,12 +73,45 @@ export const PAGE_SHELL_VALUES = [
    * to report a problem names it; only a project with that link has it.
    */
   'feedback-page',
+  /** Where it is in Drive, and the words of the link there. */
+  'source',
+  'source-label',
+  /** A PDF's address on the site, and its length and size. */
+  'pdf-file',
+  'pdf-facts',
+  /** Where Drive's player plays a recording, and a video's shape. */
+  'media-player',
+  'media-shape',
 ] as const;
 
 /** The values a project's shell may leave out. */
 export const PAGE_SHELL_OPTIONAL_VALUES: ReadonlySet<PageShellValue> = new Set([
   'feedback-page',
 ]);
+
+/** The values every shell holds, apart from the optional ones. */
+const COMMON_VALUES = [
+  'title',
+  'modified',
+  'modified-label',
+  'markdown',
+  'permanent-link',
+  'source',
+  'source-label',
+] as const satisfies readonly PageShellValue[];
+
+/** The values each kind of shell holds, apart from the optional ones. */
+export const PAGE_SHELL_KIND_VALUES: Readonly<
+  Record<PageShellKind, readonly PageShellValue[]>
+> = {
+  document: COMMON_VALUES,
+  sheet: COMMON_VALUES,
+  pdf: [...COMMON_VALUES, 'pdf-file', 'pdf-facts'],
+  'pdf-large': [...COMMON_VALUES, 'pdf-facts'],
+  video: [...COMMON_VALUES, 'media-player', 'media-shape'],
+  audio: [...COMMON_VALUES, 'media-player'],
+  vids: COMMON_VALUES,
+};
 
 export type PageShellMarker = (typeof PAGE_SHELL_MARKERS)[number];
 export type PageShellValue = (typeof PAGE_SHELL_VALUES)[number];
@@ -83,7 +139,12 @@ export function editedDateLabel(value: string): string {
   });
 }
 
-/** Whether the page being built is the shell. */
+/** The kind of shell the page being built is, if it is one. */
+export function pageShellKind(url: URL): PageShellKind | undefined {
+  return PAGE_SHELL_KINDS.find((kind) => url.pathname === pageShellPath(kind));
+}
+
+/** Whether the page being built is a shell. */
 export function isPageShell(url: URL): boolean {
-  return url.pathname === PAGE_SHELL_PATH;
+  return pageShellKind(url) !== undefined;
 }

@@ -19,10 +19,18 @@ import {
   EVERY_MEMBER,
   mdKey,
   type AccessRules,
+  type MapDocument,
   type Readers,
   type StoreMap,
 } from '@ctcstack/ctcdocs-sync/store';
 
+import {
+  drivePlayerUrl,
+  mediaShape,
+  pdfFactsLabel,
+  sourceLabel,
+} from '../../lib/format-frames.js';
+import type { PageShellKind } from '../../lib/page-shell.js';
 import type { PageFacts } from './page.js';
 import {
   ADMINS_CLASS,
@@ -99,6 +107,44 @@ function folderTrail(map: StoreMap, folder: string): string[] {
   return labels;
 }
 
+/** The shell a document's page is placed in: the one with its frame. */
+function shellKind(document: MapDocument): PageShellKind {
+  switch (document.format) {
+    case 'google-doc':
+      return 'document';
+    case 'sheet':
+      return 'sheet';
+    case 'pdf':
+      return document.pdf?.file === undefined ? 'pdf-large' : 'pdf';
+    case 'video':
+      return document.media?.vids ? 'vids' : 'video';
+    case 'audio':
+      return 'audio';
+  }
+}
+
+/** What a document's frame shows, as the map holds it. */
+function frameFacts(
+  document: MapDocument,
+): Pick<PageFacts, 'pdfFile' | 'pdfFacts' | 'mediaPlayer' | 'mediaShape'> {
+  const { pdf, media } = document;
+  return {
+    ...(pdf === undefined
+      ? {}
+      : {
+          // A stored file is served at its key, as the renderer links it.
+          ...(pdf.file === undefined ? {} : { pdfFile: `/${pdf.file}` }),
+          pdfFacts: pdfFactsLabel(pdf.bytes, pdf.pages),
+        }),
+    ...(media === undefined || media.vids
+      ? {}
+      : {
+          mediaPlayer: drivePlayerUrl(document.googleFileId),
+          mediaShape: mediaShape(media.width, media.height),
+        }),
+  };
+}
+
 /** The view of `map` under the deployed `access` section. */
 export function storeView(
   map: StoreMap,
@@ -130,11 +176,24 @@ export function storeView(
         kind: 'page',
         parts: document.parts,
         facts: {
+          kind: shellKind(document),
           title: document.title,
           modified: document.modified,
           address: document.address,
           shortId,
           trail: folderTrail(map, document.folder),
+          source: document.source,
+          sourceLabel: sourceLabel(document.format, {
+            // A spreadsheet that records no fact: its address says, as the
+            // build reads it.
+            googleSheet:
+              document.sheet?.googleSheet ??
+              document.source.startsWith(
+                'https://docs.google.com/spreadsheets/',
+              ),
+            vids: document.media?.vids,
+          }),
+          ...frameFacts(document),
         },
       },
     });

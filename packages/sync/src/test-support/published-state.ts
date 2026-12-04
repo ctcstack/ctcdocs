@@ -194,13 +194,15 @@ export async function publishedState(
       ]),
     ),
     documents: Object.fromEntries(
-      Object.values(documents).map((document) => [
+      Object.entries(documents).map(([fileId, document]) => [
         document.shortId,
         {
           address: document.address,
           title: document.title,
           modified: document.googleModifiedTime,
           format: document.format,
+          googleFileId: fileId,
+          source: document.sourceUrl,
           folder: document.googleParentId,
           order: document.order,
           class: document.class,
