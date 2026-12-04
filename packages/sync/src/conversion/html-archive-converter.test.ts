@@ -466,16 +466,21 @@ describe('HTML archive conversion', () => {
       '?',
       ';',
       '#',
-      ':',
-      '-',
       ' ',
       'a',
-      'b',
       '1',
-      'x',
+      '\\',
+      '<b>',
+      '</b>',
+      '<!-- c -->',
+      '<https://example.invalid/>',
+      '<javascript:run()>',
+      '&lt;',
+      '&#60;',
+      '<img src=x onerror=run()>',
     );
     fc.assert(
-      fc.property(fc.string({ unit: markup, maxLength: 24 }), (text) => {
+      fc.property(fc.string({ unit: markup, maxLength: 12 }), (text) => {
         const escaped = text
           .replaceAll('&', '&amp;')
           .replaceAll('<', '&lt;')
