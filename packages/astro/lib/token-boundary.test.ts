@@ -11,8 +11,9 @@ import { describe, expect, it } from 'vitest';
  * renders the same, because the adapter keeps them defined, so nothing but
  * this test notices the coupling coming back.
  *
- * `config.ts` is outside the rule: it is Starlight's configuration, and its
- * Expressive Code overrides keep Starlight's names on purpose. So is
+ * `config.ts` is outside the rule: it is Starlight's configuration. So is
+ * `lib/code-frames.ts`, the Expressive Code overrides it shares with the
+ * publisher's renderer, which keep Starlight's names on purpose. So is
  * `components/Search.astro`, Starlight's own search adapted to merge bundles
  * by access class (ADR-039): its styles stay Starlight's, word for word, so it
  * can be compared with Starlight's on every upgrade.
@@ -20,7 +21,10 @@ import { describe, expect, it } from 'vitest';
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
 const STARLIGHT_TOKEN = /--_*sl-[a-z0-9]/u;
 const STARLIGHT_TOKEN_READ = /var\(\s*--_*sl-[a-z0-9]/u;
-const ADAPTED_FROM_STARLIGHT = new Set(['components/Search.astro']);
+const ADAPTED_FROM_STARLIGHT = new Set([
+  'components/Search.astro',
+  'lib/code-frames.ts',
+]);
 const ADAPTER_START =
   '/* --------------------------------------------------------------- adapter */';
 

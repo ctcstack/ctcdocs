@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unstable_dev, type Unstable_DevWorker } from 'wrangler';
 
+import { RENDER_CHECK, renderCheck } from './render/render-check.js';
+
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 describe('the publisher Worker in workerd', () => {
@@ -89,6 +91,12 @@ describe('the publisher Worker in workerd', () => {
       { ruleId: 'zebra', path: 'docs/page.md', line: 1 },
       { ruleId: 'zebra', path: 'docs/page.md', line: 3 },
     ]);
+  });
+
+  it('renders a document as Node does', async () => {
+    const response = await worker.fetch('http://publisher/render-check');
+
+    expect(await response.text()).toBe(await renderCheck(RENDER_CHECK));
   });
 
   it('starts no second run within a minute of the last', async () => {

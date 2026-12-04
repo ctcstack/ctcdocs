@@ -20,6 +20,9 @@
   committed starts the AI Search sync in a step of its own, a sync the
   instance refuses is owed to the probe's next tick, and MCP over the
   bucket and the removal of the site Worker's copy to R2 move to slice 4.
+  Revised again 2026-12-04, as the renderer landed: a part holds the
+  document's content alone, its frame is the shell's, and how the renderer
+  follows the site's build.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -166,7 +169,7 @@ the Workers' names are. The bucket holds:
 | ------------------------------ | --------------------------------------------------------------- |
 | `text/<hash>.md`               | The document's own Markdown, as converted: the renderer's input |
 | `md/<short ID>.md`             | Its Markdown projection for agents; the only indexed prefix     |
-| `html/<short ID>/<hash>.html`  | Its rendered parts: main column, contents, head metadata        |
+| `html/<short ID>/<hash>.html`  | Its rendered parts: main column, contents, head lines           |
 | `files/<file ID>/<hash>.<ext>` | Its images and files                                            |
 | `state/manifest-<hash>.json`   | The manifest                                                    |
 | `state/map-<hash>.json`        | The access map the site Worker reads                            |
@@ -187,9 +190,12 @@ the Workers' names are. The bucket holds:
   it. MCP `fetch` and the
   Markdown projection serve it.
 - **`text/`, `html/` and `files/` are named by the hash of their bytes** and
-  never change. A part carries no script or style and links no layout asset,
-  so a code release never leaves a stored page pointing at assets that are
-  gone, and the page's content security policy stays the shell's.
+  never change. A part carries no script or style, links no layout asset
+  and names no class of one build, so a code release never leaves a stored
+  page pointing at assets or styles that are gone, and the page's content
+  security policy stays the shell's. What frames a document's body, as a
+  PDF's file, a spreadsheet's tools or a recording's player do, is the
+  shell's, drawn from the map's facts.
 - **The manifest is the security state:** every document's address, short
   ID, class, readers history, outbound links and the names of its objects,
   and the versions of the converter, the renderer and the schema. It holds no
@@ -393,9 +399,28 @@ since an exception's message can quote the content.
 Content goes to the bucket inside the step that produced it.
 
 **The renderer is the site's own Markdown pipeline:** Astro's Markdown
-processor with the platform's remark plugins and Starlight's asides and
-heading links, run per document in the Workflow on `text/`. Expressive
-Code's frames for code blocks are ported to it. A link shows the target's
+processor, step for step, with the platform's remark plugins and
+Starlight's asides, directives, `dir` on code and heading links, run per
+document in the Workflow on `text/`. Starlight does not export its
+transforms, and they read its translations from Vite's virtual modules, so
+they are ported from its sources with the strings of its root locale; a
+test fails when the installed Starlight is not the release ported, or its
+icons, strings or bundled code themes differ. Code blocks get Expressive
+Code's frames with Starlight's configuration and the platform's options,
+which the site's build takes from the same module, both highlighting with
+Shiki's JavaScript engine so that a block is never tokenized two ways. A
+part holds neither the frames' stylesheet nor their script: the shell
+links them, and CI checks that the stylesheet the renderer expects is the
+one the build links. An image is shown as stored, without Astro's image
+pipeline, until the Images slice.
+
+**A document's parts are one object,** each part in a `<template>`, which
+a parser keeps inert: `main`, the body; `contents`, its second- and
+third-level headings as a plain nested list; and `head`, its title and
+description. CI renders each of the fixture's Google Docs and compares the
+body with the page the build makes, apart from images.
+
+A link shows the target's
 address only when the target's rules are among the linking document's and
 no move of the target waits, which holds whatever groups the rules carry;
 any other link is rendered as the target's permanent link, so the address
@@ -890,10 +915,19 @@ For a project in the store mode; a Git project keeps what it has.
      Nothing is deployed for slices 3 to 5: they are tested in `workerd`
      with a local bucket, and deployed once when slice 5 is done.
 
-  4. The renderer and the shell: parts rendered at publish, pages assembled
-     by the site Worker, navigation and listings per reader, search through
-     AI Search with its limits, MCP over the bucket and the site Worker's
-     copy to R2 removed, and how the local site reads the bucket.
+  4. The renderer and the shell, in five parts:
+     1. the renderer, in two pull requests: first the renderer itself,
+        compared with the build in CI and run in `workerd`; then its place
+        in the publish: the `html/` objects, the manifest's parts, links by
+        the rules, and every document rendered again from `text/` when the
+        renderer changes;
+     2. the shell: pages assembled by the site Worker from the pointer and
+        the map, with each request decided, and the frames of PDFs,
+        spreadsheets and recordings drawn from the map's facts;
+     3. navigation and listings per reader, folder pages among them;
+     4. search through AI Search with its limits, and MCP over the bucket
+        with the site Worker's copy to R2 removed;
+     5. how the local site reads the bucket.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish
      in D1 (its step 7).
