@@ -347,6 +347,22 @@ async function connect(
   };
 }
 
+/** Exchanges a refresh token for new tokens. */
+async function refresh(clientId: string, refreshToken: string) {
+  const response = await call(
+    new Request(`${ORIGIN}/auth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: clientId,
+      }),
+    }),
+  );
+  return (await response.json()) as { access_token: string; scope: string };
+}
+
 let rpc = 0;
 
 async function mcp(token: string, method: string, params: object = {}) {
@@ -385,6 +401,7 @@ async function mcp(token: string, method: string, params: object = {}) {
         structuredContent?: Record<string, unknown>;
         content?: { type: string; text?: string }[];
         contents?: { uri: string; mimeType: string; text: string }[];
+        resources?: { uri: string }[];
         isError?: boolean;
       };
       error?: { code: number };
@@ -728,11 +745,32 @@ describe('an assistant reading', () => {
       ]);
     }
     expect((await mcp('invalid', 'resources/read', { uri })).status).toBe(401);
-    const { tokens } = await connect('user-member', undefined, scope);
+
+    // Listed only for a grant with the scope, which a refresh neither adds
+    // nor drops.
+    const listed = async (token: string) =>
+      ((await mcp(token, 'resources/list')).body.result?.resources ?? []).map(
+        (resource) => resource.uri,
+      );
+    const unscopedRefresh = await refresh(
+      unscoped.clientId,
+      unscoped.tokens.refresh_token,
+    );
+    expect(unscopedRefresh.scope).not.toContain('account:read');
+    expect(await listed(unscoped.tokens.access_token)).toEqual([]);
+    expect(await listed(unscopedRefresh.access_token)).toEqual([]);
+    const { clientId, tokens } = await connect('user-member', undefined, scope);
+    expect(await listed(tokens.access_token)).toEqual([uri]);
+    const refreshed = await refresh(clientId, tokens.refresh_token);
+    expect(refreshed.scope).toContain('account:read');
+    expect(await listed(refreshed.access_token)).toEqual([uri]);
+
+    // A stale snapshot still names the reader; a departed one is refused.
     snapshot = snapshotWith(['user-member'], [], 3 * 60 * 60_000);
     expect(
-      (await mcp(tokens.access_token, 'resources/read', { uri })).body.error,
-    ).toBeDefined();
+      (await mcp(tokens.access_token, 'resources/read', { uri })).body.result
+        ?.contents?.[0]?.text,
+    ).toBe(JSON.stringify({ subject: 'user-member' }));
     snapshot = snapshotWith([]);
     expect(
       (await mcp(tokens.access_token, 'resources/read', { uri })).status,

@@ -349,11 +349,12 @@ function server(context: ToolContext): McpServer {
     },
   );
 
-  if (
-    context.accountAccess &&
-    context.reader.kind === 'person' &&
-    !context.stale
-  ) {
+  /*
+   * Who the grant names comes from the grant, not from the snapshot, so a
+   * stale snapshot does not hide it; a reader the snapshot no longer holds is
+   * refused before this point.
+   */
+  if (context.accountAccess && context.reader.kind === 'person') {
     const { sub } = context.reader;
     mcp.registerResource(
       'account',

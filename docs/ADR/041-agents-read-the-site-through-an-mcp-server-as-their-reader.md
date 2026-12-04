@@ -141,12 +141,16 @@ their keys.
 
 An assistant that already knows its user's Google account ID can verify the
 connection with MCP `resources/read` for `ctcdocs://account`. The client must
-request `account:read` and the consent page describes what it will receive.
-A token with that scope, a fresh directory snapshot and an active reader are
-required. The single JSON text
+request `account:read` and the consent page describes what it will receive; a
+refresh keeps the grant's scopes. A token with that scope and a reader active
+in the snapshot are required. A stale snapshot does not hide the resource,
+because who the grant names does not depend on it. The single JSON text
 content item contains `subject`, the Google `sub` of the reader from the
 verified grant. The caller cannot select a reader. The resource does not
-return an email address, groups or document permissions.
+return an email address, groups or document permissions. The scope is
+advertised in the authorization server's metadata, so a client that asks for
+every advertised scope receives it too; it learns only the ID of the person
+who approved it, and the consent page says so.
 
 ### Documents in R2, search in AI Search
 
