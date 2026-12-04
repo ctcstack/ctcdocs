@@ -191,10 +191,21 @@ describe('assemblePublish', () => {
     expect(projected && text(projected.bytes)).toContain(
       `(/${alfa.address}/index.md)`,
     );
+    // Each projection's length is its text's, as the MCP server reports it.
+    expect(beta.objects.characters).toBe(
+      projected && text(projected.bytes).length,
+    );
+    expect(map.documents[beta.shortId]?.characters).toBe(
+      beta.objects.characters,
+    );
     // Gamma's link to Alfa stays its permanent link, so nothing changed.
     expect(document(manifest, 'doc-c').objects.md).toBe(
       document(before, 'doc-c').objects.md,
     );
+    expect(document(manifest, 'doc-c').objects.characters).toBe(
+      document(before, 'doc-c').objects.characters,
+    );
+    expect(document(manifest, 'doc-c').objects.characters).toBeGreaterThan(0);
     expect(map.redirects[document(before, 'doc-a').address]).toBe(alfa.shortId);
   });
 

@@ -6,6 +6,17 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's MCP server reads its content bucket (ADR-053).** A
+  store project's site Worker serves `/mcp` from the map: each document is
+  judged by the class its page is, `fetch` reads its `md/` object while
+  that holds the map's hash, and a search passage counts only when the
+  store class its object carries is one of a document its reader may
+  open. The site Worker copies nothing to R2, so a store project binds
+  `OAUTH_KV` and `KB_SEARCH`, an AI Search instance over the content
+  bucket's `md/**`, and no `KB_DOCUMENTS`. While the map cannot be read,
+  `/mcp` answers 503. The store's manifest and map carry each document's
+  `characters`, which the publisher measures. A store build lists no
+  documents in its access map's `agents`, only the settings.
 - **A store project's home page and full index, drawn for each reader
   (ADR-053).** A store project's site Worker draws the home page's count,
   start link, folder cards, recently updated documents, full index or its
@@ -225,6 +236,12 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **The MCP server reads documents through a catalog.** `DocumentAccess`
+  takes a `catalog` in place of a `store`, built by `gitCatalog` for a Git
+  project, and `DocumentIndex.search` takes the reader's classes beside
+  every class the catalog indexes, so the filter no longer reads the
+  build's classes. A search asks for the classes of the documents its
+  reader may open.
 - **`PdfFile.astro` and `MediaFile.astro` take what they show from their
   caller.** `PdfFile` takes `title`, `href`, `facts` and `sourceUrl` in
   place of `googleFileId`, `file`, `bytes` and `pages`; `MediaFile` takes

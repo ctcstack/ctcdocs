@@ -83,6 +83,8 @@ const documentSchema = z
     class: z.string().regex(CLASS_ID),
     /** The hash its `md/` object must carry to be served or searched. */
     md: z.string().regex(HASH),
+    /** The length of that object's text, which the MCP server reports. */
+    characters: z.number().int().nonnegative(),
     /** Its rendered parts, once the renderer writes them (slice 4). */
     parts: storeKey('html/').optional(),
     /** Its images and files, sorted. */
@@ -150,6 +152,7 @@ export interface MapDocument {
   readonly order: number | null;
   readonly class: string;
   readonly md: string;
+  readonly characters: number;
   readonly parts?: string;
   readonly files: readonly string[];
   readonly pdf?: MapPdf;
@@ -236,6 +239,7 @@ export function mapOfManifest(manifest: PublishedManifest): StoreMap {
       order: document.order,
       class: document.class,
       md: document.objects.md,
+      characters: document.objects.characters,
       ...(document.objects.parts === undefined
         ? {}
         : { parts: document.objects.parts }),

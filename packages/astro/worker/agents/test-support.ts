@@ -6,10 +6,14 @@ import { MCP_DEFAULTS } from '@ctcstack/ctcdocs-core';
 
 import type { AccessMapFile, AgentSearchSettings } from '../access-map.js';
 import type { Reader } from '../decide.js';
-import type {
-  DocumentIndex,
-  DocumentRestriction,
-  IndexedChunk,
+import {
+  gitCatalog,
+  type DocumentAccess,
+  type DocumentIndex,
+  type DocumentRestriction,
+  type DocumentStore,
+  type IndexedChunk,
+  type SearchClasses,
 } from './documents.js';
 import { MemoryStore } from './memory-store.js';
 
@@ -131,7 +135,10 @@ export function chunkOf(
 export class FixedIndex implements DocumentIndex {
   readonly queries: {
     query: string;
+    /** The readable classes the search was kept to. */
     classes: readonly string[];
+    /** Every class the index holds, as the search named them. */
+    all: readonly string[];
     settings: AgentSearchSettings;
     restriction: DocumentRestriction | undefined;
   }[] = [];
@@ -148,11 +155,17 @@ export class FixedIndex implements DocumentIndex {
 
   async search(
     query: string,
-    classes: readonly string[],
+    classes: SearchClasses,
     settings: AgentSearchSettings,
     restriction?: DocumentRestriction,
   ) {
-    this.queries.push({ query, classes, settings, restriction });
+    this.queries.push({
+      query,
+      classes: classes.readable,
+      all: classes.all,
+      settings,
+      restriction,
+    });
     return this.chunks;
   }
 
@@ -178,4 +191,12 @@ export function publishedStore(): MemoryStore {
     });
   }
   return store;
+}
+
+/** What a Git project's MCP server reads `map`'s documents from. */
+export function gitDocuments(
+  map: AccessMapFile = agentMap,
+  store: DocumentStore = publishedStore(),
+): Pick<DocumentAccess, 'map' | 'catalog'> {
+  return { map, catalog: gitCatalog(map, store) };
 }

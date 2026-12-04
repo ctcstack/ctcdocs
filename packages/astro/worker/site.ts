@@ -7,7 +7,8 @@
  * Only this file knows it runs on Cloudflare: the asset binding, the KV
  * namespace holding the directory snapshot and the machine keys, and the
  * secrets; and, for the MCP server (ADR-041), the OAuth library with its own
- * namespace, the bucket of documents and the AI Search instance; and, for
+ * namespace, a Git project's bucket of documents and the AI Search instance,
+ * which in a store project indexes its content bucket (ADR-053); and, for
  * insights (ADR-051), the database of operational state (ADR-050). Its
  * schedule keeps that bucket in step with the build, reports last week and
  * deletes the records the database no longer keeps.
@@ -16,7 +17,11 @@ import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
-import type { DocumentIndex, DocumentStore } from './agents/documents.js';
+import {
+  gitCatalog,
+  type DocumentIndex,
+  type DocumentStore,
+} from './agents/documents.js';
 import { searchFilter, type SearchFilter } from './agents/search-filter.js';
 import { publishDocuments } from './agents/publish.js';
 import { handle, type AgentContext, type StoreContent } from './handler.js';
@@ -107,11 +112,7 @@ function documentIndex(search: AiSearch): DocumentIndex {
             context_expansion: settings.contextChunks,
             // Within AI Search's limits; the Worker judges every chunk anyway.
             ...withFilter(
-              searchFilter(
-                Object.keys(accessMap.classes),
-                classes,
-                restriction,
-              ),
+              searchFilter(classes.all, classes.readable, restriction),
             ),
           },
           reranking: {
@@ -138,12 +139,27 @@ function documentIndex(search: AiSearch): DocumentIndex {
   };
 }
 
+/**
+ * The MCP server's parts, when the deployment runs it and has its bindings:
+ * a Git project reads its documents from the bucket the schedule fills, a
+ * store project from its content bucket, by its map (ADR-053).
+ */
 function agentsFor(
   env: SiteEnv,
   ctx: ExecutionContextLike,
+  store: StoreContent | undefined,
 ): AgentContext | undefined {
   const { OAUTH_KV, KB_DOCUMENTS, KB_SEARCH } = env;
-  if (accessMap.site.mcp !== true || !OAUTH_KV || !KB_DOCUMENTS || !KB_SEARCH) {
+  if (accessMap.site.mcp !== true || !OAUTH_KV || !KB_SEARCH) {
+    return undefined;
+  }
+  let documents: AgentContext['documents'];
+  if (store) {
+    documents = () => store.agentDocuments();
+  } else if (KB_DOCUMENTS) {
+    const catalog = gitCatalog(accessMap, KB_DOCUMENTS);
+    documents = () => Promise.resolve({ map: accessMap, catalog });
+  } else {
     return undefined;
   }
   return {
@@ -155,7 +171,7 @@ function agentsFor(
         site: accessMap.site.title,
         log,
       }),
-    store: KB_DOCUMENTS,
+    documents,
     index: documentIndex(KB_SEARCH),
   };
 }
@@ -210,7 +226,7 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
         now: () => Date.now(),
         googleKeys,
         log,
-        agents: agentsFor(env, ctx),
+        agents: agentsFor(env, ctx, store),
         state: env.KB_STATE_DB
           ? {
               database: env.KB_STATE_DB,

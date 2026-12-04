@@ -26,8 +26,8 @@ import {
   agentMap,
   chunkOf,
   FixedIndex,
+  gitDocuments,
   ORIGIN,
-  publishedStore,
 } from './test-support.js';
 
 const NOW = Date.now();
@@ -145,6 +145,8 @@ let state: StateContext | undefined;
 let insights: boolean;
 /** Milliseconds the clock has moved past `NOW`, for a test that times a call. */
 let elapsed: number;
+/** Whether the documents cannot be read, as a store project's map can be. */
+let unreadable: boolean;
 
 function context(built = agentMap): WorkerContext {
   const map: typeof built = insights
@@ -182,7 +184,8 @@ function context(built = agentMap): WorkerContext {
           site: map.site.title,
           log: (event) => events.push(event),
         }),
-      store: publishedStore(),
+      documents: () =>
+        Promise.resolve(unreadable ? undefined : gitDocuments(map)),
       index,
     },
   };
@@ -207,6 +210,7 @@ beforeEach(() => {
   state = undefined;
   insights = false;
   elapsed = 0;
+  unreadable = false;
 });
 
 async function register(
@@ -1011,6 +1015,27 @@ describe('an assistant reading', () => {
     // No directory at all: nobody is served.
     snapshot = undefined;
     expect((await mcp(token, 'tools/list')).status).toBe(503);
+  });
+
+  it('serves nobody while the documents cannot be read', async () => {
+    const { tokens } = await connect('user-member');
+    unreadable = true;
+    const response = await call(
+      new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokens.access_token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2025-11-25',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe(
+      'The documents cannot be read right now. Try again soon.',
+    );
   });
 
   it('keeps reading after a refresh, with a rotated refresh token', async () => {

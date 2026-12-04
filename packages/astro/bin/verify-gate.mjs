@@ -27,6 +27,7 @@ import {
   browseFolder,
   DOCUMENT_PREFIX,
   fetchDocument,
+  gitCatalog,
   recentDocuments,
   searchDocuments,
 } from '../dist-node/worker/agents/documents.js';
@@ -485,13 +486,14 @@ async function verifyAgents({ map, projectRoot, distRoot, environment, keys }) {
     map.agents.fetchCharacters,
   );
   let requests = 0;
+  const catalog = gitCatalog(map, store);
   for (const { name, reader } of people) {
     const access = {
       map,
+      catalog,
       reader,
       stale: false,
       origin: environment.origin,
-      store,
       index,
     };
     const results = await searchDocuments(access, 'anything');
