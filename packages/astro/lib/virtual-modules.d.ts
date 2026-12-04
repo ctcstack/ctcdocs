@@ -6,4 +6,9 @@
 declare module 'virtual:ctcdocs/navigation' {
   const navigation: readonly unknown[];
   export default navigation;
+  /**
+   * The sidebar Starlight is configured with, the project's prefix included,
+   * which a store project's page shells draw before the documents.
+   */
+  export const sidebar: readonly unknown[];
 }

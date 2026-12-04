@@ -40,6 +40,11 @@
   Revised again 2026-12-04, as the frames landed: a shell for each frame a
   page has, chosen by the document's format, and the map holds each
   document's Drive file, its source link and its frame's facts.
+  Revised again 2026-12-04, as the navigation was drawn per reader: the
+  build cuts Starlight's sidebar and previous and next links into
+  templates the Worker fills with the part of the map's tree a reader's
+  classes may read, kept per set of classes; folder pages and the lists
+  follow in two more pull requests.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -596,9 +601,25 @@ or an attribute: the title, when the document was edited, the addresses of
 its projection and its permanent link, and the address the link to report
 a problem names. The Worker cuts the shell at its slots once an isolate and
 joins the pieces, so it parses no HTML; a slot it does not know, or one
-missing, admits no one to a page. Until navigation is drawn per reader,
-the shell's sidebar is the pages the project writes, without previous and
-next links, and its trail names each folder without a link.
+missing, admits no one to a page.
+
+**The navigation is Starlight's markup, filled per reader.** The shell is
+built with the project's own sidebar, then a sample tree: a folder's group
+holding a document's link and one with a format's mark, and sample
+previous and next links. The build cuts each sample into a template of
+Starlight's markup with tokens where a label, an address, a group's index
+or its open state goes, leaves a slot in its place, and writes the
+templates with the project's landing titles into the access map the
+Worker is deployed with; a sample it cannot find fails the build, so a
+Starlight release that changes the markup is caught there. The Worker
+orders the map's tree as the sync orders a Git project's sidebar, with
+core's one rule, lists a document once its page is rendered and a folder
+while it holds one, and keeps the part each set of classes may read until
+the map changes. Each page draws it with its own link marked current, the
+groups holding it open, and the links on either side of it, after the
+pages the project writes, as Starlight draws them. Until folder pages are
+drawn, the trail names each folder without a link, and the pages the
+project writes keep the build's sidebar.
 
 **There is a shell for each frame a page has:** a Google Doc's, a
 spreadsheet's, whose tables sort and filter, a PDF's the site serves and
@@ -1018,7 +1039,10 @@ For a project in the store mode; a Git project keeps what it has.
      2. the shell: pages assembled by the site Worker from the pointer and
         the map, with each request decided, and the frames of PDFs,
         spreadsheets and recordings drawn from the map's facts;
-     3. navigation and listings per reader, folder pages among them;
+     3. navigation and listings per reader, folder pages among them, in
+        three pull requests: the sidebar and the previous and next links;
+        folder pages, their addresses and the trail's links to them; the
+        home page's lists, the full index and `llms.txt`;
      4. search through AI Search with its limits, and MCP over the bucket
         with the site Worker's copy to R2 removed;
      5. how the local site reads the bucket.

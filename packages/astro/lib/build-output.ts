@@ -41,6 +41,7 @@ import {
 } from './access-map.js';
 import { writeBrandIcons } from './brand-icons.js';
 import { FRAME_WORDING } from './format-frames.js';
+import type { ShellNavigation } from './page-shell.js';
 import { languageName } from './language-name.js';
 import {
   findLeaks,
@@ -309,6 +310,11 @@ export interface BuildOutputOptions {
   readonly projectRoot: string;
   readonly distRoot: string;
   readonly warn: (message: string) => void;
+  /**
+   * The navigation's templates a store project's shells were cut into,
+   * which the Worker draws each reader's navigation with (ADR-053).
+   */
+  readonly navigation?: ShellNavigation | undefined;
 }
 
 export interface BuildOutputSummary {
@@ -326,6 +332,7 @@ export async function writeBuildOutput({
   projectRoot,
   distRoot,
   warn,
+  navigation,
 }: BuildOutputOptions): Promise<BuildOutputSummary> {
   const site = loadSiteConfiguration(projectRoot);
   const corpus = readCorpusStructure(projectRoot);
@@ -561,6 +568,14 @@ export async function writeBuildOutput({
       },
     },
     csp: { scriptHashes: [...scriptHashes].sort() },
+    ...(navigation === undefined
+      ? {}
+      : {
+          shell: {
+            landingTitles: site.navigation.landingDocumentTitles,
+            navigation,
+          },
+        }),
     enabled: model.enabled,
     admins: model.admins,
     classes: model.classes,

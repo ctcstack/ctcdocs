@@ -8,9 +8,11 @@ import { createHash } from 'node:crypto';
 import type { AccessRules, StoreMap } from '@ctcstack/ctcdocs-sync/store';
 
 import {
+  navigationToken,
   pageShellMarker,
   pageShellValue,
   type PageShellKind,
+  type ShellNavigation,
 } from '../../lib/page-shell.js';
 import type { ContentReader } from './state.js';
 
@@ -99,6 +101,7 @@ export function testShell(kind: PageShellKind): string {
     `<html><head><title>${pageShellValue('title')} | Site</title>`,
     pageShellMarker('head'),
     `<link rel="alternate" type="text/markdown" href="${pageShellValue('markdown')}"></head><body>`,
+    `<nav data-hash="${pageShellValue('navigation-hash')}"><ul class="top-level"><li>Documentation</li>${pageShellMarker('navigation')}</ul></nav>`,
     `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>`,
     `<h1 id="_top">${pageShellValue('title')}</h1>`,
     `<time datetime="${pageShellValue('modified')}">${pageShellValue('modified-label')}</time>`,
@@ -109,12 +112,35 @@ export function testShell(kind: PageShellKind): string {
     `<div class="frame">${FRAMES[kind]}</div>`,
     `<main>${pageShellMarker('main')}</main>`,
     `<div class="kb-contents">${pageShellMarker('contents')}</div>`,
+    `<div class="pagination-links">${pageShellMarker('previous')}${pageShellMarker('next')}</div>`,
     '</body></html>',
   ].join('');
 }
 
 /** A Google Doc's shell. */
 export const TEST_SHELL = testShell('document');
+
+const token = navigationToken;
+
+/**
+ * The navigation's templates, shaped as the build cuts them from
+ * Starlight's markup, after one group and two links of the project's own.
+ */
+export const TEST_NAVIGATION: ShellNavigation = {
+  group: `<li><details class="g"${token('open')}><summary><span class="large">${token('label')}</span></summary><sl-sidebar-restore data-index="${token('index')}"></sl-sidebar-restore><ul>${token('entries')}</ul></details></li>`,
+  link: `<li><a href="${token('href')}" class="l"${token('attributes')}><span>${token('label')}</span>${token('badge')}</a></li>`,
+  badge: `<span class="sl-badge kb-format kb-format-${token('format')}">${token('text')}</span>`,
+  previous: `<a href="${token('href')}" rel="prev"><span class="link-title">${token('label')}</span></a>`,
+  next: `<a href="${token('href')}" rel="next"><span class="link-title">${token('label')}</span></a>`,
+  firstGroup: 1,
+  links: [
+    { href: '/', title: 'Home' },
+    { href: '/about/', title: 'About this site' },
+  ],
+};
+
+/** The project's landing titles. */
+export const LANDING_TITLES = ['Overview', 'README'];
 
 export const ACCESS: AccessRules = {
   admins: ['admins@example.com'],

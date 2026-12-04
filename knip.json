@@ -27,7 +27,8 @@
       "entry": [
         "src/index.ts",
         "src/published-markdown.ts",
-        "src/access-configuration.ts"
+        "src/access-configuration.ts",
+        "src/navigation.ts"
       ]
     },
     "packages/sync": {

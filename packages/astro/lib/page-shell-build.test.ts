@@ -5,14 +5,17 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  placeShellContents,
+  placeShellSlots,
   withContentsSlots,
+  withNavigationSlots,
   withoutShells,
 } from './page-shell-build.js';
 import {
+  NAVIGATION_SAMPLE_HREF,
   PAGE_SHELL_KINDS,
   pageShellMarker,
   pageShellPath,
+  pageShellValue,
   type PageShellKind,
 } from './page-shell.js';
 
@@ -27,6 +30,120 @@ const STARLIGHT_TOC = [
   '</nav></starlight-toc>',
   '</body></html>',
 ].join('');
+
+const CARET = '<svg class="caret c"><path d="m0"></path></svg>';
+const LABEL = 'ctcdocs-nav:label';
+
+/** A group of Starlight's sidebar, as it draws one. */
+const group = (label: string, index: number, open: boolean, items: string) =>
+  `<li class="c"><details${open ? ' open' : ''} class="c"><summary class="c"><span class="group-label c"><span class="large c">${label}</span></span>${CARET}</summary><sl-sidebar-restore data-index="${index}"></sl-sidebar-restore><ul class="c">${items}</ul></details></li>`;
+
+/** The sidebar and the previous and next links the shell is built with. */
+const STARLIGHT_NAVIGATION = [
+  '<html><head></head><body>',
+  '<sl-sidebar-state-persist data-hash="0abc123" class="p"><script>restore()</script><ul class="top-level c">',
+  group(
+    'Documentation',
+    0,
+    true,
+    '<li class="c"><a href="/" class="c"><span class="c">Home</span></a></li><li class="c"><a href="/reference/" class="c" aria-label="Reference: Overview"><span class="c">Overview</span></a></li>',
+  ),
+  group(
+    'Project',
+    1,
+    false,
+    group(
+      'Nested',
+      2,
+      false,
+      '<li class="c"><a href="/about/" class="c"><span class="c">About</span></a></li>',
+    ),
+  ),
+  group(
+    LABEL,
+    3,
+    false,
+    `<li class="c"><a href="${NAVIGATION_SAMPLE_HREF}" class="c"><span class="c">${LABEL}</span></a></li><li class="c"><a href="${NAVIGATION_SAMPLE_HREF}" class="c"><span class="c">${LABEL}</span><span class="sl-badge default small kb-format kb-format-ctcdocs-nav:format c b">ctcdocs-nav:text</span></a></li>`,
+  ),
+  '</ul></sl-sidebar-state-persist>',
+  '<footer><div class="pagination-links print:hidden" dir="ltr">',
+  `<a href="${NAVIGATION_SAMPLE_HREF}" rel="prev"><svg class="i"></svg><span>Previous<br><span class="link-title">${LABEL}</span></span></a>`,
+  `<a href="${NAVIGATION_SAMPLE_HREF}" rel="next"><svg class="i"></svg><span>Next<br><span class="link-title">${LABEL}</span></span></a>`,
+  '</div></footer>',
+  '</body></html>',
+].join('');
+
+describe('withNavigationSlots', () => {
+  it("cuts Starlight's markup of the sample tree and links into templates, and leaves slots", () => {
+    const { html, navigation } = withNavigationSlots(STARLIGHT_NAVIGATION);
+
+    expect(navigation).toEqual({
+      group: `<li class="c"><details class="c"ctcdocs-nav:open><summary class="c"><span class="group-label c"><span class="large c">ctcdocs-nav:label</span></span>${CARET}</summary><sl-sidebar-restore data-index="ctcdocs-nav:index"></sl-sidebar-restore><ul class="c">ctcdocs-nav:entries</ul></details></li>`,
+      link: '<li class="c"><a href="ctcdocs-nav:href" class="c"ctcdocs-nav:attributes><span class="c">ctcdocs-nav:label</span>ctcdocs-nav:badge</a></li>',
+      badge:
+        '<span class="sl-badge default small kb-format kb-format-ctcdocs-nav:format c b">ctcdocs-nav:text</span>',
+      previous:
+        '<a href="ctcdocs-nav:href" rel="prev"><svg class="i"></svg><span>Previous<br><span class="link-title">ctcdocs-nav:label</span></span></a>',
+      next: '<a href="ctcdocs-nav:href" rel="next"><svg class="i"></svg><span>Next<br><span class="link-title">ctcdocs-nav:label</span></span></a>',
+      firstGroup: 3,
+      links: [
+        { href: '/', title: 'Home' },
+        { href: '/reference/', title: 'Reference: Overview' },
+        { href: '/about/', title: 'About' },
+      ],
+    });
+    expect(html).toContain(
+      `<sl-sidebar-state-persist data-hash="${pageShellValue('navigation-hash')}" class="p">`,
+    );
+    expect(html).toContain(
+      `<span class="c">About</span></a></li></ul></details></li></ul></details></li>${pageShellMarker('navigation')}</ul>`,
+    );
+    expect(html).toContain(
+      `<div class="pagination-links print:hidden" dir="ltr">${pageShellMarker('previous')}${pageShellMarker('next')}</div>`,
+    );
+    expect(html).not.toContain('ctcdocs-nav');
+    expect(html).not.toContain(NAVIGATION_SAMPLE_HREF);
+  });
+
+  it('refuses a shell whose sidebar or links are not as Starlight draws them', () => {
+    const cut = (html: string) => () => withNavigationSlots(html);
+    expect(
+      cut(STARLIGHT_NAVIGATION.replace('<sl-sidebar-state-persist', '<nav')),
+    ).toThrow(/0 sidebars/u);
+    expect(
+      cut(
+        STARLIGHT_NAVIGATION.replace(
+          `>${LABEL}</span></span>`,
+          '>X</span></span>',
+        ),
+      ),
+    ).toThrow(/does not end with the sample tree/u);
+    expect(
+      cut(
+        STARLIGHT_NAVIGATION.replace(/<span class="sl-badge[^<]*<\/span>/u, ''),
+      ),
+    ).toThrow(/0 sample marks/u);
+    expect(
+      cut(
+        STARLIGHT_NAVIGATION.replace(
+          `href="${NAVIGATION_SAMPLE_HREF}" class`,
+          'href="/x/" class',
+        ),
+      ),
+    ).toThrow(/does not hold its two links/u);
+    expect(
+      cut(STARLIGHT_NAVIGATION.replace('rel="next"', 'rel="other"')),
+    ).toThrow(/0 next links/u);
+    expect(
+      cut(
+        STARLIGHT_NAVIGATION.replace(
+          '<sl-sidebar-restore data-index="3"></sl-sidebar-restore>',
+          '',
+        ),
+      ),
+    ).toThrow(/0 sample restore points/u);
+  });
+});
 
 describe('withContentsSlots', () => {
   it('keeps the page’s top of each contents list Starlight drew, then a slot', () => {
@@ -53,7 +170,7 @@ describe('withContentsSlots', () => {
   });
 });
 
-describe('placeShellContents', () => {
+describe('placeShellSlots', () => {
   let root: string | undefined;
 
   afterEach(async () => {
@@ -66,26 +183,32 @@ describe('placeShellContents', () => {
   const SITEMAP =
     '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://docs.example.com/</loc></url><url><loc>https://docs.example.com/_shell/</loc></url><url><loc>https://docs.example.com/_shell/pdf/</loc></url></urlset>';
 
+  const SHELL = STARLIGHT_TOC.replace(
+    '</body>',
+    `${STARLIGHT_NAVIGATION.replace('<html><head></head><body>', '').replace('</body></html>', '')}</body>`,
+  );
+
   const writeShells = async (kinds: readonly PageShellKind[]) => {
     for (const kind of kinds) {
       const folder = join(root ?? '', pageShellPath(kind));
       await mkdir(folder, { recursive: true });
-      await writeFile(join(folder, 'index.html'), STARLIGHT_TOC);
+      await writeFile(join(folder, 'index.html'), SHELL);
     }
   };
 
   it('rewrites every shell a store build wrote and takes them out of the sitemaps, and does nothing without one', async () => {
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeFile(join(root, 'sitemap-0.xml'), SITEMAP);
-    expect(await placeShellContents(root, SITE)).toBe(false);
+    expect(await placeShellSlots(root, SITE)).toBeUndefined();
     expect(await readFile(join(root, 'sitemap-0.xml'), 'utf8')).toBe(SITEMAP);
 
     await writeShells(PAGE_SHELL_KINDS);
-    expect(await placeShellContents(root, SITE)).toBe(true);
+    const placed = withNavigationSlots(withContentsSlots(SHELL));
+    expect(await placeShellSlots(root, SITE)).toEqual(placed.navigation);
     for (const kind of PAGE_SHELL_KINDS) {
       expect(
         await readFile(join(root, pageShellPath(kind), 'index.html'), 'utf8'),
-      ).toBe(withContentsSlots(STARLIGHT_TOC));
+      ).toBe(placed.html);
     }
     const sitemap = await readFile(join(root, 'sitemap-0.xml'), 'utf8');
     expect(sitemap).toBe(withoutShells(SITEMAP, SITE));
@@ -96,8 +219,20 @@ describe('placeShellContents', () => {
   it('refuses a build that wrote some shells and not others', async () => {
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeShells(['document', 'pdf']);
-    await expect(placeShellContents(root, SITE)).rejects.toThrow(
+    await expect(placeShellSlots(root, SITE)).rejects.toThrow(
       /wrote 2 of the 7 page shells/u,
+    );
+  });
+
+  it('refuses shells that draw the navigation differently', async () => {
+    root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
+    await writeShells(PAGE_SHELL_KINDS);
+    await writeFile(
+      join(root, pageShellPath('pdf'), 'index.html'),
+      SHELL.replace('>Home<', '>Start<'),
+    );
+    await expect(placeShellSlots(root, SITE)).rejects.toThrow(
+      /draw the navigation differently/u,
     );
   });
 });

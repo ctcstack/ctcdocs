@@ -20,6 +20,7 @@ import {
   type PageShellValue,
 } from '../../lib/page-shell.js';
 import { PERMANENT_LINK_PREFIX } from '../access-map.js';
+import type { DrawnNavigation } from './navigation.js';
 
 type Slot =
   | { readonly kind: 'marker'; readonly name: PageShellMarker }
@@ -142,7 +143,7 @@ export interface PageFacts {
 }
 
 /** `text`, safe in an element and in a quoted attribute alike. */
-function escaped(text: string): string {
+export function escaped(text: string): string {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -152,14 +153,16 @@ function escaped(text: string): string {
 }
 
 /**
- * The document's page: the shell of its kind with every slot filled. The production
- * site's origin names the page where a reader reports a problem, as the
- * build names every page it makes.
+ * The document's page: the shell of its kind with every slot filled, the
+ * navigation drawn for its reader among them (`navigation.ts`). The
+ * production site's origin names the page where a reader reports a
+ * problem, as the build names every page it makes.
  */
 export function documentPage(
   shell: PageShell,
   parts: DocumentParts,
   facts: PageFacts,
+  navigation: DrawnNavigation,
   productionOrigin: string,
 ): string {
   const markers: Record<PageShellMarker, string> = {
@@ -170,6 +173,9 @@ export function documentPage(
       .join(''),
     main: parts.main,
     contents: parts.contents,
+    navigation: navigation.tree,
+    previous: navigation.previous,
+    next: navigation.next,
   };
   const values: Record<PageShellValue, string | undefined> = {
     title: facts.title,
@@ -186,6 +192,7 @@ export function documentPage(
     'pdf-facts': facts.pdfFacts,
     'media-player': facts.mediaPlayer,
     'media-shape': facts.mediaShape,
+    'navigation-hash': navigation.hash,
   };
   if (shell.kind !== facts.kind) {
     throw new Error(`A ${facts.kind} page was given the ${shell.kind} shell.`);

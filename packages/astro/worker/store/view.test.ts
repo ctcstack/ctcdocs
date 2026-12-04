@@ -11,14 +11,15 @@ import {
   PDF_FILE,
   SHARED_IMAGE,
   SHORT_ID,
+  LANDING_TITLES,
   STORE_MAP,
 } from './test-support.js';
-import { storeView } from './view.js';
+import { storeView, type NavigationNode } from './view.js';
 
 const TEAM = `store-${CLASS.team}`;
 
 describe('storeView', () => {
-  const view = storeView(STORE_MAP, ACCESS);
+  const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
   const entry = (path: string) => view.entries.get(path);
 
   it("decides each document by its class's rules in the deployed configuration", () => {
@@ -84,6 +85,7 @@ describe('storeView', () => {
           },
         },
         ACCESS,
+        LANDING_TITLES,
       ).entries.get('/guides/probe/')?.target;
     const withoutPdf = Object.fromEntries(
       Object.entries(pdf).filter(([key]) => key !== 'pdf'),
@@ -160,15 +162,20 @@ describe('storeView', () => {
     const taken = storeView(
       { ...STORE_MAP, redirects: { 'guides/alpha': SHORT_ID.beta } },
       ACCESS,
+      LANDING_TITLES,
     );
     expect(taken.entries.get('/guides/alpha/')?.target.kind).toBe('page');
   });
 
   it('narrows a document at once when the rule its class names is gone', () => {
-    const narrowed = storeView(STORE_MAP, {
-      ...ACCESS,
-      rules: [{ folder: 'guides', readers: ['*'] }],
-    });
+    const narrowed = storeView(
+      STORE_MAP,
+      {
+        ...ACCESS,
+        rules: [{ folder: 'guides', readers: ['*'] }],
+      },
+      LANDING_TITLES,
+    );
     // The team rule is gone: its documents no longer match their place.
     expect(narrowed.entries.get('/guides/team/beta/')?.class).toBe(
       ADMINS_CLASS,
@@ -177,11 +184,146 @@ describe('storeView', () => {
   });
 
   it('opens every document to every member without an access section', () => {
-    const open = storeView(STORE_MAP, undefined);
+    const open = storeView(STORE_MAP, undefined, LANDING_TITLES);
     expect(
       [...open.entries.values()].every(
         (found) => found.class === MEMBERS_CLASS,
       ),
     ).toBe(true);
+  });
+});
+
+describe('the navigation of a map', () => {
+  const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
+  const shape = (nodes: readonly NavigationNode[]): unknown[] =>
+    nodes.map((node) =>
+      node.kind === 'group'
+        ? { [node.label]: shape(node.entries) }
+        : `${node.label} ${node.href} ${node.class}`,
+    );
+
+  it('lists the documents it serves, folders first, each with its class', () => {
+    expect(shape(view.navigation)).toEqual([
+      {
+        Guides: [
+          {
+            Team: [
+              `Beta /guides/team/beta/ ${TEAM}`,
+              `Gamma /guides/team/gamma/ ${ADMINS_CLASS}`,
+            ],
+          },
+          `Handbook /guides/handbook/ ${MEMBERS_CLASS}`,
+          `Talk /guides/talk/ ${MEMBERS_CLASS}`,
+        ],
+      },
+    ]);
+    expect(view.navigationClasses).toEqual(
+      [ADMINS_CLASS, MEMBERS_CLASS, TEAM].sort(),
+    );
+  });
+
+  it("marks a page that is not a Google Doc with its format's badge", () => {
+    const guides = view.navigation[0];
+    const links =
+      guides?.kind === 'group'
+        ? guides.entries.filter((node) => node.kind === 'link')
+        : [];
+    expect(links.map((node) => node.kind === 'link' && node.badge)).toEqual([
+      { format: 'pdf', text: 'PDF' },
+      { format: 'video', text: 'Video' },
+    ]);
+  });
+
+  it("orders by a landing title, then an editor's number, and puts the root's documents first", () => {
+    const document = STORE_MAP.documents[SHORT_ID.beta] as MapDocument;
+    const ordered = storeView(
+      {
+        ...STORE_MAP,
+        folders: {
+          ...STORE_MAP.folders,
+          later: { parent: 'root', label: 'Later/', order: 2 },
+          first: { parent: 'root', label: 'First', order: 1 },
+        },
+        documents: {
+          ...STORE_MAP.documents,
+          a11111: {
+            ...document,
+            address: 'later/z',
+            title: 'Zeta',
+            folder: 'later',
+            class: CLASS.guides,
+          },
+          a22222: {
+            ...document,
+            address: 'later/readme',
+            title: 'readme',
+            folder: 'later',
+            class: CLASS.guides,
+          },
+          a33333: {
+            ...document,
+            address: 'later/y',
+            title: 'Ypsilon',
+            folder: 'later',
+            class: CLASS.guides,
+            order: 1,
+          },
+          a44444: {
+            ...document,
+            address: 'first/x',
+            title: 'X',
+            folder: 'first',
+            class: CLASS.guides,
+          },
+          a55555: {
+            ...document,
+            address: 'top',
+            title: 'Top',
+            folder: 'root',
+            class: CLASS.guides,
+          },
+        },
+      },
+      undefined,
+      LANDING_TITLES,
+    );
+    expect(
+      ordered.navigation.map((node) =>
+        node.kind === 'group'
+          ? [node.label, node.entries.map((entry) => entry.label)]
+          : node.label,
+      ),
+    ).toEqual([
+      ['General', ['Top']],
+      ['First', ['X']],
+      ['Later', ['readme', 'Ypsilon', 'Zeta']],
+      ['Guides', ['Team', 'Handbook', 'Talk']],
+    ]);
+  });
+
+  it('leaves out a document whose page is not rendered, and a folder left empty', () => {
+    const unrendered = Object.fromEntries(
+      Object.entries(STORE_MAP.documents).map(([shortId, document]) => [
+        shortId,
+        document.folder === 'team'
+          ? (Object.fromEntries(
+              Object.entries(document).filter(([key]) => key !== 'parts'),
+            ) as unknown as MapDocument)
+          : document,
+      ]),
+    );
+    const navigation = storeView(
+      { ...STORE_MAP, documents: unrendered },
+      ACCESS,
+      LANDING_TITLES,
+    ).navigation;
+    expect(shape(navigation)).toEqual([
+      {
+        Guides: [
+          `Handbook /guides/handbook/ ${MEMBERS_CLASS}`,
+          `Talk /guides/talk/ ${MEMBERS_CLASS}`,
+        ],
+      },
+    ]);
   });
 });

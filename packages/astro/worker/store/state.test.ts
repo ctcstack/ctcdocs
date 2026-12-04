@@ -51,6 +51,7 @@ describe('storeState', () => {
     return {
       ...bucket,
       view: storeState({
+        landingTitles: [],
         content: bucket.content,
         cache,
         access: ACCESS,

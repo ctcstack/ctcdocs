@@ -6,6 +6,18 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's navigation, drawn for each reader (ADR-053).** A
+  store project's document page shows, after the project's own pages, the
+  folders and documents its reader may read, in the order a Git project's
+  sidebar has, with its own link marked and its folders open, and links to
+  the documents before and after it. The build cuts Starlight's sidebar and
+  previous and next links into templates, which the access map carries with
+  the project's landing titles; the site Worker fills them and keeps each
+  set of classes' tree until the map changes. No title of a document the
+  reader may not read appears, and a folder appears only while it holds one
+  they may. The navigation's order moves to `@ctcstack/ctcdocs-core/navigation`,
+  shared by the sync and the Worker.
+
 - **The publisher's renderer (ADR-053).** A document's stored Markdown
   rendered as the site's build renders it, without Astro: Astro's Markdown
   pipeline step for step, the platform's remark plugins, Starlight's asides,

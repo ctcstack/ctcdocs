@@ -9,6 +9,12 @@
  * the platform's stylesheet styles, with Starlight's frame and scripts
  * around them. The shell is no page to list, so it leaves the sitemap. Both
  * are parsed here, at build time, so that the Worker never parses HTML.
+ *
+ * The shell is built with a sample tree after the groups of the pages the
+ * project writes, and with sample previous and next links. The build cuts
+ * each into a template of Starlight's own markup, with tokens where the
+ * Worker writes a reader's folders and documents, and leaves a slot in its
+ * place (`ShellNavigation`).
  */
 import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,11 +22,154 @@ import { join } from 'node:path';
 import * as cheerio from 'cheerio';
 
 import {
+  NAVIGATION_SAMPLE_HREF,
+  NAVIGATION_TEMPLATE_TOKENS,
+  navigationTemplate,
+  navigationToken,
   PAGE_SHELL_KINDS,
   PAGE_SHELL_PATH,
   pageShellMarker,
   pageShellPath,
+  pageShellValue,
+  type ShellNavigation,
 } from './page-shell.js';
+
+type Selection = ReturnType<cheerio.CheerioAPI>;
+
+/** `found`, which must be one element: Starlight's markup is as expected. */
+function one(found: Selection, what: string): Selection {
+  if (found.length !== 1) {
+    throw new Error(
+      `The page shell has ${found.length} ${what}, not one: Starlight's markup changed.`,
+    );
+  }
+  return found;
+}
+
+/*
+ * Attributes the build adds to mark where the Worker writes one, made
+ * tokens once the markup is text: an attribute cannot be a token itself.
+ */
+const OPEN_MARK = 'data-ctcdocs-open';
+const ATTRIBUTES_MARK = 'data-ctcdocs-attributes';
+
+function marked(html: string, mark: string, token: string): string {
+  const written = ` ${mark}=""`;
+  if (html.split(written).length !== 2) {
+    throw new Error(`The page shell's navigation lost its ${mark} mark.`);
+  }
+  return html.replace(written, token);
+}
+
+/**
+ * The shell's HTML with the sample tree and the sample previous and next
+ * links made slots, and the templates cut from them.
+ */
+export function withNavigationSlots(html: string): {
+  html: string;
+  navigation: ShellNavigation;
+} {
+  const $ = cheerio.load(html);
+  const persist = one($('sl-sidebar-state-persist'), 'sidebars');
+  const top = one(persist.find('ul.top-level'), 'top-level sidebar lists');
+  const sampleItem = one(top.children('li').last(), 'sample groups');
+  const sampleGroup = one(sampleItem.children('details'), 'sample groups');
+  if (
+    sampleGroup.children('summary').find('.large').text() !==
+    navigationToken('label')
+  ) {
+    throw new Error(
+      "The page shell's sidebar does not end with the sample tree: Starlight's markup changed.",
+    );
+  }
+  const list = one(sampleGroup.children('ul'), 'sample lists');
+  const [plain, badged] = list.children('li').toArray();
+  if (
+    list.children('li').length !== 2 ||
+    list.find(`a[href="${NAVIGATION_SAMPLE_HREF}"]`).length !== 2 ||
+    plain === undefined ||
+    badged === undefined
+  ) {
+    throw new Error(
+      "The page shell's sample tree does not hold its two links: Starlight's markup changed.",
+    );
+  }
+
+  const badge = one($(badged).find('.sl-badge'), 'sample marks');
+  const link = $(plain);
+  const anchor = one(link.children('a'), 'sample links');
+  anchor
+    .attr('href', navigationToken('href'))
+    .removeAttr('aria-current')
+    .attr(ATTRIBUTES_MARK, '');
+  anchor.append(navigationToken('badge'));
+  const linkHtml = marked(
+    $.html(link),
+    ATTRIBUTES_MARK,
+    navigationToken('attributes'),
+  );
+
+  // The groups before the sample keep their indexes.
+  const firstGroup =
+    top.find('sl-sidebar-restore').length -
+    sampleItem.find('sl-sidebar-restore').length;
+  one(sampleGroup.children('sl-sidebar-restore'), 'sample restore points').attr(
+    'data-index',
+    navigationToken('index'),
+  );
+  sampleGroup.removeAttr('open').attr(OPEN_MARK, '');
+  list.empty().text(navigationToken('entries'));
+  const groupHtml = marked(
+    $.html(sampleItem),
+    OPEN_MARK,
+    navigationToken('open'),
+  );
+
+  const sampleLinks = new Set(sampleItem.find('a').toArray());
+  const links = top
+    .find('a')
+    .toArray()
+    .filter((element) => !sampleLinks.has(element))
+    .map((element) => {
+      const item = $(element);
+      const label = item.children('span').first().text();
+      return {
+        href: item.attr('href') ?? '',
+        title: item.attr('aria-label') || label,
+      };
+    });
+  sampleItem.replaceWith(pageShellMarker('navigation'));
+  persist.attr('data-hash', pageShellValue('navigation-hash'));
+
+  const pagination = (rel: 'prev' | 'next', slot: 'previous' | 'next') => {
+    const found = one($(`.pagination-links a[rel="${rel}"]`), `${slot} links`);
+    found.attr('href', navigationToken('href'));
+    one(found.find('.link-title'), `${slot} link titles`).text(
+      navigationToken('label'),
+    );
+    const template = $.html(found);
+    found.replaceWith(pageShellMarker(slot));
+    return template;
+  };
+
+  const navigation: ShellNavigation = {
+    group: groupHtml,
+    link: linkHtml,
+    badge: $.html(badge),
+    previous: pagination('prev', 'previous'),
+    next: pagination('next', 'next'),
+    firstGroup,
+    links,
+  };
+  for (const [name, tokens] of Object.entries(NAVIGATION_TEMPLATE_TOKENS)) {
+    navigationTemplate(
+      name,
+      navigation[name as keyof typeof NAVIGATION_TEMPLATE_TOKENS],
+      tokens,
+    );
+  }
+  return { html: $.html(), navigation };
+}
 
 /** The shell's HTML with each contents list Starlight drew made a slot. */
 export function withContentsSlots(html: string): string {
@@ -83,14 +232,15 @@ async function replaceFile(path: string, text: string): Promise<void> {
 }
 
 /**
- * Places the contents slots in the shells the build wrote, if it wrote
- * them, and takes them out of the sitemaps: only a store project builds
- * them, every kind together.
+ * Places the slots in the shells the build wrote, if it wrote them, and
+ * takes them out of the sitemaps: only a store project builds them, every
+ * kind together. Returns the navigation's templates, which every shell
+ * draws alike, or `undefined` when there are no shells.
  */
-export async function placeShellContents(
+export async function placeShellSlots(
   distRoot: string,
   siteUrl: string | undefined,
-): Promise<boolean> {
+): Promise<ShellNavigation | undefined> {
   const pages = await Promise.all(
     PAGE_SHELL_KINDS.map(async (kind) => {
       const path = join(distRoot, pageShellPath(kind), 'index.html');
@@ -99,15 +249,24 @@ export async function placeShellContents(
   );
   const built = pages.filter((page) => page.html !== undefined);
   if (built.length === 0) {
-    return false;
+    return undefined;
   }
   if (built.length !== pages.length) {
     throw new Error(
       `The build wrote ${built.length} of the ${pages.length} page shells.`,
     );
   }
+  let navigation: ShellNavigation | undefined;
   for (const { path, html } of pages) {
-    await replaceFile(path, withContentsSlots(html ?? ''));
+    const placed = withNavigationSlots(withContentsSlots(html ?? ''));
+    if (
+      navigation !== undefined &&
+      JSON.stringify(placed.navigation) !== JSON.stringify(navigation)
+    ) {
+      throw new Error('The page shells draw the navigation differently.');
+    }
+    navigation = placed.navigation;
+    await replaceFile(path, placed.html);
   }
   if (siteUrl !== undefined) {
     for (const name of await readdir(distRoot)) {
@@ -120,5 +279,5 @@ export async function placeShellContents(
       }
     }
   }
-  return true;
+  return navigation;
 }

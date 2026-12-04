@@ -72,6 +72,8 @@ export interface StoreStateOptions {
   readonly cache?: StoreCache | undefined;
   /** The deployed configuration's `access` section. */
   readonly access: AccessRules | undefined;
+  /** The project's landing titles, which order the navigation. */
+  readonly landingTitles: readonly string[];
   readonly now: () => number;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
 }
@@ -187,7 +189,7 @@ export function storeState(
       kept = {
         etag: pointer.etag,
         map: key,
-        view: storeView(map, options.access),
+        view: storeView(map, options.access, options.landingTitles),
         checked: now(),
       };
     } finally {

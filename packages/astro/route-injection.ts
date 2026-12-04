@@ -70,6 +70,11 @@ const PAGE_SHELL = {
 export interface CtcdocsRoutesOptions {
   /** The generated sidebar, without the project's prefix. */
   navigation: readonly unknown[];
+  /**
+   * The sidebar Starlight is configured with, prefix included, which a
+   * store project's shells draw before the documents (ADR-053).
+   */
+  sidebar: readonly unknown[];
   /** Whether the project has access rules, so an access review to build. */
   accessRules: boolean;
   /** Whether the project keeps its content in the store. */
@@ -78,6 +83,7 @@ export interface CtcdocsRoutesOptions {
 
 export function ctcdocsRoutes({
   navigation,
+  sidebar,
   accessRules,
   store,
 }: CtcdocsRoutesOptions): AstroIntegration {
@@ -96,7 +102,7 @@ export function ctcdocsRoutes({
                     : undefined,
                 load: (id: string) =>
                   id === RESOLVED_NAVIGATION_MODULE
-                    ? `export default ${JSON.stringify(navigation)};`
+                    ? `export default ${JSON.stringify(navigation)};\nexport const sidebar = ${JSON.stringify(sidebar)};`
                     : undefined,
               },
             ],
