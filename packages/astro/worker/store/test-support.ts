@@ -3,6 +3,8 @@
  * a team reads, one whose class does not match its place, an image both of
  * the first two show, and an old address.
  */
+import { createHash } from 'node:crypto';
+
 import type { AccessRules, StoreMap } from '@ctcstack/ctcdocs-sync/store';
 
 import { pageShellMarker, pageShellValue } from '../../lib/page-shell.js';
@@ -31,8 +33,6 @@ export const MD_HASH = {
 export const SHARED_IMAGE = `files/img-1/${'4'.repeat(64)}.png`;
 export const ALPHA_IMAGE = `files/img-2/${'5'.repeat(64)}.png`;
 export const DRAWING = `files/img-3/${'7'.repeat(64)}.svg`;
-export const BETA_PARTS = `html/${SHORT_ID.beta}/${'8'.repeat(64)}.html`;
-export const GAMMA_PARTS = `html/${SHORT_ID.gamma}/${'9'.repeat(64)}.html`;
 
 /** A parts object, as the renderer writes one. */
 export function partsObject(parts: {
@@ -47,6 +47,20 @@ export function partsObject(parts: {
     '',
   ].join('\n');
 }
+
+/** The key the publish stores `text` under, named by its hash. */
+const partsKey = (shortId: string, text: string) =>
+  `html/${shortId}/${createHash('sha256').update(text).digest('hex')}.html`;
+
+export const BETA_PARTS_TEXT = partsObject({
+  main: '<p>Beta body</p>',
+  contents: '<ul><li><a href="#one">One</a></li></ul>',
+  head: '<meta property="og:title" content="Beta">',
+});
+export const BETA_PARTS = partsKey(SHORT_ID.beta, BETA_PARTS_TEXT);
+/** Named by its hash, but not shaped as the renderer writes parts. */
+export const GAMMA_PARTS_TEXT = '<p>Gamma</p>';
+export const GAMMA_PARTS = partsKey(SHORT_ID.gamma, GAMMA_PARTS_TEXT);
 
 /** A shell with every slot, as the build places them, in a frame of its own. */
 export const TEST_SHELL = [

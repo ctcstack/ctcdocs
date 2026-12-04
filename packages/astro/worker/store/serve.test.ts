@@ -12,11 +12,12 @@ import {
   ACCESS,
   ALPHA_IMAGE,
   BETA_PARTS,
+  BETA_PARTS_TEXT,
   DRAWING,
   GAMMA_PARTS,
+  GAMMA_PARTS_TEXT,
   MD_HASH,
   memoryContent,
-  partsObject,
   SHARED_IMAGE,
   SHORT_ID,
   STORE_MAP,
@@ -87,21 +88,8 @@ const objects = new Map<string, StoredTestObject>([
   [SHARED_IMAGE, { bytes: text('png'), etag: 's', contentType: 'image/png' }],
   [ALPHA_IMAGE, { bytes: text('png'), etag: 'i', contentType: 'image/png' }],
   [DRAWING, { bytes: text('<svg/>'), etag: 'd', contentType: 'image/svg+xml' }],
-  [
-    BETA_PARTS,
-    {
-      bytes: text(
-        partsObject({
-          main: '<p>Beta body</p>',
-          contents: '<ul><li><a href="#one">One</a></li></ul>',
-          head: '<meta property="og:title" content="Beta">',
-        }),
-      ),
-      etag: 'h',
-    },
-  ],
-  // Not shaped as the renderer writes parts.
-  [GAMMA_PARTS, { bytes: text('<p>Gamma</p>'), etag: 'g' }],
+  [BETA_PARTS, { bytes: text(BETA_PARTS_TEXT), etag: 'h' }],
+  [GAMMA_PARTS, { bytes: text(GAMMA_PARTS_TEXT), etag: 'g' }],
 ]);
 
 let google: FakeGoogle;
@@ -377,7 +365,56 @@ describe('a store project behind the gate', () => {
     );
   });
 
-  it('keeps a page’s parts in the cache by their name, once the request is decided', async () => {
+  it('reads the shell once for the requests that wait for it', async () => {
+    let reads = 0;
+    const context = gate({}, undefined, {
+      shell: async () => {
+        reads += 1;
+        return TEST_SHELL;
+      },
+    });
+    const pages = await Promise.all(
+      [1, 2, 3].map(() => get('/guides/team/beta/', 'user-team', context)),
+    );
+    expect(pages.map((page) => page.status)).toEqual([200, 200, 200]);
+    expect(reads).toBe(1);
+  });
+
+  it('never shows parts whose bytes do not have the hash their key names', async () => {
+    const swapped = new Map(objects);
+    swapped.set(BETA_PARTS, {
+      bytes: text(BETA_PARTS_TEXT.replace('Beta body', 'Other body')),
+      etag: 'x',
+    });
+    const context = gate({}, undefined, {
+      content: memoryContent(swapped).content,
+    });
+    expect((await get('/guides/team/beta/', 'user-team', context)).status).toBe(
+      404,
+    );
+    expect(context.events).toContainEqual({ event: 'store-parts-mismatch' });
+  });
+
+  it('reads the bucket when the cache fails', async () => {
+    const cache: StoreCache = {
+      match: async () => {
+        throw new TypeError('cache down');
+      },
+      put: async () => {
+        throw new TypeError('cache down');
+      },
+    };
+    const context = gate({}, undefined, { cache });
+    expect((await get('/guides/team/beta/', 'user-team', context)).status).toBe(
+      200,
+    );
+    expect(context.events).toContainEqual({
+      event: 'store-parts-cache-failed',
+      error: 'TypeError',
+    });
+  });
+
+  it('keeps a page’s parts in the cache by their name, once the request is decided, after the response', async () => {
     const kept = new Map<string, string>();
     const cache: StoreCache = {
       match: async (request) => {
@@ -388,14 +425,23 @@ describe('a store project behind the gate', () => {
         kept.set(request.url, await response.text());
       },
     };
+    const writes: Promise<void>[] = [];
     const bucket = memoryContent(objects);
-    const context = gate({}, undefined, { content: bucket.content, cache });
+    const context = gate(
+      { schedule: (write) => writes.push(write) },
+      undefined,
+      { content: bucket.content, cache },
+    );
 
     await get('/guides/team/beta/', 'user-member', context);
+    await Promise.all(writes);
     expect(kept.size).toBe(0);
 
     await get('/guides/team/beta/', 'user-team', context);
+    expect(writes).toHaveLength(1);
+    await Promise.all(writes);
     await get('/guides/team/beta/', 'user-team', context);
+    await Promise.all(writes);
     expect([...kept.keys()]).toEqual([`https://store.invalid/${BETA_PARTS}`]);
     expect(bucket.reads.filter((key) => key === BETA_PARTS)).toHaveLength(1);
   });

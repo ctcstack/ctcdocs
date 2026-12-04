@@ -105,6 +105,22 @@ export function storeState(
     return mapKey(await sha256Hex(bytes)) === key;
   }
 
+  /** The cached copy of `key`, or `undefined`, as when the cache fails. */
+  async function cachedBytes(key: string): Promise<Uint8Array | undefined> {
+    try {
+      const cached = await cache?.match(cacheRequest(key));
+      return cached?.ok
+        ? new Uint8Array(await cached.arrayBuffer())
+        : undefined;
+    } catch (error) {
+      log({
+        event: 'store-map-cache-failed',
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      return undefined;
+    }
+  }
+
   /**
    * The map's bytes, checked against its name, and the cache write that
    * keeps them, which runs while the map is parsed. A cached copy that does
@@ -113,11 +129,10 @@ export function storeState(
   async function mapBytes(
     key: string,
   ): Promise<{ bytes: Uint8Array; stored: Promise<void> }> {
-    const cached = await cache?.match(cacheRequest(key));
-    if (cached?.ok) {
-      const bytes = new Uint8Array(await cached.arrayBuffer());
-      if (await named(bytes, key)) {
-        return { bytes, stored: Promise.resolve() };
+    const cached = await cachedBytes(key);
+    if (cached !== undefined) {
+      if (await named(cached, key)) {
+        return { bytes: cached, stored: Promise.resolve() };
       }
       log({ event: 'store-map-cache-mismatch' });
     }

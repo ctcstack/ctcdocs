@@ -88,7 +88,7 @@ function folderTrail(map: StoreMap, folder: string): string[] {
   const labels: string[] = [];
   const limit = Object.keys(map.folders).length;
   let id = folder;
-  while (id !== map.root && labels.length <= limit) {
+  while (id !== map.root && labels.length < limit) {
     const found = Object.hasOwn(map.folders, id) ? map.folders[id] : undefined;
     if (found === undefined) {
       break;

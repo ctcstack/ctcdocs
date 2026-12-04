@@ -219,6 +219,7 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
             }
           : undefined,
         store,
+        schedule: (write) => ctx.waitUntil(write),
       });
     },
 

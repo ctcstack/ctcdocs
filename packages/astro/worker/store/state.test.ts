@@ -127,6 +127,22 @@ describe('storeState', () => {
     ]);
   });
 
+  it('reads the bucket when the cache cannot be read', async () => {
+    const cache: StoreCache = {
+      match: async () => {
+        throw new TypeError('refused');
+      },
+      put: async () => undefined,
+    };
+    const { view, reads } = state(cache);
+
+    expect(await view()).toBeDefined();
+    expect(reads).toEqual([POINTER_KEY, MAP]);
+    expect(events).toEqual([
+      { event: 'store-map-cache-failed', error: 'TypeError' },
+    ]);
+  });
+
   it('follows the pointer to a new map', async () => {
     const { view } = state();
     await view();
