@@ -99,7 +99,7 @@ export interface ConsentFacts {
  */
 export function consentPage(
   site: string,
-  facts: ConsentFacts,
+  facts: ConsentFacts & { accountAccess?: boolean },
   handle: string,
 ): Response {
   const name = escape(facts.clientName);
@@ -109,10 +109,13 @@ export function consentPage(
   const loopback = facts.redirectIsLoopback
     ? '<p><strong>Access goes to an app on this computer.</strong> Continue only if you just started connecting from it.</p>'
     : '';
+  const account = facts.accountAccess
+    ? ' It can also check which Google account you connected using your account ID.'
+    : '';
   return page(200, {
     title: `Connect ${facts.clientName}?`,
     site,
-    body: `<p>${name} asks to read ${escape(site)} as you: it will find and read exactly what you can open here. ${origin} Access goes to <strong>${escape(facts.redirectHost)}</strong>.</p>${loopback}
+    body: `<p>${name} asks to read ${escape(site)} as you: it will find and read exactly what you can open here.${account} ${origin} Access goes to <strong>${escape(facts.redirectHost)}</strong>.</p>${loopback}
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
 <p><button type="submit" name="decision" value="approve">Allow</button> <button type="submit" name="decision" value="deny">Cancel</button></p></form>`,
   });

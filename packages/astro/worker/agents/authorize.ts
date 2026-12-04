@@ -23,7 +23,9 @@ import { connectionFailedPage, consentPage } from '../pages.js';
 import { clientLabel } from './client-label.js';
 
 /** Everything the server can grant, and what any access needs. */
-export const SCOPES = ['kb:read', 'offline_access'] as const;
+const DEFAULT_SCOPES = ['kb:read', 'offline_access'] as const;
+export const ACCOUNT_SCOPE = 'account:read';
+export const SCOPES = [...DEFAULT_SCOPES, ACCOUNT_SCOPE] as const;
 export const REQUIRED_SCOPES = ['kb:read'] as const;
 
 /**
@@ -74,7 +76,7 @@ export interface AgentOAuth {
    */
   protect(
     request: Request,
-    handler: (props: GrantProps) => Promise<Response>,
+    handler: (props: GrantProps, accountAccess: boolean) => Promise<Response>,
   ): Promise<Response>;
 }
 
@@ -209,7 +211,9 @@ async function complete(
     request,
     userId: sub,
     metadata: {},
-    scope: request.scope,
+    scope: request.scope.includes(ACCOUNT_SCOPE)
+      ? [...SCOPES]
+      : [...DEFAULT_SCOPES],
     props: { sub, ...(client ? { client } : {}) } satisfies GrantProps,
   };
   const { redirectTo } = await context.oauth.api.completeAuthorization(options);
@@ -227,7 +231,14 @@ export async function showConsent(
     const authRequest = await api.parseAuthRequest(request);
     const facts: ConsentDescription = await api.describeConsent(authRequest);
     const consent = await api.beginConsent(authRequest);
-    const page = consentPage(context.site, facts, consent.handle);
+    const page = consentPage(
+      context.site,
+      {
+        ...facts,
+        accountAccess: authRequest.scope.includes(ACCOUNT_SCOPE),
+      },
+      consent.handle,
+    );
     const headers = new Headers(page.headers);
     consent.headers.forEach((value, name) => {
       if (name.toLowerCase() === 'set-cookie') {
@@ -263,9 +274,7 @@ export async function answerConsent(
       const denied = await api.denyConsent(request, handle);
       return redirect(denied.redirectTo, denied.headers);
     }
-    const approved = await api.approveConsent(request, handle, {
-      scope: [...SCOPES],
-    });
+    const approved = await api.approveConsent(request, handle);
     const person = await context.signedIn();
     if (person) {
       return await complete(

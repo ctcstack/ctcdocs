@@ -139,6 +139,15 @@ on the site.
 Machine keys are not accepted at `/mcp`. Bots keep reading over HTTP with
 their keys.
 
+An assistant that already knows its user's Google account ID can verify the
+connection with MCP `resources/read` for `ctcdocs://account`. The client must
+request `account:read` and the consent page describes what it will receive.
+A token with that scope, a fresh directory snapshot and an active reader are
+required. The single JSON text
+content item contains `subject`, the Google `sub` of the reader from the
+verified grant. The caller cannot select a reader. The resource does not
+return an email address, groups or document permissions.
+
 ### Documents in R2, search in AI Search
 
 **The Worker publishes the documents to R2 itself.** The build lists every
