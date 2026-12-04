@@ -26,7 +26,7 @@ All three packages share a version and are released together.
   parts and in `md/`. A document is rendered again when what a link of its
   shows changes, and every document when the platform's release or the code
   frames' stylesheet does. A stored image is served at its key,
-  `/files/<file ID>/<hash>.<ext>`. The publisher Worker grows to 2.2 MB
+  `/files/<file ID>/<hash>.<ext>`. The publisher Worker grows to 1.8 MB
   compressed with the renderer.
 
 - **The secret scan, ported from gitleaks (ADR-053).**
@@ -159,9 +159,12 @@ All three packages share a version and are released together.
   JSX, Markdown, PHP, PowerShell, Python, Ruby, SQL, TOML, TSX, TypeScript,
   XML and YAML, by every name Shiki gives them; the site's build and the
   publisher show a block in any other language as plain text. A store-mode
-  project's `wrangler.publisher.jsonc` aliases `shiki/langs` to
-  `node_modules/@ctcstack/ctcdocs/worker/publisher/render/shiki-languages.ts`,
-  which keeps the other grammars out of its bundle.
+  project's `wrangler.publisher.jsonc` aliases, under
+  `node_modules/@ctcstack/ctcdocs/worker/publisher/render/`, `shiki/langs`
+  to `shiki-languages.ts`, `shiki/themes` to `shiki-themes.ts`, and
+  `shiki/engine/oniguruma` and `shiki/wasm` to `shiki-oniguruma.ts`, which
+  keeps the other grammars, Shiki's themes and its WebAssembly engine out
+  of its bundle.
 
 - **Code blocks are highlighted by Shiki's JavaScript engine,** not its
   WebAssembly one, in the site's build as in the publisher's renderer, so

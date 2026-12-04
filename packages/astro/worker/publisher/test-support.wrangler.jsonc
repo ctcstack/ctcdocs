@@ -11,6 +11,9 @@
   // the repository's root.
   "alias": {
     "shiki/langs": "./packages/astro/worker/publisher/render/shiki-languages.ts",
+    "shiki/themes": "./packages/astro/worker/publisher/render/shiki-themes.ts",
+    "shiki/engine/oniguruma": "./packages/astro/worker/publisher/render/shiki-oniguruma.ts",
+    "shiki/wasm": "./packages/astro/worker/publisher/render/shiki-oniguruma.ts",
   },
   "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "publisher-test" }],
   "workflows": [
