@@ -55,7 +55,13 @@ describe('the publisher Worker in workerd', () => {
 
     expect(status).toMatchObject({
       status: 'complete',
-      output: { committed: true, documents: 2, held: 1, widened: 0 },
+      output: {
+        committed: true,
+        documents: 2,
+        held: 1,
+        widened: 0,
+        index: 'started',
+      },
     });
     const inspected = await (
       await worker.fetch('http://publisher/inspect')
@@ -72,6 +78,7 @@ describe('the publisher Worker in workerd', () => {
       holdingSecret: 0,
       check: { missing: [], staleMd: [], extraMd: [] },
       runs: 0,
+      syncs: 1,
     });
   }, 120_000);
 

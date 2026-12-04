@@ -628,6 +628,19 @@ function never(): never {
   throw new PublishStepError('pointer-missing');
 }
 
+/** The AI Search instance that indexes the bucket's `md/` objects. */
+export interface PublishIndex {
+  /** Starts a sync; refused while one runs or the instance cools down. */
+  sync(): Promise<void>;
+}
+
+/**
+ * What a run did about the index: started a sync after it committed, owes
+ * one because the instance refused it, had nothing new to index, or has no
+ * index bound.
+ */
+export type IndexOutcome = 'started' | 'owed' | 'unchanged' | 'off';
+
 /** How a run's steps are run: a Workflow's `step`, or a direct call. */
 export interface PublishSteps {
   do<T>(name: string, run: () => Promise<T>): Promise<T>;
@@ -643,8 +656,9 @@ export const MAX_ROUNDS = 3;
 /**
  * A whole publish: plan, then rounds of document steps, one step per
  * document and all of a round at once, each round confirmed against Drive;
- * then write and finish. Each step is named by what it does and the short ID
- * it does it to, never by a title.
+ * then write, start the index's sync when the run committed, and finish.
+ * Each step is named by what it does and the short ID it does it to, never
+ * by a title.
  */
 export async function runPublish(
   steps: PublishSteps,
@@ -654,6 +668,8 @@ export async function runPublish(
     readonly settings: PublisherSettings;
     readonly runId: string;
     readonly scan: PublisherScan;
+    /** The instance that indexes the bucket, when one is bound. */
+    readonly index?: PublishIndex | undefined;
     /** Read inside a step, so a replayed step keeps its first answer. */
     readonly now: () => Date;
   },
@@ -662,6 +678,7 @@ export async function runPublish(
   documents: number;
   held: number;
   widened: number;
+  index: IndexOutcome;
   deleted: number;
 }> {
   const { bucket, drive, settings, runId, scan, now } = input;
@@ -709,12 +726,42 @@ export async function runPublish(
   const written = await steps.do('write', () =>
     writePublish({ bucket, settings, runId, holds, now: now() }),
   );
+  const index = await indexPublish(steps, input.index, written.committed);
   const finished = await steps.do('finish', () =>
     finishPublish({ bucket, runId, now: now() }),
   );
   return {
     ...written,
     held: Object.keys(holds).length,
+    index,
     deleted: finished.deleted,
   };
+}
+
+/**
+ * After a committed write, a step that starts the index's sync, so AI Search
+ * reads the new `md/` objects within the minute rather than at its interval.
+ * A refusal is no failure: the run owes the sync, and the probe starts it at
+ * a later tick (ADR-053).
+ */
+async function indexPublish(
+  steps: PublishSteps,
+  index: PublishIndex | undefined,
+  committed: boolean,
+): Promise<IndexOutcome> {
+  if (!index) {
+    return 'off';
+  }
+  if (!committed) {
+    return 'unchanged';
+  }
+  return steps.do('index', async () => {
+    try {
+      await index.sync();
+      return 'started';
+    } catch {
+      console.log(JSON.stringify({ event: 'publish-index-owed' }));
+      return 'owed';
+    }
+  });
 }
