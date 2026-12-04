@@ -414,8 +414,10 @@ test fails when the installed Starlight is not the release ported, or its
 icons, strings or bundled code themes differ. Code blocks get Expressive
 Code's frames with Starlight's configuration and the platform's options,
 which the site's build takes from the same module, both highlighting with
-Shiki's JavaScript engine so that a block is never tokenized two ways. A
-part holds neither the frames' stylesheet nor their script: the shell
+Shiki's JavaScript engine so that a block is never tokenized two ways.
+Both highlight the same short list of languages, and show a block in any
+other as plain text; the publisher's Wrangler configuration aliases
+`shiki/langs` to a module holding only their grammars. A part holds neither the frames' stylesheet nor their script: the shell
 links them, and CI checks that the stylesheet the renderer expects is the
 one the build links. An image is shown as stored, without Astro's image
 pipeline, until the Images slice, at its key from the site's root,
@@ -870,10 +872,11 @@ For a project in the store mode; a Git project keeps what it has.
 - **A Worker's limits bound the publish.** A document must convert and
   render within a step's CPU time and the isolate's memory. A document that
   cannot, even alone, is held back as ADR-026 holds a document that fails.
-  The renderer brings every grammar and theme Shiki ships: the publisher
-  grew from 5.9 MB, 1.29 MB compressed, to 17.1 MB, 3.2 MB compressed,
-  over the Workers Free plan's 3 MB and within the Paid plan's 10 MB. Its
-  modules load when the first publish renders, so the Worker's startup
+  With every grammar Shiki ships, the renderer grew the publisher from
+  5.9 MB, 1.29 MB compressed, to 17.1 MB, 3.2 MB compressed, over the
+  Workers Free plan's 3 MB. With the platform's languages alone it is
+  11.3 MB, 2.19 MB compressed; Shiki's themes, of which the frames use two,
+  are the next 1.4 MB. Its modules load when the first publish renders, so the Worker's startup
   did not change, about 40 ms measured locally either way.
 - **The secret scan becomes a port of the rules,** which can drift from
   `gitleaks`; CI compares them.

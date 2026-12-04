@@ -29,6 +29,7 @@ import remarkSmartypants from 'remark-smartypants';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
 
+import { remarkCodeLanguages } from '../../../lib/remark-code-languages.js';
 import { remarkEmptyHeadings } from '../../../lib/remark-empty-headings.js';
 import { remarkExternalLinks } from '../../../lib/remark-external-links.js';
 import { remarkMermaid } from '../../../lib/remark-mermaid.js';
@@ -448,6 +449,7 @@ export async function documentRenderer(
         .use(remarkSmartypants)
         .use(remarkEmptyHeadings)
         .use(remarkMermaid)
+        .use(remarkCodeLanguages)
         .use(remarkTableScroll)
         .use(remarkPermanentLinks(input.redirects))
         .use(remarkExternalLinks(options.hostnames))
