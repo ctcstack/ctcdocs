@@ -317,6 +317,19 @@ export async function planPublish(input: {
     });
   }
   const context = await runContext(bucket, runId, settings);
+  /*
+   * A folder's name is part of every address below it and of the navigation,
+   * which no document's step owns: a finding in a new or changed one stops
+   * the run, as the sync's scan before the commit does (ADR-056).
+   */
+  const renamed = context.listed.folders
+    .map(({ item }) => ({ id: item.id, name: item.name }))
+    .filter(
+      ({ id, name }) => context.previous.folders[id]?.googleName !== name,
+    );
+  if (input.scan.scanFolderNames(renamed).length > 0) {
+    throw new PublishStepError('secret-in-folder-name');
+  }
   return { exports: exportsOf(planOf(context, settings, new Map())) };
 }
 

@@ -11,7 +11,7 @@
  * the text the store keeps, which has no frontmatter. The title and the
  * description, which the manifest keeps, are scanned as lines 1 and 2 of
  * `<file ID>.title.txt` beside it, and a finding there is named by what it
- * is in.
+ * is in. A folder's new or changed name is scanned as `<folder ID>.name.txt`.
  *
  * It fails closed as the sync's scan does: a configuration the port does not
  * follow stops the run before anything is scanned, and so does one whose
@@ -67,6 +67,10 @@ export interface PublisherScan {
   readonly setup: string;
   /** The document's hold when its new output has a finding. */
   scanDocument(input: DocumentScanInput): HeldDocument | undefined;
+  /** The folders, by ID, whose names have a finding. */
+  scanFolderNames(
+    folders: readonly { readonly id: string; readonly name: string }[],
+  ): string[];
 }
 
 /** A file to scan is one the project's allowlist paths cover. */
@@ -81,6 +85,8 @@ const markdownPath = (fileId: string) =>
   `${PROJECT_LAYOUT.generatedDocumentsDirectory}/${fileId}.md`;
 const factsPath = (fileId: string) =>
   `${PROJECT_LAYOUT.generatedDocumentsDirectory}/${fileId}.title.txt`;
+const folderNamePath = (folderId: string) =>
+  `${PROJECT_LAYOUT.generatedDocumentsDirectory}/${folderId}.name.txt`;
 
 const findingKey = (finding: SecretFinding) =>
   `${finding.ruleId}\0${String(finding.line)}`;
@@ -116,6 +122,14 @@ export async function publisherScan(
 
   return {
     setup,
+    scanFolderNames(folders) {
+      return folders
+        .filter(
+          ({ id, name }) =>
+            scan(folderNamePath(id), encoder.encode(`${name}\n`)).length > 0,
+        )
+        .map(({ id }) => id);
+    },
     scanDocument(input) {
       const page = markdownPath(input.fileId);
       const places: string[] = [];
