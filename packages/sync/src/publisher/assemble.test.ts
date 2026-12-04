@@ -1,19 +1,37 @@
 import { describe, expect, it } from 'vitest';
 
-import { ACCESS, EMPTY, publishRun } from '../test-support/assemble-fixture.js';
+import {
+  ACCESS,
+  EMPTY,
+  publishRun,
+  RENDERED,
+  type RenderedInput,
+} from '../test-support/assemble-fixture.js';
 import { BASE, item, T1 } from '../test-support/store-plan-fixture.js';
 import type { DriveItem } from '../google/drive-types.js';
 import { classId } from '../store/access.js';
+import { sha256Hex } from '../store/canonical.js';
 import { htmlKey } from '../store/layout.js';
 import { checkPublishedState } from '../store/check.js';
-import {
-  type PublishedManifest,
-  storeIndexOfDocuments,
-} from '../store/manifest.js';
+import type { PublishedManifest } from '../store/manifest.js';
 import { isMdObject } from '../store/publish.js';
-import type { AssembledPublish } from './assemble.js';
+import {
+  type AssembledPublish,
+  RENDERER_VERSION,
+  showsAddress,
+} from './assemble.js';
 
-const LINKS = { 'doc-a': ['doc-b'], 'doc-c': ['doc-a'] };
+/*
+ * Alpha is everyone's, Beta the team's and Gamma under no rule, so admins'
+ * alone. Only Beta's link to Alpha shows an address: whoever reads Beta may
+ * read Alpha, while Alpha's readers may read neither Beta nor Gamma, and
+ * Gamma's rules do not include Alpha's.
+ */
+const LINKS = {
+  'doc-a': ['doc-b', 'doc-c'],
+  'doc-b': ['doc-a'],
+  'doc-c': ['doc-a'],
+};
 
 function changed(
   items: readonly DriveItem[],
@@ -73,27 +91,39 @@ describe('assemblePublish', () => {
     }
     const alpha = document(manifest, 'doc-a');
     const beta = document(manifest, 'doc-b');
-    const projected = md.put.find(
-      (entry) => entry.metadata.short_id === alpha.shortId,
-    );
-    expect(projected && text(projected.bytes)).toBe(
+    const projection = (shortId: string) => {
+      const found = md.put.find((entry) => entry.metadata.short_id === shortId);
+      return found && text(found.bytes);
+    };
+    expect(projection(alpha.shortId)).toBe(
       [
         '# Alpha',
         '',
         'Text of doc-a.',
         '',
-        `See [doc-b](/${beta.address}/index.md).`,
+        `See [doc-b](/d/${beta.shortId}/).`,
+        '',
+        `See [doc-c](/d/${document(manifest, 'doc-c').shortId}/).`,
         '',
         'See [nothing](/missing/page/).',
         '',
       ].join('\n'),
+    );
+    expect(projection(beta.shortId)).toContain(
+      `See [doc-a](/${alpha.address}/index.md).`,
+    );
+    expect(projection(document(manifest, 'doc-c').shortId)).toContain(
+      `See [doc-a](/d/${alpha.shortId}/).`,
     );
     expect(alpha).toMatchObject({
       googleParentId: 'guides',
       order: null,
       folderPath: ['Guides'],
       readers: { groups: '*', chain: ['guides', 'root'] },
-      links: { permanent: [beta.shortId], addresses: ['missing/page'] },
+      links: {
+        permanent: [beta.shortId, document(manifest, 'doc-c').shortId].sort(),
+        addresses: ['missing/page'],
+      },
     });
     expect(manifest.classes[alpha.class]).toEqual({ rules: ['guides'] });
     expect(beta.readers).toEqual({
@@ -128,49 +158,44 @@ describe('assemblePublish', () => {
     expect(second.assembled.map).toEqual(first.assembled.map);
   });
 
-  it('projects again the documents that link to one whose address changed', async () => {
+  it('projects again the documents whose link shows an address that changed', async () => {
     const first = await publishRun({
       previous: EMPTY,
       items: BASE,
       links: LINKS,
     });
     const before = first.assembled.manifest;
-    const items = changed(BASE, 'doc-b', { name: 'Bravo' });
+    const items = changed(BASE, 'doc-a', { name: 'Alfa' });
     const second = await publishRun(
       { previous: before, items, links: LINKS },
       first.bucket,
     );
     await expectChecked(second.assembled, ACCESS);
     const { manifest, map, md } = second.assembled;
-    const alpha = document(manifest, 'doc-a');
-    const bravo = document(manifest, 'doc-b');
-    expect(bravo.address).not.toBe(document(before, 'doc-b').address);
-    // Alpha was not exported, but its link now names Bravo's new address.
+    const alfa = document(manifest, 'doc-a');
+    const beta = document(manifest, 'doc-b');
+    expect(alfa.address).not.toBe(document(before, 'doc-a').address);
+    // Beta was not exported, but its link now shows Alfa's new address.
     expect(
       second.plan.documents.find(
-        (planned) => planned.selected.item.id === 'doc-a',
+        (planned) => planned.selected.item.id === 'doc-b',
       )?.needsExport,
     ).toBe(false);
-    expect(second.read).toEqual(
-      [alpha.objects.text, bravo.objects.text].sort(),
-    );
+    expect(second.read).toEqual([alfa.objects.text, beta.objects.text].sort());
     expect(md.put.map((entry) => entry.metadata.short_id).sort()).toEqual(
-      [alpha.shortId, bravo.shortId].sort(),
+      [alfa.shortId, beta.shortId].sort(),
     );
     const projected = md.put.find(
-      (entry) => entry.metadata.short_id === alpha.shortId,
+      (entry) => entry.metadata.short_id === beta.shortId,
     );
     expect(projected && text(projected.bytes)).toContain(
-      `(/${bravo.address}/index.md)`,
+      `(/${alfa.address}/index.md)`,
     );
-    expect(alpha.objects.md).not.toBe(document(before, 'doc-a').objects.md);
-    // Gamma links to Alpha, whose address did not change.
+    // Gamma's link to Alfa stays its permanent link, so nothing changed.
     expect(document(manifest, 'doc-c').objects.md).toBe(
       document(before, 'doc-c').objects.md,
     );
-    expect(map.redirects[document(before, 'doc-b').address]).toBe(
-      bravo.shortId,
-    );
+    expect(map.redirects[document(before, 'doc-a').address]).toBe(alfa.shortId);
   });
 
   it('deletes the md/ object of a document that left, and the classes no one uses', async () => {
@@ -310,7 +335,7 @@ describe('assemblePublish', () => {
       publishRun(
         {
           previous: first.assembled.manifest,
-          items: changed(BASE, 'doc-b', { name: 'Bravo' }),
+          items: changed(BASE, 'doc-a', { name: 'Alfa' }),
           links: LINKS,
         },
         new Map(),
@@ -334,10 +359,17 @@ describe('assemblePublish', () => {
     expect(second.read).toEqual([delta.objects.text]);
   });
 
-  it('projects again a document whose link to a section page now leads elsewhere', async () => {
+  it('keeps a link to a section page its permanent link', async () => {
     const links = { 'doc-c': ['team'] };
     const first = await publishRun({ previous: EMPTY, items: BASE, links });
     const before = first.assembled.manifest;
+    const team = before.folders.team?.shortId;
+    const projected = first.assembled.md.put.find(
+      (entry) => entry.metadata.short_id === document(before, 'doc-c').shortId,
+    );
+    expect(projected && text(projected.bytes)).toContain(`(/d/${team}/)`);
+
+    // A folder renamed leaves the document that links to it as it was.
     const second = await publishRun(
       {
         previous: before,
@@ -347,46 +379,189 @@ describe('assemblePublish', () => {
       first.bucket,
     );
     await expectChecked(second.assembled, ACCESS);
-    const gamma = document(second.assembled.manifest, 'doc-c');
-    expect(
-      second.plan.documents.find(
-        (planned) => planned.selected.item.id === 'doc-c',
-      )?.needsExport,
-    ).toBe(false);
-    expect(second.read).toContain(gamma.objects.text);
-    const crew = second.assembled.manifest.folders.team?.address;
-    expect(crew).not.toBe(before.folders.team?.address);
-    const projected = second.assembled.md.put.find(
-      (entry) => entry.metadata.short_id === gamma.shortId,
+    expect(second.assembled.manifest.folders.team?.address).not.toBe(
+      before.folders.team?.address,
     );
-    expect(projected && text(projected.bytes)).toContain(`(/${crew}/)`);
+    expect(second.read).not.toContain(document(before, 'doc-c').objects.text);
+  });
+});
+
+/** What the test renderer was given for a document, from its parts. */
+async function rendered(
+  assembled: AssembledPublish,
+  fileId: string,
+): Promise<RenderedInput> {
+  const key = document(assembled.manifest, fileId).objects.parts;
+  const found = assembled.parts.find((entry) => entry.key === key);
+  if (!found) {
+    throw new Error('The test expected that document rendered.');
+  }
+  expect(found.key).toBe(
+    htmlKey(
+      document(assembled.manifest, fileId).shortId,
+      await sha256Hex(found.bytes),
+    ),
+  );
+  return JSON.parse(text(found.bytes)) as RenderedInput;
+}
+
+describe('assemblePublish with a renderer of parts', () => {
+  it('renders every document of a first publish, with the links the rule shows', async () => {
+    const { assembled, bucket } = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      links: LINKS,
+      parts: RENDERED,
+    });
+    await expectChecked(assembled, ACCESS);
+    const { manifest, map, parts } = assembled;
+    expect(manifest.versions.renderer).toBe(`${RENDERER_VERSION} parts-test-1`);
+    expect(parts.map((entry) => entry.key)).toEqual(
+      Object.values(manifest.documents)
+        .map((entry) => entry.objects.parts)
+        .sort(),
+    );
+    const alpha = document(manifest, 'doc-a');
+    const beta = document(manifest, 'doc-b');
+    expect(map.documents[alpha.shortId]?.parts).toBe(alpha.objects.parts);
+
+    const forBeta = await rendered(assembled, 'doc-b');
+    expect(forBeta).toEqual({
+      markdown: new TextDecoder().decode(bucket.get(beta.objects.text)),
+      title: 'Beta',
+      links: { [`/d/${alpha.shortId}/`]: `/${alpha.address}/` },
+    });
+    expect((await rendered(assembled, 'doc-a')).links).toEqual({});
+    expect((await rendered(assembled, 'doc-c')).links).toEqual({});
   });
 
-  it('keeps the rendered parts of a document it does not export', async () => {
-    const first = await publishRun({ previous: EMPTY, items: BASE });
-    const gamma = document(first.assembled.manifest, 'doc-c');
-    const parts = htmlKey(gamma.shortId, 'f'.repeat(64));
-    const documents = {
-      ...first.assembled.manifest.documents,
-      'doc-c': { ...gamma, objects: { ...gamma.objects, parts } },
-    };
-    const previous = {
-      ...first.assembled.manifest,
-      documents,
-      store: storeIndexOfDocuments(documents),
-    };
-    const second = await publishRun({ previous, items: BASE }, first.bucket);
-    expect(document(second.assembled.manifest, 'doc-c').objects.parts).toBe(
-      parts,
-    );
-    expect(second.assembled.map.documents[gamma.shortId]?.parts).toBe(parts);
-    // Exported again, it is rendered anew and names no parts until then.
-    const third = await publishRun(
-      { previous, items: changed(BASE, 'doc-c', { modifiedTime: T1 }) },
+  it('renders nothing again over unchanged Drive', async () => {
+    const first = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      links: LINKS,
+      parts: RENDERED,
+    });
+    const second = await publishRun(
+      {
+        previous: first.assembled.manifest,
+        items: BASE,
+        links: LINKS,
+        parts: RENDERED,
+      },
       first.bucket,
     );
+    expect(second.read).toEqual([]);
+    expect(second.assembled.parts).toEqual([]);
+    expect(second.assembled.manifest).toEqual(first.assembled.manifest);
+  });
+
+  it('renders a document again when a link of its may show its target', async () => {
+    const first = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      links: LINKS,
+      parts: RENDERED,
+    });
+    // Beta moves up to the guides, where its move waits for a rule: Alpha's
+    // link to it stays its permanent link. Once the guides' rule names the
+    // team, the move settles, and Alpha's link shows Beta's address.
+    const moved = changed(BASE, 'doc-b', { parents: ['guides'] });
+    const waiting = await publishRun(
+      {
+        previous: first.assembled.manifest,
+        items: moved,
+        links: LINKS,
+        parts: RENDERED,
+      },
+      first.bucket,
+    );
+    expect(waiting.assembled.widened).toEqual(['doc-b']);
+    expect(document(waiting.assembled.manifest, 'doc-a').objects.parts).toBe(
+      document(first.assembled.manifest, 'doc-a').objects.parts,
+    );
+    const confirmed = {
+      ...ACCESS,
+      rules: ACCESS.rules.map((rule) =>
+        rule.folder === 'guides'
+          ? { ...rule, readers: ['*', 'team@example.com'] }
+          : rule,
+      ),
+    };
+    const second = await publishRun(
+      {
+        previous: waiting.assembled.manifest,
+        items: moved,
+        links: LINKS,
+        access: confirmed,
+        parts: RENDERED,
+      },
+      waiting.bucket,
+    );
+    await expectChecked(second.assembled, confirmed);
+    expect(second.assembled.widened).toEqual([]);
+    const { manifest } = second.assembled;
+    const alpha = document(manifest, 'doc-a');
+    const beta = document(manifest, 'doc-b');
+    expect(alpha.objects.text).toBe(
+      document(first.assembled.manifest, 'doc-a').objects.text,
+    );
+    expect((await rendered(second.assembled, 'doc-a')).links).toEqual({
+      [`/d/${beta.shortId}/`]: `/${beta.address}/`,
+    });
+    // Gamma links to Alpha, whose class and address did not change.
+    expect(document(manifest, 'doc-c').objects.parts).toBe(
+      document(first.assembled.manifest, 'doc-c').objects.parts,
+    );
+  });
+
+  it('renders every document again under a new renderer', async () => {
+    const first = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      parts: RENDERED,
+    });
+    const second = await publishRun(
+      {
+        previous: first.assembled.manifest,
+        items: BASE,
+        parts: { ...RENDERED, version: 'test-2' },
+      },
+      first.bucket,
+    );
+    expect(second.read).toHaveLength(3);
+    // The same bytes are written again, so a lost object comes back.
+    expect(second.assembled.parts).toEqual(first.assembled.parts);
+    expect(second.assembled.md.put).toEqual([]);
+    expect(second.assembled.manifest.versions.renderer).toBe(
+      `${RENDERER_VERSION} parts-test-2`,
+    );
+
+    // Without a renderer, no document names parts.
+    const third = await publishRun(
+      { previous: second.assembled.manifest, items: BASE },
+      first.bucket,
+    );
+    expect(third.assembled.parts).toEqual([]);
     expect(
-      document(third.assembled.manifest, 'doc-c').objects.parts,
-    ).toBeUndefined();
+      Object.values(third.assembled.manifest.documents).map(
+        (entry) => entry.objects.parts,
+      ),
+    ).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('showsAddress', () => {
+  it("shows a target whose rules are among the linking document's and whose move does not wait", () => {
+    expect(showsAddress({ rules: ['a', 'b'] }, { rules: ['a'] })).toBe(true);
+    expect(showsAddress({ rules: ['a'] }, { rules: ['a'] })).toBe(true);
+    expect(showsAddress({ rules: [] }, { rules: [] })).toBe(true);
+    expect(showsAddress({ rules: ['a'] }, { rules: ['a', 'b'] })).toBe(false);
+    expect(showsAddress({ rules: [] }, { rules: ['a'] })).toBe(false);
+    // Under no rule, a document is read by admins alone.
+    expect(showsAddress({ rules: ['a'] }, { rules: [] })).toBe(false);
+    expect(
+      showsAddress({ rules: ['a'] }, { rules: ['a'], held: ['g@example.com'] }),
+    ).toBe(false);
   });
 });

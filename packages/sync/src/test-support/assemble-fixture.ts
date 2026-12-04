@@ -14,6 +14,7 @@ import { planFromStore, type StorePlan } from '../planning/store-plan.js';
 import {
   assemblePublish,
   type AssembledPublish,
+  type PartsRenderer,
   RENDERER_VERSION,
 } from '../publisher/assemble.js';
 import type { ConvertedFacts } from '../publisher/document.js';
@@ -80,7 +81,23 @@ export interface RunInput {
   readonly heldBefore?: ReadonlyMap<string, HeldDocument>;
   /** Drop a document's conversion, as a broken step would. */
   readonly lose?: string;
+  readonly parts?: PartsRenderer;
 }
+
+/** What `RENDERED` was given, which its parts are the JSON of. */
+export interface RenderedInput {
+  readonly markdown: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly links: Readonly<Record<string, string>>;
+}
+
+/** A renderer whose parts are the JSON of what it was given. */
+export const RENDERED: PartsRenderer = {
+  version: 'test-1',
+  render: (input) =>
+    Promise.resolve(new TextEncoder().encode(JSON.stringify(input))),
+};
 
 export interface Run {
   readonly plan: StorePlan;
@@ -151,6 +168,7 @@ export async function publishRun(
       read.push(key);
       return Promise.resolve(bucket.get(key));
     },
+    parts: input.parts,
   });
   return { plan, assembled, read: read.sort(), bucket };
 }

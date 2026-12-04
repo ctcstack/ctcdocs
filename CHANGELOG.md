@@ -15,8 +15,19 @@ All three packages share a version and are released together.
   description. Raw HTML keeps only what the converter writes, and no
   element keeps an event handler or an unsafe address.
   `pnpm fixtures:render`, part of `pnpm verify`, renders each of the
-  fixture's Google Docs and compares it with the built page. The publish
-  does not write the parts yet.
+  fixture's Google Docs and compares it with the built page.
+
+- **The publish writes each document's parts (ADR-053).** The write step
+  renders a changed document's parts with its `md/` projection, writes them
+  to `html/<short ID>/<hash>.html` and names them in the manifest and the
+  map. A link to another document shows its address only when the target's
+  rules are among the linking document's and no move of the target waits;
+  any other link, and a link to a folder, stays its permanent link, in the
+  parts and in `md/`. A document is rendered again when what a link of its
+  shows changes, and every document when the platform's release or the code
+  frames' stylesheet does. A stored image is served at its key,
+  `/files/<file ID>/<hash>.<ext>`. The publisher Worker grows to 3.2 MB
+  compressed with the renderer, which needs the Workers Paid plan.
 
 - **The secret scan, ported from gitleaks (ADR-053).**
   `@ctcstack/ctcdocs-sync/scan`, web-standard, scans a file as

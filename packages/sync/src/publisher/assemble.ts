@@ -4,16 +4,21 @@
  * converted.
  *
  * - A document the plan exports takes the facts its conversion returned; one
- *   it keeps takes the facts the current manifest holds, and its rendered
- *   parts. Either way its place comes from the plan.
+ *   it keeps takes the facts the current manifest holds. Either way its place
+ *   comes from the plan.
  * - Readers follow the rules the sync records them by (`documentReaders`),
  *   so a move that would widen them waits for a rule in either pipeline. A
  *   class names the rules on the document's chain and, while a move waits,
  *   the groups it had.
- * - An `md/` object is projected again only when its text, title, class or
- *   short ID changed, when a document it links to has another address, or
- *   when the projection did. Every other document keeps the object it has,
- *   and its text is not read.
+ * - A document's `md/` object and its rendered parts are made again only when
+ *   its text, title, description, class or short ID changed, when a link of
+ *   its shows another address, or when the projection or the renderer did.
+ *   Every other document keeps the objects it has, and its text is not read.
+ * - A link to another document shows that document's address only when the
+ *   target's rules are among the linking document's and no move of the
+ *   target waits; any other stays its permanent link, so neither view names
+ *   an address its reader may not be able to open. A link to a folder stays
+ *   its permanent link.
  *
  * It decides nothing about access on its own: the check step reads what it
  * returns apart from this code before anything is written. Nothing here
@@ -47,15 +52,45 @@ import {
   STORE_MANIFEST_SCHEMA_VERSION,
 } from '../store/manifest.js';
 import { mapOfManifest, parseStoreMap, type StoreMap } from '../store/map.js';
+import { sha256Hex } from '../store/canonical.js';
+import { htmlKey } from '../store/layout.js';
 import { mdHash, type PublishPlan } from '../store/publish.js';
 import type { ConvertedFacts } from './document.js';
 
 /**
- * What renders a document's text: for now its `md/` projection alone; the
- * renderer of its parts joins it in slice 4. A new version projects every
- * document again.
+ * The version of a document's `md/` projection. The manifest records it with
+ * the parts renderer's version, when one renders; a new version of either
+ * makes every document's objects again.
  */
 export const RENDERER_VERSION = `md-${PUBLISHED_MARKDOWN_VERSION}`;
+
+/**
+ * What renders a document's parts (ADR-053), which the publisher passes in:
+ * the site's own pipeline lives with the site, not in the sync.
+ */
+export interface PartsRenderer {
+  /** Changes whenever the bytes it renders could. */
+  readonly version: string;
+  /** The parts object for a document's text. */
+  render(input: {
+    /** The document's text, as `text/` stores it. */
+    readonly markdown: string;
+    readonly title: string;
+    readonly description?: string | undefined;
+    /**
+     * The address each permanent link of the document shows, by its path;
+     * a permanent link not here stays one.
+     */
+    readonly links: Readonly<Record<string, string>>;
+  }): Promise<Uint8Array>;
+}
+
+/** The renderer versions a manifest records. */
+export function rendererVersion(parts: PartsRenderer | undefined): string {
+  return parts === undefined
+    ? RENDERER_VERSION
+    : `${RENDERER_VERSION} parts-${parts.version}`;
+}
 
 /** How many texts the step reads from the bucket at once. */
 const READS_AT_ONCE = 8;
@@ -78,6 +113,8 @@ export interface AssembleInput {
   readonly scanSetup: string | undefined;
   /** A `text/` object's bytes, or `undefined` when the bucket lacks it. */
   readonly readText: (key: string) => Promise<Uint8Array | undefined>;
+  /** The renderer of parts; without one, no document has parts. */
+  readonly parts?: PartsRenderer | undefined;
   /**
    * How the bucket's `md/` objects differ from the current manifest, as the
    * run's store check found them: by short ID, the stale ones, written again,
@@ -95,6 +132,11 @@ export interface AssembledPublish {
   /** Parsed whole. */
   readonly map: StoreMap;
   readonly md: PublishPlan['md'];
+  /** The parts objects this publish rendered, sorted by key. */
+  readonly parts: readonly {
+    readonly key: string;
+    readonly bytes: Uint8Array;
+  }[];
   /** Documents whose move waits for a rule, by Drive file ID, sorted. */
   readonly widened: readonly string[];
 }
@@ -145,30 +187,64 @@ function keptFacts(document: PublishedDocument): ConvertedFacts {
   };
 }
 
-/** The parts a kept document keeps; one the plan exports is rendered anew. */
-function keptParts(document: PublishedDocument | undefined): {
-  parts?: string;
-} {
-  return document?.objects.parts === undefined
-    ? {}
-    : { parts: document.objects.parts };
+/**
+ * Whether a link shows its target's address (ADR-053): the target's rules
+ * are among the linking document's, so whoever reads the one may read the
+ * other whatever groups the rules carry, as the rules on a chain narrow its
+ * readers; and no move of the target waits. A target under no rule is read
+ * by admins alone, so only a document under none shows it.
+ */
+export function showsAddress(linking: StoreClass, target: StoreClass): boolean {
+  if (target.held !== undefined) {
+    return false;
+  }
+  if (target.rules.length === 0) {
+    return linking.rules.length === 0;
+  }
+  const rules = new Set(linking.rules);
+  return target.rules.every((rule) => rules.has(rule));
 }
 
-/** Each permanent link a manifest's documents and section pages answer. */
-function permanentLinks(
-  documents: Iterable<{ shortId: string; address: string }>,
-  folders: Iterable<PublishedFolder>,
-): Record<string, string> {
-  const links: Record<string, string> = {};
-  for (const { shortId, address } of documents) {
-    links[permanentLinkPath(shortId)] = `/${address}/`;
-  }
-  for (const { shortId, address } of folders) {
-    if (shortId !== undefined && address !== undefined) {
-      links[permanentLinkPath(shortId)] = `/${address}/`;
+/**
+ * The address each permanent link of a document shows, by the link rule,
+ * over one manifest's documents and classes.
+ */
+function linkView(
+  documents: Readonly<Record<string, PublishedDocument>>,
+  classes: Readonly<Record<string, StoreClass>>,
+): (document: PublishedDocument) => Record<string, string> {
+  const byShortId = new Map(
+    Object.values(documents).map((document) => [document.shortId, document]),
+  );
+  return (document) => {
+    const linking = classes[document.class];
+    const view: Record<string, string> = {};
+    for (const shortId of document.links.permanent) {
+      const target = byShortId.get(shortId);
+      const targetClass = target && classes[target.class];
+      if (
+        linking !== undefined &&
+        target !== undefined &&
+        targetClass !== undefined &&
+        showsAddress(linking, targetClass)
+      ) {
+        view[permanentLinkPath(shortId)] = `/${target.address}/`;
+      }
     }
-  }
-  return links;
+    return view;
+  };
+}
+
+/** Whether two link views show the same addresses. */
+function sameView(
+  left: Readonly<Record<string, string>>,
+  right: Readonly<Record<string, string>>,
+): boolean {
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => left[key] === right[key])
+  );
 }
 
 /**
@@ -300,14 +376,8 @@ export async function assemblePublish(
       folderPath: selected.path
         .slice(1, -1)
         .map((segment) => parseOrderedLabel(segment).label),
-      // The projection's hash is filled in below.
-      objects: {
-        ...objects,
-        md: '',
-        ...(planned.needsExport
-          ? {}
-          : keptParts(planned.existingRecord?.published)),
-      },
+      // The projection's hash and the parts are filled in below.
+      objects: { ...objects, md: '' },
     };
   }
 
@@ -325,14 +395,14 @@ export async function assemblePublish(
     };
   }
 
-  const md = await projectMd(input, documents, folders);
+  const { md, parts } = await renderDocuments(input, documents, classes);
 
   const manifest = parsePublishedManifest({
     schemaVersion: STORE_MANIFEST_SCHEMA_VERSION,
     versions: {
       converter: CONVERTER_VERSION,
       normalizer: NORMALIZER_VERSION,
-      renderer: RENDERER_VERSION,
+      renderer: rendererVersion(input.parts),
     },
     driveId: input.driveId,
     rootFolderId,
@@ -354,32 +424,30 @@ export async function assemblePublish(
     manifest,
     map: parseStoreMap(mapOfManifest(manifest)),
     md,
+    parts,
     widened: widened.sort(ascending),
   };
 }
 
 /**
- * Fills in each document's `md/` hash, and returns the objects to write and
- * the short IDs whose objects go.
+ * Fills in each document's `md/` hash and parts, and returns the objects to
+ * write and the short IDs whose `md/` objects go.
  */
-async function projectMd(
+async function renderDocuments(
   input: AssembleInput,
   documents: Record<string, PublishedDocument>,
-  folders: Readonly<Record<string, PublishedFolder>>,
-): Promise<PublishPlan['md']> {
-  const { previous, plan } = input;
+  classes: Readonly<Record<string, StoreClass>>,
+): Promise<Pick<AssembledPublish, 'md' | 'parts'>> {
+  const { previous, plan, parts: renderer } = input;
   const current = Object.values(documents);
   const stableSlugs = new Set(current.map((document) => document.address));
-  const links = permanentLinks(current, Object.values(folders));
+  const viewNow = linkView(documents, classes);
   const before = previous
     ? {
         slugs: new Set(
           Object.values(previous.documents).map((document) => document.address),
         ),
-        links: permanentLinks(
-          Object.values(previous.documents),
-          Object.values(previous.folders),
-        ),
+        view: linkView(previous.documents, previous.classes),
       }
     : undefined;
   const exported = new Set(
@@ -387,53 +455,60 @@ async function projectMd(
       .filter((planned) => planned.needsExport)
       .map((planned) => planned.selected.item.id),
   );
-  const reprojectAll = previous?.versions.renderer !== RENDERER_VERSION;
+  const renderAll = previous?.versions.renderer !== rendererVersion(renderer);
   const staleInBucket = new Set(input.bucketMd?.stale ?? []);
 
   const stale = Object.entries(documents).filter(([fileId, document]) => {
     const was = previous?.documents[fileId];
     if (
-      reprojectAll ||
+      renderAll ||
       before === undefined ||
       was === undefined ||
       exported.has(fileId) ||
-      staleInBucket.has(document.shortId)
+      staleInBucket.has(document.shortId) ||
+      (renderer !== undefined && was.objects.parts === undefined)
     ) {
       return true;
     }
     return (
       was.objects.text !== document.objects.text ||
       was.title !== document.title ||
+      was.description !== document.description ||
       was.class !== document.class ||
       was.shortId !== document.shortId ||
-      document.links.permanent.some((shortId) => {
-        const path = permanentLinkPath(shortId);
-        return before.links[path] !== links[path];
-      }) ||
+      !sameView(before.view(was), viewNow(document)) ||
       document.links.addresses.some(
         (address) => before.slugs.has(address) !== stableSlugs.has(address),
       )
     );
   });
-  const projected = new Set(stale.map(([fileId]) => fileId));
+  const rendered = new Set(stale.map(([fileId]) => fileId));
   for (const [fileId, document] of Object.entries(documents)) {
-    if (!projected.has(fileId)) {
+    if (!rendered.has(fileId)) {
       const was = previous?.documents[fileId];
       documents[fileId] = {
         ...document,
-        objects: { ...document.objects, md: was?.objects.md ?? '' },
+        objects: {
+          ...document.objects,
+          md: was?.objects.md ?? '',
+          ...(renderer === undefined || was?.objects.parts === undefined
+            ? {}
+            : { parts: was.objects.parts }),
+        },
       };
     }
   }
 
   const previousMd = previous?.store.md ?? {};
   const put: PublishPlan['md']['put'][number][] = [];
+  const parts: { key: string; bytes: Uint8Array }[] = [];
   await eachAtMost(stale, READS_AT_ONCE, async ([fileId, document]) => {
     const bytes = await input.readText(document.objects.text);
     if (bytes === undefined) {
       throw new Error("A document's text is not in the bucket.");
     }
     const body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const links = viewNow(document);
     const text = new TextEncoder().encode(
       publishedMarkdownBody({
         title: document.title,
@@ -448,9 +523,24 @@ async function projectMd(
       title: document.title,
       shortId: document.shortId,
     });
+    let partsKey: string | undefined;
+    if (renderer !== undefined) {
+      const rendered = await renderer.render({
+        markdown: body,
+        title: document.title,
+        description: document.description,
+        links,
+      });
+      partsKey = htmlKey(document.shortId, await sha256Hex(rendered));
+      parts.push({ key: partsKey, bytes: rendered });
+    }
     documents[fileId] = {
       ...document,
-      objects: { ...document.objects, md: hash },
+      objects: {
+        ...document.objects,
+        md: hash,
+        ...(partsKey === undefined ? {} : { parts: partsKey }),
+      },
     };
     if (
       previousMd[document.shortId] !== hash ||
@@ -470,16 +560,20 @@ async function projectMd(
   put.sort((left, right) =>
     ascending(left.metadata.short_id, right.metadata.short_id),
   );
+  parts.sort((left, right) => ascending(left.key, right.key));
   const kept = new Set(Object.values(documents).map((d) => d.shortId));
   return {
-    put,
-    delete: [
-      ...new Set([
-        ...Object.keys(previousMd),
-        ...(input.bucketMd?.extra ?? []),
-      ]),
-    ]
-      .filter((shortId) => !kept.has(shortId))
-      .sort(ascending),
+    md: {
+      put,
+      delete: [
+        ...new Set([
+          ...Object.keys(previousMd),
+          ...(input.bucketMd?.extra ?? []),
+        ]),
+      ]
+        .filter((shortId) => !kept.has(shortId))
+        .sort(ascending),
+    },
+    parts,
   };
 }

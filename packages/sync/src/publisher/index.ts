@@ -22,7 +22,10 @@ export {
   assemblePublish,
   type AssembledPublish,
   type AssembleInput,
+  type PartsRenderer,
   RENDERER_VERSION,
+  rendererVersion,
+  showsAddress,
 } from './assemble.js';
 export {
   type ConvertedFacts,

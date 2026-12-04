@@ -3,7 +3,8 @@
  * whole publish in `workerd` with local R2 and Workflows. The project is
  * the fixture's, switched to store mode, and its secret scan has one rule
  * more, which one document breaks. `GET /inspect` reports what the bucket
- * holds, by counts and keys, so the test can check the publish.
+ * holds, by counts and keys, so the test can check the publish, the
+ * documents' rendered parts among them.
  * `GET /scan-check` runs the gitleaks port over a made-up page, so the test
  * knows the scan runs in `workerd` as it does in Node. `GET /render-check`
  * renders a document of every kind of block, so the test knows the
@@ -183,9 +184,20 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
     found.pointer.current.manifest,
   );
   const { documents, held } = manifest as {
-    documents: Record<string, unknown>;
+    documents: Record<string, { objects: { parts?: string } }>;
     held: Record<string, { reason: string; detail?: string }>;
   };
+  // The documents whose parts the bucket holds, as the renderer writes them.
+  let rendered = 0;
+  for (const { objects } of Object.values(documents)) {
+    const bytes = objects.parts && (await bucket.get(objects.parts))?.bytes;
+    if (
+      bytes &&
+      new TextDecoder().decode(bytes).startsWith('<template data-part="main">')
+    ) {
+      rendered += 1;
+    }
+  }
   let holdingSecret = 0;
   for (const { key } of (
     await Promise.all(STORE_PREFIXES.map((prefix) => bucket.list(prefix)))
@@ -198,6 +210,7 @@ async function inspect(binding: R2BucketLike): Promise<Response> {
   return Response.json({
     published: true,
     documents: Object.keys(documents).sort(),
+    rendered,
     held,
     holdingSecret,
     check: await checkStore(bucket, index),

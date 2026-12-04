@@ -14,6 +14,7 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 import {
+  type PartsRenderer,
   type PublisherDrive,
   type PublisherSettings,
   type PublishSteps,
@@ -39,6 +40,7 @@ import {
   type PublisherProbeState,
   type WorkflowLike,
 } from './probe.js';
+import { partsRenderer } from './render/parts.js';
 
 interface DurableObjectNamespaceLike {
   idFromName(name: string): unknown;
@@ -85,6 +87,18 @@ const publisherEnvironmentSchema = z.object({
     )
     .pipe(z.array(driveIdentifier)),
 });
+
+/** The site's hostnames: a link to any other opens in a new tab. */
+function siteHostnames(configuration: unknown): string[] {
+  const { deployment } = parseSiteConfiguration(configuration);
+  return [
+    ...new Set(
+      Object.values(deployment.environments).map(
+        (environment) => environment.hostname,
+      ),
+    ),
+  ].sort();
+}
 
 /**
  * What a publish reads of the project: its configuration, which must be in
@@ -248,6 +262,11 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
    * port refuses is refused by every run, which stops before planning.
    */
   let scan: Promise<PublisherScan> | undefined;
+  /**
+   * Built once an isolate, so its code frames' highlighter loads once; a
+   * build that failed is tried again by the next run.
+   */
+  let parts: Promise<PartsRenderer> | undefined;
 
   class Publish extends WorkflowEntrypoint<PublisherEnv, unknown> {
     async run(event: WorkflowEvent<unknown>, step: WorkflowStep) {
@@ -256,6 +275,12 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
         throw new Error("The publisher's CONTENT bucket binding is missing.");
       }
       scan ??= publisherScan(options.scanFiles);
+      parts ??= partsRenderer(siteHostnames(options.configuration)).catch(
+        (error: unknown) => {
+          parts = undefined;
+          throw error;
+        },
+      );
       const result = await runPublish(codedSteps(step), {
         bucket: r2StoreBucket(this.env.CONTENT),
         drive: options.drive(this.env, settings),
@@ -264,6 +289,7 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
         scan: await scan,
         index: indexOf(this.env),
         now: () => new Date(),
+        parts: await parts,
       });
       console.log(JSON.stringify({ event: 'publish', ...result }));
       return result;
