@@ -5,7 +5,7 @@ import {
   MAP_GRACE_MS,
   POINTER_CHECK_MS,
   storeState,
-  type MapCache,
+  type StoreCache,
 } from './state.js';
 import {
   ACCESS,
@@ -17,7 +17,7 @@ import {
 
 const { key: MAP, bytes: MAP_BYTES } = await serializeStoreMap(STORE_MAP);
 
-function memoryCache(): MapCache & { keys: string[] } {
+function memoryCache(): StoreCache & { keys: string[] } {
   const kept = new Map<string, ArrayBuffer>();
   return {
     keys: [],
@@ -46,7 +46,7 @@ describe('storeState', () => {
     events = [];
   });
 
-  const state = (cache?: MapCache) => {
+  const state = (cache?: StoreCache) => {
     const bucket = memoryContent(objects);
     return {
       ...bucket,
@@ -114,7 +114,7 @@ describe('storeState', () => {
   });
 
   it('keeps the map when the cache write fails', async () => {
-    const cache: MapCache = {
+    const cache: StoreCache = {
       match: async () => undefined,
       put: async () => {
         throw new TypeError('refused');

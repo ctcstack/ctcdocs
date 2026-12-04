@@ -33,6 +33,10 @@
   the deployed `access` section and writes the readers it finds as the
   gate's classes; a folder answers as unknown until folder pages are drawn
   from the map, and a file is served by byte range.
+  Revised again 2026-12-04, as the shell landed: the build places slots in
+  one page, its markers and values, and the Worker joins the pieces with
+  the parts and the map's facts without parsing HTML; the page's title is
+  the shell's, so the head part holds no `<title>`.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -439,7 +443,9 @@ converter writes nothing it removes.
 **A document's parts are one object,** each part in a `<template>`, which
 a parser keeps inert: `main`, the body; `contents`, its second- and
 third-level headings as a plain nested list; and `head`, its title and
-description. CI renders each of the fixture's Google Docs and compares the
+description as the head's `meta` lines; the page's `<title>`, which frames
+the title with the site's, is the shell's. No part holds the end tag of a
+template, so the Worker finds each by its place. CI renders each of the fixture's Google Docs and compares the
 body with the page the build makes, apart from images.
 
 A link shows the target's address only when the target's rules are among
@@ -573,6 +579,21 @@ either order.
 - it streams the shell with the document's parts and the navigation drawn
   for the reader's classes, as `private, no-store`. Parts are kept in the
   Cache API by their name once the request is decided.
+
+**The shell is one page the build makes,** at `/_shell/`, only in a store
+project: Starlight's frame and the platform's components, with slots where
+a document's markup and facts go. A marker, an HTML comment, takes markup:
+the head part, the folder trail, the body and the contents list, which the
+build puts in place of the two lists Starlight draws, parsing the page
+there. A value, a bare token, takes text, written escaped, in an element
+or an attribute: the title, when the document was edited, the addresses of
+its projection and its permanent link, and the address the link to report
+a problem names. The Worker cuts the shell at its slots once an isolate and
+joins the pieces, so it parses no HTML; a slot it does not know, or one
+missing, admits no one to a page. Until navigation is drawn per reader,
+the shell's sidebar is the pages the project writes, without previous and
+next links, and its trail names each folder without a link. The page's
+link to the document in Drive comes with the facts of a document's format.
 
 **A store project deploys its own entry point,** `worker/store/index.ts`,
 to the gate a Git project's `worker/index.ts` runs, so neither bundles the

@@ -286,6 +286,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
       ctcdocsRoutes({
         navigation: generatedSidebar,
         accessRules: site.access !== undefined,
+        store: site.content.mode === 'store',
       }),
       starlight(starlightConfiguration),
       // After Starlight, which places its sitemap right after itself, so the

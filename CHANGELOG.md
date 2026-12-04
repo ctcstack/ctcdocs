@@ -17,6 +17,14 @@ All three packages share a version and are released together.
   `pnpm fixtures:render`, part of `pnpm verify`, renders each of the
   fixture's Google Docs and compares it with the built page.
 
+- **A store project's document pages (ADR-053).** The build of a store
+  project makes one page shell, `/_shell/`, with slots for a document's
+  head lines, folder trail, title, body, contents and facts; the site
+  Worker fills it from the parts the publish rendered and the map, for a
+  reader the document's class admits, and keeps the parts in the Cache API
+  by name. The renderer's head part leaves the page's `<title>` to the
+  shell, which frames it with the site's title as the build does.
+
 - **The site Worker reads a store project's bucket (ADR-053).** A store
   project deploys `worker/store/index.ts`, the gate a Git project runs,
   binding its bucket as `CONTENT` and aliasing `ctcdocs-site-configuration`
@@ -27,7 +35,7 @@ All three packages share a version and are released together.
   Markdown projection while it carries the hash the map names, and the
   files it shows; a permanent link or an old address leads to the
   document. A document the reader may not read answers as an unknown
-  address. Its page comes with the shell. `@ctcstack/ctcdocs-core` gains
+  address. `@ctcstack/ctcdocs-core` gains
   the web-standard entry `@ctcstack/ctcdocs-core/access-configuration`.
 
 - **The publish writes each document's parts (ADR-053).** The write step

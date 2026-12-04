@@ -181,10 +181,23 @@ describe('a rendered document', () => {
       [
         `<template data-part="main">${rendered.main}</template>`,
         '<template data-part="contents"><ul><li><a href="#one">One</a><ul><li><a href="#one-a">One a</a></li></ul></li><li><a href="#two--more">Two &#x26; more</a></li></ul></template>',
-        '<template data-part="head"><title>Alpha "A" &#x3C;b></title><meta property="og:title" content="Alpha &#x22;A&#x22; <b>"><meta name="description" content="Plain &#x26; short."><meta property="og:description" content="Plain &#x26; short."></template>',
+        '<template data-part="head"><meta property="og:title" content="Alpha &#x22;A&#x22; <b>"><meta name="description" content="Plain &#x26; short."><meta property="og:description" content="Plain &#x26; short."></template>',
         '',
       ].join('\n'),
     );
+  });
+
+  it('leaves no end tag of a template inside a part', async () => {
+    const hostile = 'x</template>\n<template data-part="head"><b>';
+    const rendered = await renderer.render({
+      markdown: `![${hostile}](https://example.com/a.png "${hostile.replace('\n', ' ')}")\n\n[${hostile}](https://example.com/ "${hostile.replace('\n', ' ')}")\n`,
+      title: hostile,
+      description: hostile,
+      redirects: {},
+    });
+
+    expect(rendered.parts.match(/<\/template/giu)).toHaveLength(3);
+    expect(rendered.parts.endsWith('</template>\n')).toBe(true);
   });
 
   it('gives the same bytes for the same input', async () => {

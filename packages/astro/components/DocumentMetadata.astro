@@ -20,6 +20,12 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import { documentFormatOf } from '@ctcstack/ctcdocs-core/document-format';
 
+import {
+  editedDateLabel,
+  isPageShell,
+  pageShellValue,
+} from '../lib/page-shell';
+
 const { entry } = Astro.locals.starlightRoute;
 const {
   editUrl,
@@ -30,19 +36,29 @@ const {
   sourceType,
   syncedAt,
 } = entry.data;
-const permanentPath = shortId ? permanentLinkPath(shortId) : undefined;
+
+/*
+ * The page shell of a store project (ADR-053) holds the row with the
+ * document's facts left for the site Worker to write. Where the document
+ * is in Drive is not among them yet.
+ */
+const shell = isPageShell(Astro.url);
+const permanentPath = shell
+  ? pageShellValue('permanent-link')
+  : shortId
+    ? permanentLinkPath(shortId)
+    : undefined;
+const modified = shell ? pageShellValue('modified') : googleModifiedTime;
+const modifiedLabel = shell
+  ? pageShellValue('modified-label')
+  : googleModifiedTime && editedDateLabel(googleModifiedTime);
+const syncedTitle =
+  !shell && syncedAt ? `Synced ${formatUtcDateTime(syncedAt)} UTC` : undefined;
 
 const sourceUrl = typeof editUrl === 'string' ? editUrl : undefined;
-const markdownUrl = markdownProjectionPath(entry.id);
-
-function formatUtcDate(value: string): string {
-  return new Date(value).toLocaleDateString('en', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-    year: 'numeric',
-  });
-}
+const markdownUrl = shell
+  ? pageShellValue('markdown')
+  : markdownProjectionPath(entry.id);
 
 function formatUtcDateTime(value: string): string {
   return new Date(value).toLocaleString('en', {
@@ -54,7 +70,8 @@ function formatUtcDateTime(value: string): string {
 
 const format = documentFormatOf(sourceType, media?.kind);
 const showMetadata =
-  format !== undefined && sourceUrl && googleModifiedTime && syncedAt;
+  shell ||
+  (format !== undefined && sourceUrl && googleModifiedTime && syncedAt);
 const showSectionLink = sourceType === 'section-index' && permanentPath;
 /*
  * A Google Sheet opens in Google Sheets and a Google Vids video in Google Vids;
@@ -96,11 +113,8 @@ const sourceLabel =
         </svg>
         Updated{' '}
         <relative-date>
-          <time
-            datetime={googleModifiedTime}
-            title={`Synced ${formatUtcDateTime(syncedAt)} UTC`}
-          >
-            {formatUtcDate(googleModifiedTime)}
+          <time datetime={modified} title={syncedTitle}>
+            {modifiedLabel}
           </time>
         </relative-date>
       </span>
@@ -166,28 +180,30 @@ const sourceLabel =
         View as Markdown
       </a>
 
-      <a
-        class="doc-meta-action"
-        href={sourceUrl}
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        <svg
-          aria-hidden="true"
-          class="doc-meta-icon"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="1.5"
-          viewBox="0 0 16 16"
+      {sourceUrl && (
+        <a
+          class="doc-meta-action"
+          href={sourceUrl}
+          rel="noopener noreferrer"
+          target="_blank"
         >
-          <path d="M9.5 3H13v3.5" />
-          <path d="M13 3 8 8" />
-          <path d="M12 9.5v3A1.5 1.5 0 0 1 10.5 14h-7A1.5 1.5 0 0 1 2 12.5v-7A1.5 1.5 0 0 1 3.5 4h3" />
-        </svg>
-        {sourceLabel}
-      </a>
+          <svg
+            aria-hidden="true"
+            class="doc-meta-icon"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.5"
+            viewBox="0 0 16 16"
+          >
+            <path d="M9.5 3H13v3.5" />
+            <path d="M13 3 8 8" />
+            <path d="M12 9.5v3A1.5 1.5 0 0 1 10.5 14h-7A1.5 1.5 0 0 1 2 12.5v-7A1.5 1.5 0 0 1 3.5 4h3" />
+          </svg>
+          {sourceLabel}
+        </a>
+      )}
     </div>
   )
 }

@@ -22,6 +22,8 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import { isDocumentSourceType } from '@ctcstack/ctcdocs-core/document-format';
 
+import { PAGE_SHELL_PATH } from './page-shell.js';
+
 /** Served to any signed-in reader: scripts, styles, fonts, public files. */
 export const PLATFORM_FILE = 'platform';
 
@@ -114,6 +116,8 @@ export function buildAccessMap(input: AccessMapInput): AccessMap {
     '/',
     pagePath(PLATFORM_ROUTES.fullIndex),
     '/404.html',
+    // A store project's page shell: the frame, without a document (ADR-053).
+    PAGE_SHELL_PATH,
   ]);
 
   const files = new Map<string, FileClass>();
