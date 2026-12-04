@@ -434,7 +434,10 @@ front matter. The text is scanned a second time as plain text (ADR-055). The
 title and the description, which the manifest keeps, are lines 1 and 2 of
 `<file ID>.title.txt` beside it, and a finding there is named as in the title
 or in the description. A finding holds the document back as `secret-found`,
-and the step writes nothing of it. The hold's `scan` digests the port's own
+and the step writes nothing of it. A folder's name is part of every address
+below it and of the navigation, which no document owns: the plan scans each
+new or changed one as `<folder ID>.name.txt`, and a finding stops the run, as
+the sync's scan before the commit does. The hold's `scan` digests the port's own
 version, the `gitleaks` release it follows and the project's two files. The
 plan records it in the run's state, so every step of a run plans with one
 setup, and a step whose Worker carries another stops the run.

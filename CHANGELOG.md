@@ -19,7 +19,8 @@ All three packages share a version and are released together.
   publish step scans what it would add, before it writes anything: its text,
   a second time as plain text, its title and description, and its new files,
   under the paths a Git project writes them to, so allowlists and
-  `.gitleaksignore` fingerprints mean the same in both modes. A finding holds
+  `.gitleaksignore` fingerprints mean the same in both modes. A finding in a
+  new or changed folder name stops the run, as it does in the sync. A finding holds
   the document back as `secret-found`: the published version stays, a new
   one is left out, and the hold is kept without export until Drive or the
   scan's setup changes. A store-mode project's `wrangler.publisher.jsonc`

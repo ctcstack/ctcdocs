@@ -356,26 +356,54 @@ describe('the secret scan in a publish run', () => {
     );
   });
 
+  it('stops the run for a finding in a new or changed folder name', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const named = (name: string) =>
+      BASE.map((entry) => (entry.id === 'team' ? { ...entry, name } : entry));
+    const noRule = {
+      configuration: '[extend]\nuseDefault = true\n',
+      ignore: '',
+    };
+    // Published before the rule existed: an unchanged name is not scanned.
+    await run(
+      bucket,
+      { ...BASE_CASE, listings: [named(`Team ${FLAGGED}`)] },
+      'run-1',
+      noRule,
+    );
+    const again = await run(
+      bucket,
+      { ...BASE_CASE, listings: [named(`Team ${FLAGGED}`)] },
+      'run-2',
+    );
+    expect(again.exported).toEqual([]);
+
+    const before = (await published(bucket)).key;
+    await expect(
+      run(
+        bucket,
+        { ...BASE_CASE, listings: [named(`Crew ${FLAGGED}`)] },
+        'run-3',
+      ),
+    ).rejects.toThrow(new PublishStepError('secret-in-folder-name'));
+    expect((await published(bucket)).key).toBe(before);
+  });
+
   it('stops when the project exempts a file it would scan', async () => {
     const bucket = memoryStoreBucket(() => NOW);
     const drive = caseDrive(BASE_CASE);
     const common = { bucket, settings: SETTINGS, runId: 'run-1' };
     const exempting = await publisherScan({
-      configuration: `${SCAN_FILES.configuration}\n[[allowlists]]\npaths = ['''_generated/''']\n`,
+      configuration: `${SCAN_FILES.configuration}\n[[allowlists]]\npaths = ['''_generated/doc-a\\.md$''']\n`,
       ignore: '',
     });
-    const { exports } = await planPublish({
-      ...common,
-      drive,
-      scan: exempting,
-      now: NOW,
-    });
+    await planPublish({ ...common, drive, scan: exempting, now: NOW });
 
     await expect(
       publishDocument({
         ...common,
         drive,
-        fileId: exports[0]?.fileId ?? '',
+        fileId: 'doc-a',
         holds: {},
         scan: exempting,
       }),
