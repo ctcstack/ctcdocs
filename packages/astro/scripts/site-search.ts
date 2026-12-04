@@ -23,25 +23,42 @@ export type SiteSearchAnswer =
   | { readonly kind: 'limited' }
   | { readonly kind: 'unavailable' };
 
-/** A path on this site: never another origin, a scheme or a protocol-relative one. */
-const onThisSite = (href: string) =>
-  href.startsWith('/') && !href.startsWith('//') && !href.includes('\\');
+/** A base no link resolves to unless it stays on the page's own site. */
+const BASE = 'https://site.invalid';
+
+/**
+ * The link as a path on this site, parsed as the browser will parse it;
+ * nothing for another origin, a scheme or a protocol-relative address.
+ */
+function onThisSite(href: string): string | undefined {
+  if (!href.startsWith('/')) {
+    return undefined;
+  }
+  let url: URL;
+  try {
+    url = new URL(href, BASE);
+  } catch {
+    return undefined;
+  }
+  // A path normalized to start with two slashes would leave the site.
+  if (url.origin !== BASE || url.pathname.startsWith('//')) {
+    return undefined;
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}
 
 function hitOf(value: unknown): SiteSearchHit | undefined {
   if (typeof value !== 'object' || value === null) {
     return undefined;
   }
   const { title, href, excerpt } = value as Record<string, unknown>;
-  if (
-    typeof title !== 'string' ||
-    typeof href !== 'string' ||
-    !onThisSite(href)
-  ) {
+  const path = typeof href === 'string' ? onThisSite(href) : undefined;
+  if (typeof title !== 'string' || path === undefined) {
     return undefined;
   }
   return typeof excerpt === 'string' && excerpt.length > 0
-    ? { title, href, excerpt }
-    : { title, href };
+    ? { title, href: path, excerpt }
+    : { title, href: path };
 }
 
 /** The Worker's answer to a query; an aborted search rejects. */

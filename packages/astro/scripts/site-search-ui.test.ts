@@ -26,6 +26,10 @@ function mounted(fetcher: typeof fetch) {
   const form = frame.querySelector('form') as HTMLFormElement;
   return {
     frame,
+    clear: () =>
+      (
+        frame.querySelector('.pagefind-ui__search-clear') as HTMLButtonElement
+      ).dispatchEvent(new view.Event('click')),
     search: async (query: string) => {
       input.value = query;
       form.dispatchEvent(new view.Event('submit'));
@@ -88,8 +92,8 @@ describe('mountSiteSearch', () => {
     expect(await message(answering(200, { results: [] }))).toBe(
       'Nothing for plan',
     );
-    expect(await message(answering(429, 'Too many'))).toMatch(/Too many/u);
-    expect(await message(answering(503, 'Down'))).toMatch(/unavailable/u);
+    expect(await message(answering(429, 'Too many'))).toBe('Search failed');
+    expect(await message(answering(503, 'Down'))).toBe('Search failed');
   });
 
   it('asks nothing for an empty query and hides the drawer', async () => {
@@ -105,5 +109,21 @@ describe('mountSiteSearch', () => {
         .querySelector('.pagefind-ui__drawer')
         ?.classList.contains('pagefind-ui__hidden'),
     ).toBe(true);
+  });
+
+  it('asks again after a failure, and clears its message with the form', async () => {
+    let asked = 0;
+    const { frame, search, clear } = mounted((async () => {
+      asked += 1;
+      return new Response('Too many', { status: 429 });
+    }) as unknown as typeof fetch);
+    const drawer = () => frame.querySelector('.pagefind-ui__drawer')?.classList;
+    await search('plan');
+    await search('plan');
+    expect(asked).toBe(2);
+    expect(drawer()?.contains('pagefind-ui__hidden')).toBe(false);
+    clear();
+    expect(drawer()?.contains('pagefind-ui__hidden')).toBe(true);
+    expect(frame.querySelector('.pagefind-ui__message')?.textContent).toBe('');
   });
 });

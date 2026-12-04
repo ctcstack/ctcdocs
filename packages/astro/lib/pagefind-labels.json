@@ -1,0 +1,442 @@
+{
+  "af": {
+    "placeholder": "Soek",
+    "search_label": "Soek hierdie webwerf",
+    "clear_search": "Opruim",
+    "searching": "Soek vir [SEARCH_TERM]",
+    "zero_results": "Geen resultate vir [SEARCH_TERM]",
+    "one_result": "[COUNT] resultate vir [SEARCH_TERM]",
+    "many_results": "[COUNT] resultate vir [SEARCH_TERM]",
+    "error_search": "Soek het misluk"
+  },
+  "ar": {
+    "placeholder": "بحث",
+    "search_label": "ابحث في هذا الموقع",
+    "clear_search": "امسح",
+    "searching": "يبحث عن [SEARCH_TERM]...",
+    "zero_results": "لا توجد نتائج ل [SEARCH_TERM]",
+    "one_result": "[COUNT] نتيجة ل [SEARCH_TERM]",
+    "many_results": "[COUNT] نتائج ل [SEARCH_TERM]",
+    "error_search": "فشل البحث"
+  },
+  "bn": {
+    "placeholder": "অনুসন্ধান করুন",
+    "search_label": "এই ওয়েবসাইটে অনুসন্ধান করুন",
+    "clear_search": "মুছে ফেলুন",
+    "searching": "অনুসন্ধান চলছে [SEARCH_TERM]...",
+    "zero_results": "[SEARCH_TERM] এর জন্য কিছু খুঁজে পাওয়া যায়নি",
+    "one_result": "[COUNT]-টি ফলাফল পাওয়া গিয়েছে [SEARCH_TERM] এর জন্য",
+    "many_results": "[COUNT]-টি ফলাফল পাওয়া গিয়েছে [SEARCH_TERM] এর জন্য",
+    "error_search": "অনুসন্ধান ব্যর্থ"
+  },
+  "ca": {
+    "placeholder": "Cerca",
+    "search_label": "Cerca en aquest lloc",
+    "clear_search": "Netejar",
+    "searching": "Cercant [SEARCH_TERM]...",
+    "zero_results": "No es van trobar resultats per [SEARCH_TERM]",
+    "one_result": "[COUNT] resultat trobat per [SEARCH_TERM]",
+    "many_results": "[COUNT] resultats trobats per [SEARCH_TERM]",
+    "error_search": "Error en la cerca"
+  },
+  "cs": {
+    "placeholder": "Hledat",
+    "search_label": "Prohledat tuto stránku",
+    "clear_search": "Smazat",
+    "searching": "Hledám [SEARCH_TERM]...",
+    "zero_results": "Žádné výsledky pro [SEARCH_TERM]",
+    "one_result": "[COUNT] výsledek pro [SEARCH_TERM]",
+    "many_results": "[COUNT] výsledků pro [SEARCH_TERM]",
+    "error_search": "Hledání selhalo"
+  },
+  "da": {
+    "placeholder": "Søg",
+    "search_label": "Søg på dette website",
+    "clear_search": "Nulstil",
+    "searching": "Søger efter [SEARCH_TERM]...",
+    "zero_results": "Ingen resultater for [SEARCH_TERM]",
+    "one_result": "[COUNT] resultat for [SEARCH_TERM]",
+    "many_results": "[COUNT] resultater for [SEARCH_TERM]",
+    "error_search": "Søgning mislykkedes"
+  },
+  "de": {
+    "placeholder": "Suche",
+    "search_label": "Suche diese Seite",
+    "clear_search": "Löschen",
+    "searching": "Suche nach [SEARCH_TERM] …",
+    "zero_results": "Keine Ergebnisse für [SEARCH_TERM]",
+    "one_result": "[COUNT] Ergebnis für [SEARCH_TERM]",
+    "many_results": "[COUNT] Ergebnisse für [SEARCH_TERM]",
+    "error_search": "Suche fehlgeschlagen"
+  },
+  "el": {
+    "placeholder": "Αναζήτηση",
+    "search_label": "Αναζήτηση σε αυτόν τον ιστότοπο",
+    "clear_search": "Καθαρισμός",
+    "searching": "Αναζήτηση για [SEARCH_TERM]...",
+    "zero_results": "Δεν βρέθηκαν αποτελέσματα για [SEARCH_TERM]",
+    "one_result": "[COUNT] αποτέλεσμα για [SEARCH_TERM]",
+    "many_results": "[COUNT] αποτελέσματα για [SEARCH_TERM]",
+    "error_search": "Η αναζήτηση απέτυχε"
+  },
+  "en": {
+    "placeholder": "Search",
+    "search_label": "Search this site",
+    "clear_search": "Clear",
+    "searching": "Searching for [SEARCH_TERM]...",
+    "zero_results": "No results for [SEARCH_TERM]",
+    "one_result": "[COUNT] result for [SEARCH_TERM]",
+    "many_results": "[COUNT] results for [SEARCH_TERM]",
+    "error_search": "Search failed"
+  },
+  "es": {
+    "placeholder": "Buscar",
+    "search_label": "Buscar en este sitio",
+    "clear_search": "Limpiar",
+    "searching": "Buscando [SEARCH_TERM]...",
+    "zero_results": "No se encontraron resultados para [SEARCH_TERM]",
+    "one_result": "[COUNT] resultado encontrado para [SEARCH_TERM]",
+    "many_results": "[COUNT] resultados encontrados para [SEARCH_TERM]",
+    "error_search": "Error en la búsqueda"
+  },
+  "eu": {
+    "placeholder": "Bilatu",
+    "search_label": "Bilatu",
+    "clear_search": "Garbitu",
+    "searching": "[SEARCH_TERM] bilatzen...",
+    "zero_results": "Ez dago emaitzarik [SEARCH_TERM] bilaketarentzat",
+    "one_result": "Emaitza bat [COUNT] [SEARCH_TERM] bilaketarentzat",
+    "many_results": "[COUNT] emaitza [SEARCH_TERM] bilaketarentzat",
+    "error_search": "Bilaketak huts egin du"
+  },
+  "fa": {
+    "placeholder": "جستجو",
+    "search_label": "جستجو در سایت",
+    "clear_search": "پاکسازی",
+    "searching": "در حال جستجوی [SEARCH_TERM]...",
+    "zero_results": "نتیجه‌ای برای [SEARCH_TERM] یافت نشد",
+    "one_result": "[COUNT] نتیجه برای [SEARCH_TERM] یافت شد",
+    "many_results": "[COUNT] نتیجه برای [SEARCH_TERM] یافت شد",
+    "error_search": "جستجو ناموفق بود"
+  },
+  "fi": {
+    "placeholder": "Haku",
+    "search_label": "Hae tältä sivustolta",
+    "clear_search": "Tyhjennä",
+    "searching": "Haetaan [SEARCH_TERM]...",
+    "zero_results": "Ei tuloksia haulle [SEARCH_TERM]",
+    "one_result": "[COUNT] tulos haulle [SEARCH_TERM]",
+    "many_results": "[COUNT] tulosta haulle [SEARCH_TERM]",
+    "error_search": "Haku epäonnistui"
+  },
+  "fr": {
+    "placeholder": "Rechercher",
+    "search_label": "Recherche sur ce site",
+    "clear_search": "Nettoyer",
+    "searching": "Recherche [SEARCH_TERM]...",
+    "zero_results": "Pas de résultat pour [SEARCH_TERM]",
+    "one_result": "[COUNT] résultat pour [SEARCH_TERM]",
+    "many_results": "[COUNT] résultats pour [SEARCH_TERM]",
+    "error_search": "Échec de la recherche"
+  },
+  "gl": {
+    "placeholder": "Buscar",
+    "search_label": "Buscar neste sitio",
+    "clear_search": "Limpar",
+    "searching": "Buscando [SEARCH_TERM]...",
+    "zero_results": "Non se atoparon resultados para [SEARCH_TERM]",
+    "one_result": "[COUNT] resultado atopado para [SEARCH_TERM]",
+    "many_results": "[COUNT] resultados atopados para [SEARCH_TERM]",
+    "error_search": "Erro na busca"
+  },
+  "he": {
+    "placeholder": "חיפוש",
+    "search_label": "חיפוש באתר זה",
+    "clear_search": "ניקוי",
+    "searching": "מחפש את [SEARCH_TERM]...",
+    "zero_results": "לא נמצאו תוצאות עבור [SEARCH_TERM]",
+    "one_result": "נמצאה תוצאה אחת עבור [SEARCH_TERM]",
+    "many_results": "נמצאו [COUNT] תוצאות עבור [SEARCH_TERM]",
+    "error_search": "החיפוש נכשל"
+  },
+  "hi": {
+    "placeholder": "खोजें",
+    "search_label": "इस साइट में खोजें",
+    "clear_search": "साफ करें",
+    "searching": "[SEARCH_TERM] की खोज की जा रही है...",
+    "zero_results": "कोई परिणाम [SEARCH_TERM] के लिए नहीं मिला",
+    "one_result": "[COUNT] परिणाम [SEARCH_TERM] के लिए मिला",
+    "many_results": "[COUNT] परिणाम [SEARCH_TERM] के लिए मिले",
+    "error_search": "खोज विफल"
+  },
+  "hr": {
+    "placeholder": "Traži",
+    "search_label": "Pretraži ovu stranicu",
+    "clear_search": "Očisti",
+    "searching": "Pretražujem [SEARCH_TERM]...",
+    "zero_results": "Nema rezultata za [SEARCH_TERM]",
+    "one_result": "[COUNT] rezultat za [SEARCH_TERM]",
+    "many_results": "[COUNT] rezultata za [SEARCH_TERM]",
+    "error_search": "Pretraga nije uspjela"
+  },
+  "hu": {
+    "placeholder": "Keresés",
+    "search_label": "Keresés az oldalon",
+    "clear_search": "Törlés",
+    "searching": "Keresés a(z) [SEARCH_TERM] kifejezésre...",
+    "zero_results": "Nincs találat a(z) [SEARCH_TERM] kifejezésre",
+    "one_result": "[COUNT] db találat a(z) [SEARCH_TERM] kifejezésre",
+    "many_results": "[COUNT] db találat a(z) [SEARCH_TERM] kifejezésre",
+    "error_search": "A keresés sikertelen"
+  },
+  "id": {
+    "placeholder": "Cari",
+    "search_label": "Telusuri situs ini",
+    "clear_search": "Bersihkan",
+    "searching": "Mencari [SEARCH_TERM]...",
+    "zero_results": "[SEARCH_TERM] tidak ditemukan",
+    "one_result": "Ditemukan [COUNT] hasil untuk [SEARCH_TERM]",
+    "many_results": "Ditemukan [COUNT] hasil untuk [SEARCH_TERM]",
+    "error_search": "Pencarian gagal"
+  },
+  "it": {
+    "placeholder": "Cerca",
+    "search_label": "Cerca nel sito",
+    "clear_search": "Cancella la cronologia",
+    "searching": "Cercando [SEARCH_TERM]...",
+    "zero_results": "Nessun risultato per [SEARCH_TERM]",
+    "one_result": "[COUNT] risultato per [SEARCH_TERM]",
+    "many_results": "[COUNT] risultati per [SEARCH_TERM]",
+    "error_search": "Ricerca fallita"
+  },
+  "ja": {
+    "placeholder": "検索",
+    "search_label": "このサイトを検索",
+    "clear_search": "クリア",
+    "searching": "[SEARCH_TERM]を検索しています",
+    "zero_results": "[SEARCH_TERM]の検索に一致する情報はありませんでした",
+    "one_result": "[SEARCH_TERM]の[COUNT]件の検索結果",
+    "many_results": "[SEARCH_TERM]の[COUNT]件の検索結果",
+    "error_search": "検索に失敗しました"
+  },
+  "ko": {
+    "placeholder": "검색어",
+    "search_label": "사이트 검색",
+    "clear_search": "비우기",
+    "searching": "[SEARCH_TERM] 검색 중...",
+    "zero_results": "[SEARCH_TERM]에 대한 결과 없음",
+    "one_result": "[SEARCH_TERM]에 대한 결과 [COUNT]건",
+    "many_results": "[SEARCH_TERM]에 대한 결과 [COUNT]건",
+    "error_search": "검색 실패"
+  },
+  "mi": {
+    "placeholder": "Rapu",
+    "search_label": "Rapu",
+    "clear_search": "Whakakore",
+    "searching": "Rapu ki [SEARCH_TERM]...",
+    "zero_results": "Otinga kore ki [SEARCH_TERM]",
+    "one_result": "[COUNT] otinga ki [SEARCH_TERM]",
+    "many_results": "[COUNT] otinga ki [SEARCH_TERM]",
+    "error_search": "Kāore i eke te rapu"
+  },
+  "my": {
+    "placeholder": "ရှာရန်",
+    "search_label": "ဤဆိုက်တွင်ရှာဖွေပါ။",
+    "clear_search": "ရှာဖွေမှုကို ရှင်းလင်းပါ။",
+    "searching": "[SEARCH_TERM] ကို ရှာဖွေနေသည်...",
+    "zero_results": "[SEARCH_TERM] အတွက် ရလဒ်များ မရှိပါ",
+    "one_result": "[SEARCH_TERM] အတွက် ရလဒ် [COUNT]",
+    "many_results": "[SEARCH_TERM] အတွက် ရလဒ် [COUNT] ခု",
+    "error_search": "ရှာဖွေမှု မအောင်မြင်ပါ"
+  },
+  "nb": {
+    "placeholder": "Søk",
+    "search_label": "Søk på denne siden",
+    "clear_search": "Fjern",
+    "searching": "Søker etter [SEARCH_TERM]",
+    "zero_results": "Ingen resultater for [SEARCH_TERM]",
+    "one_result": "[COUNT] resultat for [SEARCH_TERM]",
+    "many_results": "[COUNT] resultater for [SEARCH_TERM]",
+    "error_search": "Søk feilet"
+  },
+  "nl": {
+    "placeholder": "Zoeken",
+    "search_label": "Doorzoek deze site",
+    "clear_search": "Reset",
+    "searching": "Zoeken naar [SEARCH_TERM]...",
+    "zero_results": "Geen resultaten voor [SEARCH_TERM]",
+    "one_result": "[COUNT] resultaat voor [SEARCH_TERM]",
+    "many_results": "[COUNT] resultaten voor [SEARCH_TERM]",
+    "error_search": "Zoeken mislukt"
+  },
+  "nn": {
+    "placeholder": "Søk",
+    "search_label": "Søk på denne sida",
+    "clear_search": "Fjern",
+    "searching": "Søker etter [SEARCH_TERM]",
+    "zero_results": "Ingen resultat for [SEARCH_TERM]",
+    "one_result": "[COUNT] resultat for [SEARCH_TERM]",
+    "many_results": "[COUNT] resultat for [SEARCH_TERM]",
+    "error_search": "Søk feila"
+  },
+  "no": {
+    "placeholder": "Søk",
+    "search_label": "Søk på denne siden",
+    "clear_search": "Fjern",
+    "searching": "Søker etter [SEARCH_TERM]",
+    "zero_results": "Ingen resultater for [SEARCH_TERM]",
+    "one_result": "[COUNT] resultat for [SEARCH_TERM]",
+    "many_results": "[COUNT] resultater for [SEARCH_TERM]",
+    "error_search": "Søk feilet"
+  },
+  "pl": {
+    "placeholder": "Szukaj",
+    "search_label": "Przeszukaj tę stronę",
+    "clear_search": "Wyczyść",
+    "searching": "Szukam [SEARCH_TERM]...",
+    "zero_results": "Brak wyników dla [SEARCH_TERM]",
+    "one_result": "[COUNT] wynik dla [SEARCH_TERM]",
+    "many_results": "[COUNT] wyników dla [SEARCH_TERM]",
+    "error_search": "Wyszukiwanie nie powiodło się"
+  },
+  "pt": {
+    "placeholder": "Pesquisar",
+    "search_label": "Pesquisar",
+    "clear_search": "Limpar",
+    "searching": "Pesquisando por [SEARCH_TERM]...",
+    "zero_results": "Nenhum resultado encontrado para [SEARCH_TERM]",
+    "one_result": "[COUNT] resultado encontrado para [SEARCH_TERM]",
+    "many_results": "[COUNT] resultados encontrados para [SEARCH_TERM]",
+    "error_search": "Falha na pesquisa"
+  },
+  "ro": {
+    "placeholder": "Căutare",
+    "search_label": "Căutați în acest site",
+    "clear_search": "Ştergeţi",
+    "searching": "Se caută după: [SEARCH_TERM]...",
+    "zero_results": "Niciun rezultat pentru [SEARCH_TERM]",
+    "one_result": "[COUNT] rezultat pentru [SEARCH_TERM]",
+    "many_results": "[COUNT] rezultate pentru [SEARCH_TERM]",
+    "error_search": "Căutarea a eșuat"
+  },
+  "ru": {
+    "placeholder": "Поиск",
+    "search_label": "Поиск по сайту",
+    "clear_search": "Очистить поле",
+    "searching": "Поиск по запросу: [SEARCH_TERM]",
+    "zero_results": "Ничего не найдено по запросу: [SEARCH_TERM]",
+    "one_result": "[COUNT] результат по запросу: [SEARCH_TERM]",
+    "many_results": "[COUNT] результатов по запросу: [SEARCH_TERM]",
+    "error_search": "Ошибка поиска"
+  },
+  "sr": {
+    "placeholder": "Претрага",
+    "search_label": "Претрага сајта",
+    "clear_search": "Брисање",
+    "searching": "Претрага термина [SEARCH_TERM]...",
+    "zero_results": "Нема резултата за [SEARCH_TERM]",
+    "one_result": "[COUNT] резултата за [SEARCH_TERM]",
+    "many_results": "[COUNT] резултата за [SEARCH_TERM]",
+    "error_search": "Претрага није успела"
+  },
+  "sv": {
+    "placeholder": "Sök",
+    "search_label": "Sök på denna sida",
+    "clear_search": "Rensa",
+    "searching": "Söker efter [SEARCH_TERM]...",
+    "zero_results": "[SEARCH_TERM] gav inga träffar",
+    "one_result": "[SEARCH_TERM] gav [COUNT] träff",
+    "many_results": "[SEARCH_TERM] gav [COUNT] träffar",
+    "error_search": "Sökningen misslyckades"
+  },
+  "sw": {
+    "placeholder": "Tafuta",
+    "search_label": "Tafuta tovuti hii",
+    "clear_search": "Futa",
+    "searching": "Kutafuta [SEARCH_TERM]...",
+    "zero_results": "Hakuna matokeo ya [SEARCH_TERM]",
+    "one_result": "Tokeo [COUNT] la [SEARCH_TERM]",
+    "many_results": "Matokeo [COUNT] ya [SEARCH_TERM]",
+    "error_search": "Utafutaji umeshindwa"
+  },
+  "ta": {
+    "placeholder": "தேடுக",
+    "search_label": "இந்த தளத்தில் தேடுக",
+    "clear_search": "அழிக்குக",
+    "searching": "[SEARCH_TERM] தேடப்படுகின்றது",
+    "zero_results": "[SEARCH_TERM] க்கான முடிவுகள் இல்லை",
+    "one_result": "[SEARCH_TERM] க்கான முடிவு",
+    "many_results": "[SEARCH_TERM] க்கான [COUNT] முடிவுகள்",
+    "error_search": "தேடல் தோல்வி"
+  },
+  "th": {
+    "placeholder": "ค้นหา",
+    "search_label": "ค้นหาบนเว็บไซต์",
+    "clear_search": "ล้าง",
+    "searching": "กำลังค้นหา [SEARCH_TERM]...",
+    "zero_results": "ไม่พบผลลัพธ์สำหรับ [SEARCH_TERM]",
+    "one_result": "พบ [COUNT] ผลการค้นหาสำหรับ [SEARCH_TERM]",
+    "many_results": "พบ [COUNT] ผลการค้นหาสำหรับ [SEARCH_TERM]",
+    "error_search": "การค้นหาล้มเหลว"
+  },
+  "tr": {
+    "placeholder": "Araştır",
+    "search_label": "Site genelinde arama",
+    "clear_search": "Temizle",
+    "searching": "[SEARCH_TERM] araştırılıyor...",
+    "zero_results": "[SEARCH_TERM] için sonuç yok",
+    "one_result": "[SEARCH_TERM] için [COUNT] sonuç bulundu",
+    "many_results": "[SEARCH_TERM] için [COUNT] sonuç bulundu",
+    "error_search": "Arama başarısız"
+  },
+  "uk": {
+    "placeholder": "Пошук",
+    "search_label": "Пошук по сайту",
+    "clear_search": "Очистити поле",
+    "searching": "Пошук за запитом: [SEARCH_TERM]",
+    "zero_results": "Нічого не знайдено за запитом: [SEARCH_TERM]",
+    "one_result": "[COUNT] результат за запитом: [SEARCH_TERM]",
+    "many_results": "[COUNT] результатів на запит: [SEARCH_TERM]",
+    "error_search": "Помилка пошуку"
+  },
+  "vi": {
+    "placeholder": "Tìm kiếm",
+    "search_label": "Tìm kiếm trong trang này",
+    "clear_search": "Xóa",
+    "searching": "Đang tìm kiếm cho [SEARCH_TERM]...",
+    "zero_results": "Không tìm thấy kết quả cho [SEARCH_TERM]",
+    "one_result": "[COUNT] kết quả cho [SEARCH_TERM]",
+    "many_results": "[COUNT] kết quả cho [SEARCH_TERM]",
+    "error_search": "Tìm kiếm thất bại"
+  },
+  "zh": {
+    "placeholder": "搜索",
+    "search_label": "站内搜索",
+    "clear_search": "清除",
+    "searching": "正在搜索 [SEARCH_TERM]...",
+    "zero_results": "未找到 [SEARCH_TERM] 的相关结果",
+    "one_result": "找到 [COUNT] 个 [SEARCH_TERM] 的相关结果",
+    "many_results": "找到 [COUNT] 个 [SEARCH_TERM] 的相关结果",
+    "error_search": "搜索失败"
+  },
+  "zh-cn": {
+    "placeholder": "搜索",
+    "search_label": "站内搜索",
+    "clear_search": "清除",
+    "searching": "正在搜索 [SEARCH_TERM]...",
+    "zero_results": "未找到 [SEARCH_TERM] 的相关结果",
+    "one_result": "找到 [COUNT] 个 [SEARCH_TERM] 的相关结果",
+    "many_results": "找到 [COUNT] 个 [SEARCH_TERM] 的相关结果",
+    "error_search": "搜索失败"
+  },
+  "zh-tw": {
+    "placeholder": "搜尋",
+    "search_label": "站內搜尋",
+    "clear_search": "清除",
+    "searching": "正在搜尋[SEARCH_TERM]...",
+    "zero_results": "找不到 [SEARCH_TERM] 的相關結果",
+    "one_result": "找到 [COUNT] 個 [SEARCH_TERM] 的相關結果",
+    "many_results": "找到 [COUNT] 個 [SEARCH_TERM] 的相關結果",
+    "error_search": "搜尋失敗"
+  }
+}

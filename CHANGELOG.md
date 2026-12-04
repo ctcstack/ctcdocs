@@ -14,8 +14,9 @@ All three packages share a version and are released together.
   build writes into the access map as `siteSearch` whether MCP is on or
   not, so a store project binds `KB_SEARCH` either way, and holds each
   reader to `SEARCH_LIMIT`, a Rate Limiting binding, answering 429 past
-  it and 503 without its bindings. The search component keeps Starlight's
-  dialog and draws its results in Pagefind's classes; it searches on Enter
+  it and 503 without its bindings; it takes GET only. The search component
+  keeps Starlight's dialog and draws its results in Pagefind's classes,
+  with Pagefind's labels for the page's language; it searches on Enter
   and when typing pauses. A store build writes no Pagefind bundle.
 - **A store project's MCP server reads its content bucket (ADR-053).** A
   store project's site Worker serves `/mcp` from the map: each document is
