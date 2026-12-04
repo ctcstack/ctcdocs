@@ -74,6 +74,7 @@ describe('the publisher Worker in workerd', () => {
     expect(inspected).toEqual({
       published: true,
       documents: ['doc-api', 'doc-welcome'],
+      rendered: 2,
       held: {
         'doc-key': expect.objectContaining({
           reason: 'secret-found',

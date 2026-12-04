@@ -23,6 +23,11 @@
   Revised again 2026-12-04, as the renderer landed: a part holds the
   document's content alone, its frame is the shell's, and how the renderer
   follows the site's build.
+  Revised again 2026-12-04, as the publish began writing parts: they are
+  rendered in the write step with the `md/` projection, since the link
+  rule needs every document's final class; the rule applies to both views;
+  a stored file is served at its key; and the renderer's version is the
+  platform's release.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -349,11 +354,8 @@ two.
    makes the plan again from them, as the plan is a pure function of them,
    so no step passes the plan to another.
 2. **Publish each changed document:** export it from Drive, convert it,
-   scan it for secrets (ADR-056), render its parts, and write its `text/`,
-   `html/` and `files/` objects. The documents that link to a renamed or
-   moved one, or to one whose class changed, are rendered and projected
-   again from `text/`, without Drive, known from the manifest's outbound
-   links. Each document is a step of its own, and all of them run at once.
+   scan it for secrets (ADR-056), and write its `text/` and `files/`
+   objects. Each document is a step of its own, and all of them run at once.
    A failure is then its document's alone, and a retry repeats one
    document. Putting several documents in a step would spend fewer steps,
    but waits for a measurement on the real corpus to show that it is
@@ -373,7 +375,11 @@ two.
    rounds stops.
 4. **Assemble** the manifest and the map: classes from the project's access
    rules and the readers history, the navigation tree, outbound links,
-   versions.
+   versions. Each changed document's parts and `md/` object are made here
+   from its `text/`, as are those of a document a link of which shows
+   another address now, known from the manifest's outbound links: the link
+   rule below needs every document's final class, which only this step
+   knows.
 5. **Check** them before they count, with the Worker's own decision code and
    apart from the code that assembled them: every key under an allowlisted
    prefix, a compile-time constant; every document and file placed by the
@@ -412,7 +418,9 @@ Shiki's JavaScript engine so that a block is never tokenized two ways. A
 part holds neither the frames' stylesheet nor their script: the shell
 links them, and CI checks that the stylesheet the renderer expects is the
 one the build links. An image is shown as stored, without Astro's image
-pipeline, until the Images slice. Raw HTML in a document's Markdown keeps
+pipeline, until the Images slice, at its key from the site's root,
+`/files/<file ID>/<hash>.<ext>`, where the site Worker finds the document
+that owns it in the map. Raw HTML in a document's Markdown keeps
 only what the converter writes, its elements and their attributes, and the
 platform's own table and diagram wrappers; no element keeps an event
 handler or an address whose scheme is not http, https, mailto or tel. The
@@ -428,8 +436,23 @@ body with the page the build makes, apart from images.
 A link shows the target's address only when the target's rules are among
 the linking document's and no move of the target waits, which holds
 whatever groups the rules carry; any other link is rendered as the
-target's permanent link, so the address does not name it. The text the
-author wrote stays, as part of the linking document.
+target's permanent link, so the address does not name it. A target under
+no rule is read by administrators alone, so only a document under no rule
+shows its address. The text the
+author wrote stays, as part of the linking document. The rule holds for
+the parts and the `md/` projection alike, and a link to a folder's page
+stays its permanent link, since a folder has no class of its own. A
+document is rendered and projected again when what a link of its shows
+changes: the target's address, or its class against the linking
+document's.
+
+**The renderer's version is the platform's release,** with the hash of the
+code frames' stylesheet the parts expect: any release may change what the
+pipeline renders, and a stylesheet the project's own dependencies changed
+must match the shell's. The manifest records it beside the projection's,
+and a run under another renders every document again. The write step does
+so for the real corpus in seconds, about 5 ms a document at the median in
+the spike; splitting it across steps waits for a corpus that needs it.
 
 **The secret scan is the platform's own port of the rules** the project
 scans with, since no binary runs in a Worker. It runs on a linear-time
@@ -847,6 +870,11 @@ For a project in the store mode; a Git project keeps what it has.
 - **A Worker's limits bound the publish.** A document must convert and
   render within a step's CPU time and the isolate's memory. A document that
   cannot, even alone, is held back as ADR-026 holds a document that fails.
+  The renderer brings every grammar and theme Shiki ships: the publisher
+  grew from 5.9 MB, 1.29 MB compressed, to 17.1 MB, 3.2 MB compressed,
+  over the Workers Free plan's 3 MB and within the Paid plan's 10 MB. Its
+  modules load when the first publish renders, so the Worker's startup
+  did not change, about 40 ms measured locally either way.
 - **The secret scan becomes a port of the rules,** which can drift from
   `gitleaks`; CI compares them.
 - **Images lose Astro's resizing and WebP** until the Images slice.

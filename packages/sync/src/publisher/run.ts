@@ -52,7 +52,11 @@ import {
   type StorePointer,
 } from '../store/state.js';
 import { runKey, runPrefix } from '../store/layout.js';
-import { assemblePublish, RENDERER_VERSION } from './assemble.js';
+import {
+  assemblePublish,
+  type PartsRenderer,
+  RENDERER_VERSION,
+} from './assemble.js';
 import {
   type ConvertedFacts,
   storeDocument,
@@ -540,6 +544,8 @@ export async function writePublish(input: {
   readonly runId: string;
   readonly holds: Holds;
   readonly now: Date;
+  /** Renders each document's parts; without it, no document has parts. */
+  readonly parts?: PartsRenderer | undefined;
 }): Promise<{ committed: boolean; documents: number; widened: number }> {
   const { bucket, settings, runId } = input;
   const context = await runContext(bucket, runId, settings);
@@ -565,6 +571,7 @@ export async function writePublish(input: {
     scanSetup: context.state.scanSetup,
     readText: async (key) => (await bucket.get(key))?.bytes,
     bucketMd: { stale: context.state.staleMd, extra: context.state.extraMd },
+    parts: input.parts,
   });
   const problems = await checkPublishedState({
     manifest: assembled.manifest,
@@ -583,7 +590,11 @@ export async function writePublish(input: {
   const { committed } = await publish(
     bucket,
     {
-      objects: [],
+      objects: assembled.parts.map(({ key, bytes }) => ({
+        key,
+        bytes,
+        contentType: 'text/html; charset=utf-8',
+      })),
       written: [...new Set(written)].sort(),
       md: assembled.md,
       manifest: assembled.manifest,
@@ -672,6 +683,8 @@ export async function runPublish(
     readonly index?: PublishIndex | undefined;
     /** Read inside a step, so a replayed step keeps its first answer. */
     readonly now: () => Date;
+    /** Renders each document's parts; without it, no document has parts. */
+    readonly parts?: PartsRenderer | undefined;
   },
 ): Promise<{
   committed: boolean;
@@ -724,7 +737,14 @@ export async function runPublish(
     }
   }
   const written = await steps.do('write', () =>
-    writePublish({ bucket, settings, runId, holds, now: now() }),
+    writePublish({
+      bucket,
+      settings,
+      runId,
+      holds,
+      now: now(),
+      parts: input.parts,
+    }),
   );
   const index = await indexPublish(steps, input.index, written.committed);
   const finished = await steps.do('finish', () =>
