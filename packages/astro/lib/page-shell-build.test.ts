@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   placeShellSlots,
   withContentsSlots,
+  withListingSlots,
   withNavigationSlots,
   withoutShells,
 } from './page-shell-build.js';
@@ -145,6 +146,60 @@ describe('withNavigationSlots', () => {
   });
 });
 
+const ICON = '<svg class="section-entry-icon c"><path d="M9 2"></path></svg>';
+const SAMPLE = NAVIGATION_SAMPLE_HREF;
+
+/** The sample rows a folder's shell lists, as SectionListing draws them. */
+const SECTION_LISTING = [
+  '<html><head></head><body><div class="sl-markdown-content"><ul class="section-list not-content c">',
+  `<li class="section-entry c" data-kind="folder"><a class="section-entry-link c" href="${SAMPLE}"><span class="section-entry-title c">${ICON}${LABEL}<span class="section-entry-kind c"> (folder)</span></span><span class="section-entry-meta c">2 documents</span></a></li>`,
+  `<li class="section-entry c" data-kind="document"><a class="section-entry-link c" href="${SAMPLE}"><span class="section-entry-title c">${ICON}${LABEL}<span class="section-entry-kind c"> (document)</span></span><relative-date class="section-entry-meta c"><time datetime="1970-01-01T00:00:00.000Z" class="c">Jan 1, 1970</time></relative-date></a><p class="section-entry-description c">ctcdocs-nav:text</p></li>`,
+  `<li class="section-entry c" data-kind="document"><a class="section-entry-link c" href="${SAMPLE}"><span class="section-entry-title c"><span aria-hidden="true" class="section-entry-icon c kb-format kb-format-ctcdocs-nav:format"></span>${LABEL}<span class="section-entry-kind c"> (document)</span></span><relative-date class="section-entry-meta c"><time datetime="1970-01-01T00:00:00.000Z" class="c">Jan 1, 1970</time></relative-date></a></li>`,
+  '</ul></div></body></html>',
+].join('');
+
+describe('withListingSlots', () => {
+  it("cuts the folder shell's sample rows into templates, and leaves the main slot in their list", () => {
+    const { html, listing } = withListingSlots(SECTION_LISTING);
+    expect(listing).toEqual({
+      folder: `<li class="section-entry c" data-kind="folder"><a class="section-entry-link c" href="ctcdocs-nav:href"><span class="section-entry-title c">${ICON}${LABEL}<span class="section-entry-kind c"> (folder)</span></span><span class="section-entry-meta c">ctcdocs-nav:count</span></a></li>`,
+      document: `<li class="section-entry c" data-kind="document"><a class="section-entry-link c" href="ctcdocs-nav:href"><span class="section-entry-title c">ctcdocs-nav:icon${LABEL}<span class="section-entry-kind c"> (document)</span></span><relative-date class="section-entry-meta c"><time datetime="ctcdocs-nav:modified" class="c">ctcdocs-nav:date</time></relative-date></a>ctcdocs-nav:description</li>`,
+      page: ICON,
+      format:
+        '<span aria-hidden="true" class="section-entry-icon c kb-format kb-format-ctcdocs-nav:format"></span>',
+      description:
+        '<p class="section-entry-description c">ctcdocs-nav:text</p>',
+    });
+    expect(html).toContain(
+      `<ul class="section-list not-content c">${pageShellMarker('main')}</ul>`,
+    );
+    expect(html).not.toContain('ctcdocs-nav');
+  });
+
+  it('refuses a listing that is not as the platform draws it', () => {
+    const cut = (html: string) => () => withListingSlots(html);
+    expect(cut(SECTION_LISTING.replace('section-list', 'other'))).toThrow(
+      /0 listings/u,
+    );
+    expect(
+      cut(
+        SECTION_LISTING.replace('data-kind="folder"', 'data-kind="document"'),
+      ),
+    ).toThrow(/three sample rows/u);
+    expect(
+      cut(
+        SECTION_LISTING.replace(
+          /<p class="section-entry-description[^]*?<\/p>/u,
+          '',
+        ),
+      ),
+    ).toThrow(/0 sample descriptions/u);
+    expect(
+      cut(SECTION_LISTING.replace('<time datetime', '<span datetime')),
+    ).toThrow(/0 sample dates/u);
+  });
+});
+
 describe('withContentsSlots', () => {
   it('keeps the page’s top of each contents list Starlight drew, then a slot', () => {
     const shell = withContentsSlots(STARLIGHT_TOC);
@@ -188,11 +243,20 @@ describe('placeShellSlots', () => {
     `${STARLIGHT_NAVIGATION.replace('<html><head></head><body>', '').replace('</body></html>', '')}</body>`,
   );
 
+  /** A folder's shell lists the sample rows as well. */
+  const FOLDER_SHELL = SHELL.replace(
+    '</body>',
+    `${SECTION_LISTING.replace('<html><head></head><body>', '').replace('</body></html>', '')}</body>`,
+  );
+
   const writeShells = async (kinds: readonly PageShellKind[]) => {
     for (const kind of kinds) {
       const folder = join(root ?? '', pageShellPath(kind));
       await mkdir(folder, { recursive: true });
-      await writeFile(join(folder, 'index.html'), SHELL);
+      await writeFile(
+        join(folder, 'index.html'),
+        kind === 'folder' ? FOLDER_SHELL : SHELL,
+      );
     }
   };
 
@@ -204,11 +268,17 @@ describe('placeShellSlots', () => {
 
     await writeShells(PAGE_SHELL_KINDS);
     const placed = withNavigationSlots(withContentsSlots(SHELL));
-    expect(await placeShellSlots(root, SITE)).toEqual(placed.navigation);
+    const folder = withListingSlots(
+      withNavigationSlots(withContentsSlots(FOLDER_SHELL)).html,
+    );
+    expect(await placeShellSlots(root, SITE)).toEqual({
+      navigation: placed.navigation,
+      listing: folder.listing,
+    });
     for (const kind of PAGE_SHELL_KINDS) {
       expect(
         await readFile(join(root, pageShellPath(kind), 'index.html'), 'utf8'),
-      ).toBe(placed.html);
+      ).toBe(kind === 'folder' ? folder.html : placed.html);
     }
     const sitemap = await readFile(join(root, 'sitemap-0.xml'), 'utf8');
     expect(sitemap).toBe(withoutShells(SITEMAP, SITE));
@@ -220,7 +290,7 @@ describe('placeShellSlots', () => {
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeShells(['document', 'pdf']);
     await expect(placeShellSlots(root, SITE)).rejects.toThrow(
-      /wrote 2 of the 7 page shells/u,
+      /wrote 2 of the 8 page shells/u,
     );
   });
 

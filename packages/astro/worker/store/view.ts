@@ -12,7 +12,9 @@
  *
  * A file shown by several documents takes all of their classes, and is
  * admitted for any of them, as an image shown on several pages is in a
- * Git project. Web-standard only.
+ * Git project. So does a folder's page, by the documents below it that are
+ * served: it is read by whoever may read one of them, and a folder without
+ * one has no page. Web-standard only.
  */
 import {
   deployedAccess,
@@ -26,11 +28,14 @@ import {
 
 import {
   compareOrderedSiblings,
+  isLandingTitle,
+  type OrderedSibling,
   ROOT_FOLDER_LABEL,
 } from '@ctcstack/ctcdocs-core/navigation';
 import { DOCUMENT_FORMAT_BADGES } from '@ctcstack/ctcdocs-core/document-format';
 
 import { normalizeFolderName } from '../../lib/folder-anchor.js';
+import { oneLine } from '../../lib/text.js';
 import {
   drivePlayerUrl,
   mediaShape,
@@ -38,7 +43,7 @@ import {
   sourceLabel,
 } from '../../lib/format-frames.js';
 import type { PageShellKind } from '../../lib/page-shell.js';
-import type { PageFacts } from './page.js';
+import type { FolderFacts, PageFacts, TrailFolder } from './page.js';
 import {
   ADMINS_CLASS,
   MEMBERS_CLASS,
@@ -65,6 +70,12 @@ type StoreTarget =
     }
   /** An image or file a document shows. */
   | { readonly kind: 'file'; readonly key: string }
+  /** A folder's page, which lists what the folder holds (`listings`). */
+  | {
+      readonly kind: 'folder';
+      readonly folder: string;
+      readonly facts: FolderFacts;
+    }
   /** A permanent link or an old address, to where the document is now. */
   | { readonly kind: 'redirect'; readonly location: string };
 
@@ -84,6 +95,17 @@ export type NavigationNode =
       readonly kind: 'group';
       readonly label: string;
       readonly entries: readonly NavigationNode[];
+      /**
+       * The folder's page, which leads its group unless an entry the reader
+       * sees stands in for it (ADR-035): `title` names its folder too.
+       */
+      readonly page?: {
+        readonly href: string;
+        readonly label: string;
+        readonly title: string;
+      };
+      /** Whether its label is the page's, so it stands in for its parent's. */
+      readonly namesake: boolean;
     }
   | {
       readonly kind: 'link';
@@ -92,7 +114,36 @@ export type NavigationNode =
       /** The mark of a page that is not a Google Doc, as its format names it. */
       readonly badge?: { readonly format: string; readonly text: string };
       readonly class: string;
+      /** Whether its title is a landing title, so it stands in for its folder's page. */
+      readonly landing: boolean;
     };
+
+/** A row of a folder's listing, in the navigation's order. */
+export type ListingEntry =
+  | {
+      readonly kind: 'folder';
+      readonly href: string;
+      readonly label: string;
+      /** How many served documents below it each class decides. */
+      readonly counts: ReadonlyMap<string, number>;
+    }
+  | {
+      readonly kind: 'document';
+      readonly href: string;
+      readonly label: string;
+      readonly format: MapDocument['format'];
+      readonly description?: string;
+      readonly modified: string;
+      readonly class: string;
+    };
+
+/** How the project draws its navigation: the build's copy of its settings. */
+export interface ViewNavigation {
+  /** The landing titles, which order a folder and name its page's link. */
+  readonly landingTitles: readonly string[];
+  /** Whether a folder has a page (`navigation.sectionIndexPages`). */
+  readonly folderPages: boolean;
+}
 
 export interface StoreView {
   /** The readers of each class the entries name beyond members and admins. */
@@ -105,6 +156,8 @@ export interface StoreView {
   readonly navigation: readonly NavigationNode[];
   /** Every class a document of the navigation is decided by, sorted. */
   readonly navigationClasses: readonly string[];
+  /** The rows of each folder's page, by the folder's ID. */
+  readonly listings: ReadonlyMap<string, readonly ListingEntry[]>;
 }
 
 /** The class prefix that keeps a store class apart from a build's. */
@@ -121,22 +174,33 @@ function gateClass(readers: Readers, storeClass: string): string {
 }
 
 /**
- * The labels of `folder` and the folders above it, from the top, below the
- * root. A chain longer than the folders, which only a broken map has, stops.
+ * What gives a folder and the folders above it, from the top, below the
+ * root, each worked out once. A chain longer than the folders, which only
+ * a broken map has, stops.
  */
-function folderTrail(map: StoreMap, folder: string): string[] {
-  const labels: string[] = [];
+function folderChains(map: StoreMap): (folder: string) => readonly string[] {
   const limit = Object.keys(map.folders).length;
-  let id = folder;
-  while (id !== map.root && labels.length < limit) {
-    const found = Object.hasOwn(map.folders, id) ? map.folders[id] : undefined;
-    if (found === undefined) {
-      break;
+  const chains = new Map<string, readonly string[]>();
+  return (folder) => {
+    let chain = chains.get(folder);
+    if (chain === undefined) {
+      const found: string[] = [];
+      let id = folder;
+      while (id !== map.root && found.length < limit) {
+        const parent = Object.hasOwn(map.folders, id)
+          ? map.folders[id]
+          : undefined;
+        if (parent === undefined) {
+          break;
+        }
+        found.unshift(id);
+        id = parent.parent;
+      }
+      chain = found;
+      chains.set(folder, chain);
     }
-    labels.unshift(found.label);
-    id = found.parent;
-  }
-  return labels;
+    return chain;
+  };
 }
 
 /** The shell a document's page is placed in: the one with its frame. */
@@ -177,33 +241,102 @@ function frameFacts(
   };
 }
 
+/** A folder's or a served document's place among its siblings. */
+type Child =
+  | { readonly kind: 'folder'; readonly id: string }
+  | { readonly kind: 'document'; readonly shortId: string };
+
+/**
+ * Each folder's folders and served documents, in the order the project's
+ * landing titles and its editors' numbers give, as a Git project's sidebar
+ * and folder pages have them.
+ */
+function orderedChildren(
+  map: StoreMap,
+  landingTitles: readonly string[],
+): Map<string, Child[]> {
+  const siblings = new Map<
+    string,
+    { child: Child; sibling: OrderedSibling }[]
+  >();
+  const add = (parent: string, child: Child, sibling: OrderedSibling) => {
+    const found = siblings.get(parent) ?? [];
+    found.push({ child, sibling });
+    siblings.set(parent, found);
+  };
+  for (const [id, folder] of Object.entries(map.folders)) {
+    add(
+      folder.parent,
+      { kind: 'folder', id },
+      { id, kind: 'folder', order: folder.order, label: folder.label },
+    );
+  }
+  for (const [shortId, document] of Object.entries(map.documents)) {
+    if (document.parts !== undefined) {
+      add(
+        document.folder,
+        { kind: 'document', shortId },
+        {
+          id: document.googleFileId,
+          kind: 'document',
+          order: document.order,
+          label: document.title,
+        },
+      );
+    }
+  }
+  return new Map(
+    [...siblings].map(([parent, found]) => [
+      parent,
+      found
+        .sort((left, right) =>
+          compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
+        )
+        .map(({ child }) => child),
+    ]),
+  );
+}
+
+/**
+ * How many served documents below each folder each class decides: a
+ * folder's page is read by these classes, and its row counts for a reader
+ * the documents they may read.
+ */
+function folderCounts(
+  map: StoreMap,
+  chainOf: (folder: string) => readonly string[],
+  classOf: ReadonlyMap<string, string>,
+): Map<string, Map<string, number>> {
+  const counts = new Map<string, Map<string, number>>();
+  for (const [shortId, document] of Object.entries(map.documents)) {
+    const cls = classOf.get(shortId);
+    if (document.parts === undefined || cls === undefined) {
+      continue;
+    }
+    // A folder a broken map lists twice in a chain counts once.
+    for (const id of new Set(chainOf(document.folder))) {
+      const found = counts.get(id) ?? new Map<string, number>();
+      found.set(cls, (found.get(cls) ?? 0) + 1);
+      counts.set(id, found);
+    }
+  }
+  return counts;
+}
+
 /**
  * The navigation of `map`, as a Git project's generated sidebar has it: the
- * root's folders, each with its folders and documents in the order the
- * project's landing titles and its editors' numbers give, after a group of
- * the root's own documents. A document is listed once its page is served,
- * and a folder while it holds one.
+ * root's folders, each with its page, then its folders and documents in
+ * their order, after a group of the root's own documents. A document is
+ * listed once its page is served, and a folder while it holds one.
  */
 function mapNavigation(
   map: StoreMap,
+  children: ReadonlyMap<string, readonly Child[]>,
   classOf: ReadonlyMap<string, string>,
+  pages: ReadonlyMap<string, string>,
   landingTitles: readonly string[],
 ): NavigationNode[] {
-  const folders = new Map<string, string[]>();
-  for (const [id, folder] of Object.entries(map.folders)) {
-    const siblings = folders.get(folder.parent) ?? [];
-    siblings.push(id);
-    folders.set(folder.parent, siblings);
-  }
-  const documents = new Map<string, string[]>();
-  for (const [shortId, document] of Object.entries(map.documents)) {
-    if (document.parts !== undefined) {
-      const siblings = documents.get(document.folder) ?? [];
-      siblings.push(shortId);
-      documents.set(document.folder, siblings);
-    }
-  }
-
+  const [pageLabel] = landingTitles;
   const link = (shortId: string): NavigationNode => {
     const document = map.documents[shortId] as MapDocument;
     const badge = DOCUMENT_FORMAT_BADGES[document.format];
@@ -215,18 +348,7 @@ function mapNavigation(
         ? {}
         : { badge: { format: document.format, text: badge } }),
       class: classOf.get(shortId) ?? ADMINS_CLASS,
-    };
-  };
-  const documentSibling = (shortId: string) => {
-    const document = map.documents[shortId] as MapDocument;
-    return {
-      sibling: {
-        id: document.googleFileId,
-        kind: 'document' as const,
-        order: document.order,
-        label: document.title,
-      },
-      node: () => link(shortId),
+      landing: isLandingTitle(document.title, landingTitles),
     };
   };
   const visited = new Set<string>();
@@ -237,63 +359,112 @@ function mapNavigation(
       return undefined;
     }
     visited.add(id);
-    const entries = [
-      ...(folders.get(id) ?? []).map((child) => ({
-        sibling: {
-          id: child,
-          kind: 'folder' as const,
-          order: map.folders[child]?.order ?? null,
-          label: map.folders[child]?.label ?? '',
-        },
-        node: () => group(child),
-      })),
-      ...(documents.get(id) ?? []).map(documentSibling),
-    ]
-      .sort((left, right) =>
-        compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
-      )
-      .flatMap((entry) => entry.node() ?? []);
-    return entries.length === 0
-      ? undefined
-      : { kind: 'group', label: normalizeFolderName(folder.label), entries };
+    const entries = (children.get(id) ?? []).flatMap(
+      (child) =>
+        (child.kind === 'folder' ? group(child.id) : link(child.shortId)) ?? [],
+    );
+    if (entries.length === 0) {
+      return undefined;
+    }
+    const label = normalizeFolderName(folder.label);
+    const href = pages.get(id);
+    return {
+      kind: 'group',
+      label,
+      entries,
+      ...(href === undefined || pageLabel === undefined
+        ? {}
+        : {
+            page: { href, label: pageLabel, title: `${label}: ${pageLabel}` },
+          }),
+      namesake:
+        pageLabel !== undefined && isLandingTitle(folder.label, [pageLabel]),
+    };
   };
 
-  const groups = (folders.get(map.root) ?? [])
-    .map((id) => ({
-      sibling: {
-        id,
-        kind: 'folder' as const,
-        order: map.folders[id]?.order ?? null,
-        label: map.folders[id]?.label ?? '',
-      },
-      id,
-    }))
-    .sort((left, right) =>
-      compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
-    )
-    .flatMap(({ id }) => group(id) ?? []);
-  const rootDocuments = (documents.get(map.root) ?? [])
-    .map(documentSibling)
-    .sort((left, right) =>
-      compareOrderedSiblings(left.sibling, right.sibling, landingTitles),
-    )
-    .map((entry) => entry.node());
+  const rootChildren = children.get(map.root) ?? [];
+  const groups = rootChildren.flatMap((child) =>
+    child.kind === 'folder' ? (group(child.id) ?? []) : [],
+  );
+  const rootDocuments = rootChildren.flatMap((child) =>
+    child.kind === 'document' ? [link(child.shortId)] : [],
+  );
   return rootDocuments.length === 0
     ? groups
     : [
-        { kind: 'group', label: ROOT_FOLDER_LABEL, entries: rootDocuments },
+        {
+          kind: 'group',
+          label: ROOT_FOLDER_LABEL,
+          entries: rootDocuments,
+          namesake: false,
+        },
         ...groups,
       ];
 }
 
 /**
+ * The rows of each folder's page: its folders that have a page, and its
+ * served documents, in their order.
+ */
+function folderListings(
+  map: StoreMap,
+  children: ReadonlyMap<string, readonly Child[]>,
+  classOf: ReadonlyMap<string, string>,
+  counts: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  pages: ReadonlyMap<string, string>,
+): Map<string, ListingEntry[]> {
+  const listings = new Map<string, ListingEntry[]>();
+  for (const id of pages.keys()) {
+    listings.set(
+      id,
+      (children.get(id) ?? []).flatMap((child): ListingEntry[] => {
+        if (child.kind === 'folder') {
+          const href = pages.get(child.id);
+          const found = counts.get(child.id);
+          return href === undefined || found === undefined
+            ? []
+            : [
+                {
+                  kind: 'folder',
+                  href,
+                  label: map.folders[child.id]?.label ?? '',
+                  counts: found,
+                },
+              ];
+        }
+        const document = map.documents[child.shortId] as MapDocument;
+        const description = oneLine(document.description);
+        return [
+          {
+            kind: 'document',
+            href: `/${document.address}/`,
+            label: document.title,
+            format: document.format,
+            ...(description === undefined ? {} : { description }),
+            modified: document.modified,
+            class: classOf.get(child.shortId) ?? ADMINS_CLASS,
+          },
+        ];
+      }),
+    );
+  }
+  return listings;
+}
+
+/** A single class, or the sorted classes any of which admits a reader. */
+function anyOf(classes: Iterable<string>): FileClass {
+  const sorted = [...classes].sort();
+  return sorted.length === 1 ? (sorted[0] ?? ADMINS_CLASS) : sorted;
+}
+
+/**
  * The view of `map` under the deployed `access` section, its navigation
- * ordered by the project's landing titles.
+ * drawn as the project's `navigation` settings say.
  */
 export function storeView(
   map: StoreMap,
   access: AccessRules | undefined,
-  landingTitles: readonly string[],
+  navigation: ViewNavigation,
 ): StoreView {
   const deployed = deployedAccess(
     { root: map.root, folders: map.folders },
@@ -303,6 +474,7 @@ export function storeView(
   const entries = new Map<string, StoreEntry>();
   const fileClasses = new Map<string, Set<string>>();
   const pageClass = new Map<string, { address: string; class: string }>();
+  const classOf = new Map<string, string>();
 
   for (const [shortId, document] of Object.entries(map.documents)) {
     const storeClass = Object.hasOwn(map.classes, document.class)
@@ -314,7 +486,38 @@ export function storeView(
       // Every document of a class that matches its place has its readers.
       classes[cls] = { id: cls, readers };
     }
+    classOf.set(shortId, cls);
     pageClass.set(shortId, { address: document.address, class: cls });
+  }
+
+  /*
+   * A folder has a page while the project draws them and it holds a served
+   * document, so a reader of a document may open every folder above it.
+   */
+  const chainOf = folderChains(map);
+  const counts = folderCounts(map, chainOf, classOf);
+  const pages = new Map<string, string>();
+  if (navigation.folderPages) {
+    for (const [id, folder] of Object.entries(map.folders)) {
+      if (
+        folder.address !== undefined &&
+        folder.shortId !== undefined &&
+        counts.has(id)
+      ) {
+        pages.set(id, `/${folder.address}/`);
+      }
+    }
+  }
+  const trail = (folder: string): TrailFolder[] =>
+    chainOf(folder).map((id) => {
+      const href = pages.get(id);
+      // As a Git project's trail names it, without a trailing slash.
+      const label = normalizeFolderName(map.folders[id]?.label ?? '');
+      return href === undefined ? { label } : { label, href };
+    });
+
+  for (const [shortId, document] of Object.entries(map.documents)) {
+    const cls = classOf.get(shortId) ?? ADMINS_CLASS;
     entries.set(`/${document.address}/`, {
       class: cls,
       target: {
@@ -326,7 +529,7 @@ export function storeView(
           modified: document.modified,
           address: document.address,
           shortId,
-          trail: folderTrail(map, document.folder),
+          trail: trail(document.folder),
           source: document.source,
           sourceLabel: sourceLabel(document.format, {
             // A spreadsheet that records no fact: its address says, as the
@@ -354,34 +557,64 @@ export function storeView(
   }
 
   for (const [key, found] of fileClasses) {
-    const sorted = [...found].sort();
     entries.set(`/${key}`, {
-      class: sorted.length === 1 ? (sorted[0] ?? ADMINS_CLASS) : sorted,
+      class: anyOf(found),
       target: { kind: 'file', key },
     });
   }
 
-  const redirect = (path: string, shortId: string) => {
-    const page = pageClass.get(shortId);
+  const redirect = (path: string, location: string, cls: FileClass) => {
     // A path a document answers is never taken over by a redirect.
-    if (page !== undefined && !entries.has(path)) {
-      entries.set(path, {
-        class: page.class,
-        target: { kind: 'redirect', location: `/${page.address}/` },
-      });
+    if (!entries.has(path)) {
+      entries.set(path, { class: cls, target: { kind: 'redirect', location } });
     }
   };
-  for (const shortId of pageClass.keys()) {
-    redirect(`${PERMANENT_LINK_PREFIX}${shortId}/`, shortId);
+  for (const [shortId, page] of pageClass) {
+    redirect(
+      `${PERMANENT_LINK_PREFIX}${shortId}/`,
+      `/${page.address}/`,
+      page.class,
+    );
   }
   for (const [address, shortId] of Object.entries(map.redirects)) {
-    redirect(`/${address}/`, shortId);
+    const page = pageClass.get(shortId);
+    if (page !== undefined) {
+      redirect(`/${address}/`, `/${page.address}/`, page.class);
+    }
   }
 
-  const classOf = new Map(
-    [...pageClass].map(([shortId, page]) => [shortId, page.class] as const),
+  for (const [id, href] of pages) {
+    const folder = map.folders[id];
+    if (folder?.address === undefined || folder.shortId === undefined) {
+      continue;
+    }
+    const cls = anyOf(counts.get(id)?.keys() ?? []);
+    if (!entries.has(href)) {
+      entries.set(href, {
+        class: cls,
+        target: {
+          kind: 'folder',
+          folder: id,
+          facts: {
+            title: folder.label,
+            address: folder.address,
+            shortId: folder.shortId,
+            trail: trail(folder.parent),
+          },
+        },
+      });
+    }
+    redirect(`${PERMANENT_LINK_PREFIX}${folder.shortId}/`, href, cls);
+  }
+
+  const children = orderedChildren(map, navigation.landingTitles);
+  const tree = mapNavigation(
+    map,
+    children,
+    classOf,
+    pages,
+    navigation.landingTitles,
   );
-  const navigation = mapNavigation(map, classOf, landingTitles);
   const navigationClasses = new Set<string>();
   const collect = (nodes: readonly NavigationNode[]) => {
     for (const node of nodes) {
@@ -392,11 +625,12 @@ export function storeView(
       }
     }
   };
-  collect(navigation);
+  collect(tree);
   return {
     classes,
     entries,
-    navigation,
+    navigation: tree,
     navigationClasses: [...navigationClasses].sort(),
+    listings: folderListings(map, children, classOf, counts, pages),
   };
 }

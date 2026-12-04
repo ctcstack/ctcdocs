@@ -24,6 +24,7 @@ import { sourceLabel as sourceLabelOf } from '../lib/format-frames';
 import {
   editedDateLabel,
   isPageShell,
+  pageShellKind,
   pageShellValue,
 } from '../lib/page-shell';
 
@@ -41,9 +42,10 @@ const {
 /*
  * The page shell of a store project (ADR-053) holds the row with the
  * document's facts left for the site Worker to write, where it is in
- * Drive among them.
+ * Drive among them; a folder's shell, the row of a section page.
  */
 const shell = isPageShell(Astro.url);
+const folderShell = pageShellKind(Astro.url) === 'folder';
 const permanentPath = shell
   ? pageShellValue('permanent-link')
   : shortId
@@ -75,9 +77,10 @@ function formatUtcDateTime(value: string): string {
 
 const format = documentFormatOf(sourceType, media?.kind);
 const showMetadata =
-  shell ||
+  (shell && !folderShell) ||
   (format !== undefined && sourceUrl && googleModifiedTime && syncedAt);
-const showSectionLink = sourceType === 'section-index' && permanentPath;
+const showSectionLink =
+  (folderShell || sourceType === 'section-index') && permanentPath;
 const sourceLabel = shell
   ? pageShellValue('source-label')
   : sourceLabelOf(format, {

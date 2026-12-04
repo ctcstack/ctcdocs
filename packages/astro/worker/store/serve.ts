@@ -10,9 +10,10 @@
  * A document's page is the build's shell of its kind with the parts the
  * publish rendered (`page.ts`) and the navigation its reader may read
  * (`navigation.ts`); until they are rendered, its address answers as
- * unknown. The map lists no folder pages yet, so a folder's
- * address and its permanent link answer as unknown. A file is sent by the
- * one byte range a request asks for. Web-standard only.
+ * unknown. A folder's page is its shell with the rows its reader may read
+ * (`listing.ts`), and answers as unknown to a reader who may read none of
+ * the documents below it. A file is sent by the one byte range a request
+ * asks for. Web-standard only.
  */
 import { htmlKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
 
@@ -30,8 +31,14 @@ import {
   type NavigationTemplates,
 } from './navigation.js';
 import {
+  drawListing,
+  listingTemplates,
+  type ListingTemplates,
+} from './listing.js';
+import {
   documentPage,
   documentParts,
+  folderPage,
   pageShell,
   type DocumentParts,
   type PageShell,
@@ -209,18 +216,24 @@ export function storeContent(options: StoreContentOptions): StoreContent {
   }
 
   /**
-   * The navigation's templates the build wrote, cut once: they come with
-   * this code. A build without them, or with templates this code cannot
-   * fill, serves no page.
+   * The navigation's and the listing's templates the build wrote, cut
+   * once: they come with this code. A build without them, or with
+   * templates this code cannot fill, serves no page.
    */
-  let templates: NavigationTemplates | 'failed' | undefined;
-  function navigationOf(): NavigationTemplates | undefined {
+  let templates:
+    | { navigation: NavigationTemplates; listing: ListingTemplates }
+    | 'failed'
+    | undefined;
+  function templatesOf() {
     if (templates === undefined) {
       try {
         if (map.shell === undefined) {
           throw new Error('The build wrote no navigation.');
         }
-        templates = navigationTemplates(map.shell.navigation);
+        templates = {
+          navigation: navigationTemplates(map.shell.navigation),
+          listing: listingTemplates(map.shell.listing),
+        };
       } catch (error) {
         templates = 'failed';
         log({ event: 'store-navigation-failed', error: errorName(error) });
@@ -290,6 +303,8 @@ export function storeContent(options: StoreContentOptions): StoreContent {
     decisions: AccessMapFile,
   ): Promise<Response> {
     const { target } = entry;
+    const reads = (cls: string) => mayRead(decisions, reader, cls, stale);
+    const headers = { 'Content-Type': 'text/html; charset=utf-8' };
     switch (target.kind) {
       case 'redirect': {
         const { search } = new URL(request.url);
@@ -311,20 +326,17 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           return notFound();
         }
         schedule(found.stored);
-        const drawing = navigationOf();
+        const drawing = templatesOf();
         if (built === undefined || drawing === undefined) {
           return unavailable(path);
         }
-        const headers = { 'Content-Type': 'text/html; charset=utf-8' };
         // A HEAD answers with the headers alone: nothing is drawn for it.
         if (request.method === 'HEAD') {
           return noStore(path, new Response(null, { headers }));
         }
         const navigation = drawNavigation(
-          drawing,
-          readerNavigation(view, (cls) =>
-            mayRead(decisions, reader, cls, stale),
-          ),
+          drawing.navigation,
+          readerNavigation(view, reads),
           path,
         );
         const page = documentPage(
@@ -332,6 +344,32 @@ export function storeContent(options: StoreContentOptions): StoreContent {
           found.parts,
           target.facts,
           navigation,
+          map.site.environments.production?.origin ?? url.origin,
+        );
+        return noStore(path, new Response(page, { headers }));
+      }
+      case 'folder': {
+        const built = await frame('folder');
+        const drawing = templatesOf();
+        if (built === undefined || drawing === undefined) {
+          return unavailable(path);
+        }
+        if (request.method === 'HEAD') {
+          return noStore(path, new Response(null, { headers }));
+        }
+        const page = folderPage(
+          built,
+          target.facts,
+          drawListing(
+            drawing.listing,
+            view.listings.get(target.folder) ?? [],
+            reads,
+          ),
+          drawNavigation(
+            drawing.navigation,
+            readerNavigation(view, reads),
+            path,
+          ),
           map.site.environments.production?.origin ?? url.origin,
         );
         return noStore(path, new Response(page, { headers }));

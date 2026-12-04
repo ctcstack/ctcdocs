@@ -14,7 +14,9 @@
  * project writes, and with sample previous and next links. The build cuts
  * each into a template of Starlight's own markup, with tokens where the
  * Worker writes a reader's folders and documents, and leaves a slot in its
- * place (`ShellNavigation`).
+ * place (`ShellNavigation`). A folder's shell is built with sample rows
+ * of its listing, cut the same way (`ShellListing`), with the main marker
+ * in the list they leave.
  */
 import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,6 +24,7 @@ import { join } from 'node:path';
 import * as cheerio from 'cheerio';
 
 import {
+  LISTING_TEMPLATE_TOKENS,
   NAVIGATION_SAMPLE_HREF,
   NAVIGATION_TEMPLATE_TOKENS,
   navigationTemplate,
@@ -31,6 +34,8 @@ import {
   pageShellMarker,
   pageShellPath,
   pageShellValue,
+  type PageShellKind,
+  type ShellListing,
   type ShellNavigation,
 } from './page-shell.js';
 
@@ -171,6 +176,67 @@ export function withNavigationSlots(html: string): {
   return { html: $.html(), navigation };
 }
 
+/**
+ * A folder shell's HTML with its sample listing made the main slot, and
+ * the templates cut from its rows: a folder's, a Google Doc's with a
+ * description and another format's (components/MarkdownContent.astro).
+ */
+export function withListingSlots(html: string): {
+  html: string;
+  listing: ShellListing;
+} {
+  const $ = cheerio.load(html);
+  const list = one($('ul.section-list'), 'listings');
+  const rows = list.children('li').toArray();
+  const [folder, page, other] = rows.map((row) => $(row));
+  if (
+    rows.length !== 3 ||
+    folder?.attr('data-kind') !== 'folder' ||
+    page?.attr('data-kind') !== 'document' ||
+    other?.attr('data-kind') !== 'document' ||
+    list.find(`a[href="${NAVIGATION_SAMPLE_HREF}"]`).length !== 3
+  ) {
+    throw new Error(
+      "The folder's shell does not list its three sample rows: the listing's markup changed.",
+    );
+  }
+  for (const row of [folder, page]) {
+    one(row.find('a'), 'sample row links').attr(
+      'href',
+      navigationToken('href'),
+    );
+  }
+  one(folder.find('.section-entry-meta'), 'sample folder counts')
+    .removeAttr('data-empty')
+    .text(navigationToken('count'));
+
+  const icon = one(page.find('.section-entry-icon'), 'sample glyphs');
+  const pageIcon = $.html(icon);
+  icon.replaceWith(navigationToken('icon'));
+  one(page.find('time'), 'sample dates')
+    .attr('datetime', navigationToken('modified'))
+    .text(navigationToken('date'));
+  const description = one(
+    page.find('.section-entry-description'),
+    'sample descriptions',
+  );
+  const descriptionHtml = $.html(description);
+  description.replaceWith(navigationToken('description'));
+
+  const listing: ShellListing = {
+    folder: $.html(folder),
+    document: $.html(page),
+    page: pageIcon,
+    format: $.html(one(other.find('.section-entry-icon'), 'sample glyphs')),
+    description: descriptionHtml,
+  };
+  for (const [name, tokens] of Object.entries(LISTING_TEMPLATE_TOKENS)) {
+    navigationTemplate(name, listing[name as keyof ShellListing], tokens);
+  }
+  list.empty().append(pageShellMarker('main'));
+  return { html: $.html(), listing };
+}
+
 /** The shell's HTML with each contents list Starlight drew made a slot. */
 export function withContentsSlots(html: string): string {
   const $ = cheerio.load(html);
@@ -231,20 +297,40 @@ async function replaceFile(path: string, text: string): Promise<void> {
   await rename(temporary, path);
 }
 
+/** The templates a store project's shells were cut into. */
+export interface ShellTemplates {
+  readonly navigation: ShellNavigation;
+  readonly listing: ShellListing;
+}
+
+/** The shell of `kind` with its slots placed, and its templates. */
+function placedShell(
+  html: string,
+  kind: PageShellKind,
+): { html: string; navigation: ShellNavigation; listing?: ShellListing } {
+  const placed = withNavigationSlots(withContentsSlots(html));
+  if (kind !== 'folder') {
+    return placed;
+  }
+  const listed = withListingSlots(placed.html);
+  return { ...placed, ...listed };
+}
+
 /**
  * Places the slots in the shells the build wrote, if it wrote them, and
  * takes them out of the sitemaps: only a store project builds them, every
  * kind together. Returns the navigation's templates, which every shell
- * draws alike, or `undefined` when there are no shells.
+ * draws alike, and the folder's listing's, or `undefined` when there are
+ * no shells.
  */
 export async function placeShellSlots(
   distRoot: string,
   siteUrl: string | undefined,
-): Promise<ShellNavigation | undefined> {
+): Promise<ShellTemplates | undefined> {
   const pages = await Promise.all(
     PAGE_SHELL_KINDS.map(async (kind) => {
       const path = join(distRoot, pageShellPath(kind), 'index.html');
-      return { path, html: await readIfThere(path) };
+      return { kind, path, html: await readIfThere(path) };
     }),
   );
   const built = pages.filter((page) => page.html !== undefined);
@@ -257,8 +343,9 @@ export async function placeShellSlots(
     );
   }
   let navigation: ShellNavigation | undefined;
-  for (const { path, html } of pages) {
-    const placed = withNavigationSlots(withContentsSlots(html ?? ''));
+  let listing: ShellListing | undefined;
+  for (const { kind, path, html } of pages) {
+    const placed = placedShell(html ?? '', kind);
     if (
       navigation !== undefined &&
       JSON.stringify(placed.navigation) !== JSON.stringify(navigation)
@@ -266,6 +353,7 @@ export async function placeShellSlots(
       throw new Error('The page shells draw the navigation differently.');
     }
     navigation = placed.navigation;
+    listing ??= placed.listing;
     await replaceFile(path, placed.html);
   }
   if (siteUrl !== undefined) {
@@ -279,5 +367,8 @@ export async function placeShellSlots(
       }
     }
   }
-  return navigation;
+  if (navigation === undefined || listing === undefined) {
+    throw new Error("The build wrote no folder's shell.");
+  }
+  return { navigation, listing };
 }

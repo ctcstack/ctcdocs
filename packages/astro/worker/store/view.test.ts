@@ -11,7 +11,7 @@ import {
   PDF_FILE,
   SHARED_IMAGE,
   SHORT_ID,
-  LANDING_TITLES,
+  VIEW_NAVIGATION,
   STORE_MAP,
 } from './test-support.js';
 import { storeView, type NavigationNode } from './view.js';
@@ -19,7 +19,7 @@ import { storeView, type NavigationNode } from './view.js';
 const TEAM = `store-${CLASS.team}`;
 
 describe('storeView', () => {
-  const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
+  const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
   const entry = (path: string) => view.entries.get(path);
 
   it("decides each document by its class's rules in the deployed configuration", () => {
@@ -34,7 +34,7 @@ describe('storeView', () => {
           modified: '2026-12-01T10:00:00.000Z',
           address: 'guides/alpha',
           shortId: SHORT_ID.alpha,
-          trail: ['Guides'],
+          trail: [{ label: 'Guides', href: '/guides/' }],
           source: 'https://docs.google.com/document/d/doc-alpha/edit',
           sourceLabel: 'Open in Google Docs',
         },
@@ -42,7 +42,12 @@ describe('storeView', () => {
     });
     expect(entry('/guides/team/beta/')?.target).toMatchObject({
       parts: BETA_PARTS,
-      facts: { trail: ['Guides', 'Team'] },
+      facts: {
+        trail: [
+          { label: 'Guides', href: '/guides/' },
+          { label: 'Team', href: '/guides/team/' },
+        ],
+      },
     });
     expect(entry('/guides/team/beta/')?.class).toBe(TEAM);
     expect(view.classes).toEqual({
@@ -85,7 +90,7 @@ describe('storeView', () => {
           },
         },
         ACCESS,
-        LANDING_TITLES,
+        VIEW_NAVIGATION,
       ).entries.get('/guides/probe/')?.target;
     const withoutPdf = Object.fromEntries(
       Object.entries(pdf).filter(([key]) => key !== 'pdf'),
@@ -162,7 +167,7 @@ describe('storeView', () => {
     const taken = storeView(
       { ...STORE_MAP, redirects: { 'guides/alpha': SHORT_ID.beta } },
       ACCESS,
-      LANDING_TITLES,
+      VIEW_NAVIGATION,
     );
     expect(taken.entries.get('/guides/alpha/')?.target.kind).toBe('page');
   });
@@ -174,7 +179,7 @@ describe('storeView', () => {
         ...ACCESS,
         rules: [{ folder: 'guides', readers: ['*'] }],
       },
-      LANDING_TITLES,
+      VIEW_NAVIGATION,
     );
     // The team rule is gone: its documents no longer match their place.
     expect(narrowed.entries.get('/guides/team/beta/')?.class).toBe(
@@ -184,7 +189,7 @@ describe('storeView', () => {
   });
 
   it('opens every document to every member without an access section', () => {
-    const open = storeView(STORE_MAP, undefined, LANDING_TITLES);
+    const open = storeView(STORE_MAP, undefined, VIEW_NAVIGATION);
     expect(
       [...open.entries.values()].every(
         (found) => found.class === MEMBERS_CLASS,
@@ -194,7 +199,7 @@ describe('storeView', () => {
 });
 
 describe('the navigation of a map', () => {
-  const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
+  const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
   const shape = (nodes: readonly NavigationNode[]): unknown[] =>
     nodes.map((node) =>
       node.kind === 'group'
@@ -285,7 +290,7 @@ describe('the navigation of a map', () => {
         },
       },
       undefined,
-      LANDING_TITLES,
+      VIEW_NAVIGATION,
     );
     expect(
       ordered.navigation.map((node) =>
@@ -315,7 +320,7 @@ describe('the navigation of a map', () => {
     const navigation = storeView(
       { ...STORE_MAP, documents: unrendered },
       ACCESS,
-      LANDING_TITLES,
+      VIEW_NAVIGATION,
     ).navigation;
     expect(shape(navigation)).toEqual([
       {
@@ -325,5 +330,154 @@ describe('the navigation of a map', () => {
         ],
       },
     ]);
+  });
+});
+
+describe('folder pages', () => {
+  const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
+  const entry = (path: string) => view.entries.get(path);
+
+  it('serves a folder holding a served document, read by any class below it', () => {
+    expect(entry('/guides/')).toEqual({
+      class: [ADMINS_CLASS, MEMBERS_CLASS, TEAM].sort(),
+      target: {
+        kind: 'folder',
+        folder: 'guides',
+        facts: {
+          title: 'Guides',
+          address: 'guides',
+          shortId: SHORT_ID.guides,
+          trail: [],
+        },
+      },
+    });
+    expect(entry('/guides/team/')).toMatchObject({
+      class: [ADMINS_CLASS, TEAM].sort(),
+      target: {
+        facts: { trail: [{ label: 'Guides', href: '/guides/' }] },
+      },
+    });
+    expect(entry(`/d/${SHORT_ID.team}/`)).toEqual({
+      class: [ADMINS_CLASS, TEAM].sort(),
+      target: { kind: 'redirect', location: '/guides/team/' },
+    });
+    expect(view.navigation[0]).toMatchObject({
+      page: {
+        href: '/guides/',
+        label: 'Overview',
+        title: 'Guides: Overview',
+      },
+      namesake: false,
+    });
+  });
+
+  it('serves no folder page while the project draws none, or for a folder without a served document', () => {
+    const off = storeView(STORE_MAP, ACCESS, {
+      ...VIEW_NAVIGATION,
+      folderPages: false,
+    });
+    expect(off.entries.get('/guides/')).toBeUndefined();
+    expect(off.entries.get(`/d/${SHORT_ID.guides}/`)).toBeUndefined();
+    expect(off.listings.size).toBe(0);
+    expect(
+      (off.entries.get('/guides/alpha/')?.target as { facts: unknown }).facts,
+    ).toMatchObject({ trail: [{ label: 'Guides' }] });
+    expect(off.navigation[0]).not.toHaveProperty('page');
+
+    const unrendered = Object.fromEntries(
+      Object.entries(STORE_MAP.documents).map(([shortId, document]) => [
+        shortId,
+        document.folder === 'team'
+          ? (Object.fromEntries(
+              Object.entries(document).filter(([key]) => key !== 'parts'),
+            ) as unknown as MapDocument)
+          : document,
+      ]),
+    );
+    const empty = storeView(
+      { ...STORE_MAP, documents: unrendered },
+      ACCESS,
+      VIEW_NAVIGATION,
+    );
+    expect(empty.entries.get('/guides/team/')).toBeUndefined();
+    expect(empty.entries.get(`/d/${SHORT_ID.team}/`)).toBeUndefined();
+    expect(empty.entries.get('/guides/')?.class).toBe(MEMBERS_CLASS);
+    // The trail of a document in it names it without a link.
+    const beta = empty.entries.get('/guides/team/beta/')?.target;
+    expect(beta).toMatchObject({
+      facts: {
+        trail: [{ label: 'Guides', href: '/guides/' }, { label: 'Team' }],
+      },
+    });
+  });
+
+  it('names a folder in a trail as a Git project does, without a trailing slash', () => {
+    const slashed = storeView(
+      {
+        ...STORE_MAP,
+        folders: {
+          ...STORE_MAP.folders,
+          guides: {
+            parent: 'root',
+            label: 'Guides/',
+            order: null,
+            address: 'guides',
+            shortId: SHORT_ID.guides,
+          },
+        },
+      },
+      ACCESS,
+      VIEW_NAVIGATION,
+    );
+    expect(slashed.entries.get('/guides/team/')?.target).toMatchObject({
+      facts: { trail: [{ label: 'Guides', href: '/guides/' }] },
+    });
+  });
+
+  it("lists a folder's folders with their counts by class, then its documents, in order", () => {
+    expect(view.listings.get('guides')).toEqual([
+      {
+        kind: 'folder',
+        href: '/guides/team/',
+        label: 'Team',
+        counts: new Map([
+          [TEAM, 1],
+          [ADMINS_CLASS, 1],
+        ]),
+      },
+      {
+        kind: 'document',
+        href: '/guides/handbook/',
+        label: 'Handbook',
+        format: 'pdf',
+        modified: '2026-12-01T10:00:00.000Z',
+        class: MEMBERS_CLASS,
+      },
+      {
+        kind: 'document',
+        href: '/guides/talk/',
+        label: 'Talk',
+        format: 'video',
+        modified: '2026-12-01T10:00:00.000Z',
+        class: MEMBERS_CLASS,
+      },
+    ]);
+    const described = storeView(
+      {
+        ...STORE_MAP,
+        documents: {
+          ...STORE_MAP.documents,
+          [SHORT_ID.pdf]: {
+            ...(STORE_MAP.documents[SHORT_ID.pdf] as MapDocument),
+            description: '  Rules\n  for   all ',
+          },
+        },
+      },
+      ACCESS,
+      VIEW_NAVIGATION,
+    );
+    expect(described.listings.get('guides')?.[1]).toMatchObject({
+      description: 'Rules for all',
+    });
   });
 });

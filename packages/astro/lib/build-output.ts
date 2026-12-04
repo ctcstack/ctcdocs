@@ -41,7 +41,7 @@ import {
 } from './access-map.js';
 import { writeBrandIcons } from './brand-icons.js';
 import { FRAME_WORDING } from './format-frames.js';
-import type { ShellNavigation } from './page-shell.js';
+import type { ShellTemplates } from './page-shell-build.js';
 import { languageName } from './language-name.js';
 import {
   findLeaks,
@@ -311,10 +311,11 @@ export interface BuildOutputOptions {
   readonly distRoot: string;
   readonly warn: (message: string) => void;
   /**
-   * The navigation's templates a store project's shells were cut into,
-   * which the Worker draws each reader's navigation with (ADR-053).
+   * The templates a store project's shells were cut into, which the
+   * Worker draws each reader's navigation and folder listings with
+   * (ADR-053).
    */
-  readonly navigation?: ShellNavigation | undefined;
+  readonly shell?: ShellTemplates | undefined;
 }
 
 export interface BuildOutputSummary {
@@ -332,7 +333,7 @@ export async function writeBuildOutput({
   projectRoot,
   distRoot,
   warn,
-  navigation,
+  shell,
 }: BuildOutputOptions): Promise<BuildOutputSummary> {
   const site = loadSiteConfiguration(projectRoot);
   const corpus = readCorpusStructure(projectRoot);
@@ -568,12 +569,14 @@ export async function writeBuildOutput({
       },
     },
     csp: { scriptHashes: [...scriptHashes].sort() },
-    ...(navigation === undefined
+    ...(shell === undefined
       ? {}
       : {
           shell: {
             landingTitles: site.navigation.landingDocumentTitles,
-            navigation,
+            folderPages: site.navigation.sectionIndexPages,
+            navigation: shell.navigation,
+            listing: shell.listing,
           },
         }),
     enabled: model.enabled,

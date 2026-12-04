@@ -26,7 +26,8 @@ export const PAGE_SHELL_PATH = '/_shell/';
 /**
  * The shells, one for each frame a page has: a Google Doc's, a
  * spreadsheet's, a PDF's the site serves and one too large to serve, a
- * video's, an audio file's and a Google Vids video's, which has no player.
+ * video's, an audio file's and a Google Vids video's, which has no player;
+ * and a folder's page, which lists what the folder holds.
  */
 export const PAGE_SHELL_KINDS = [
   'document',
@@ -36,6 +37,7 @@ export const PAGE_SHELL_KINDS = [
   'video',
   'audio',
   'vids',
+  'folder',
 ] as const;
 
 export type PageShellKind = (typeof PAGE_SHELL_KINDS)[number];
@@ -51,7 +53,7 @@ export const PAGE_SHELL_MARKERS = [
   'head',
   /** Its folders, each a breadcrumb item. */
   'trail',
-  /** Its body. */
+  /** Its body; a folder's page, the rows of its listing. */
   'main',
   /** Its contents list, in the wide and the narrow layout alike. */
   'contents',
@@ -126,6 +128,8 @@ export const PAGE_SHELL_KIND_VALUES: Readonly<
   video: [...COMMON_VALUES, 'media-player', 'media-shape'],
   audio: [...COMMON_VALUES, 'media-player'],
   vids: COMMON_VALUES,
+  // A folder's page has no source, date or Markdown of its own.
+  folder: ['title', 'permanent-link', 'navigation-hash'],
 };
 
 export type PageShellMarker = (typeof PAGE_SHELL_MARKERS)[number];
@@ -195,24 +199,60 @@ export interface ShellNavigation {
   readonly links: readonly { readonly href: string; readonly title: string }[];
 }
 
-/** The tokens the navigation's templates hold. */
-export type NavigationToken =
-  | 'open'
-  | 'label'
-  | 'index'
-  | 'entries'
-  | 'href'
-  | 'attributes'
-  | 'badge'
-  | 'format'
-  | 'text';
-
-/** The token of `name`, as a navigation template holds it. */
-export function navigationToken(name: NavigationToken): string {
-  return `ctcdocs-nav:${name}`;
+/**
+ * A folder's listing as the build drew it, which the site Worker fills
+ * with the folders and documents a reader may read: the platform's own
+ * markup, cut from sample rows the folder's shell is built with, so the two
+ * modes draw one listing. Each template holds the tokens
+ * `LISTING_TEMPLATE_TOKENS` names for it, and no others.
+ */
+export interface ShellListing {
+  /** A folder's row: `href`, `label` and `count`, how much it holds. */
+  readonly folder: string;
+  /**
+   * A document's row: `href`, `icon`, `label`, `modified` and `date`, when
+   * it was edited, and `description`.
+   */
+  readonly document: string;
+  /** A Google Doc's glyph, which has no token. */
+  readonly page: string;
+  /** Another format's glyph: `format`. */
+  readonly format: string;
+  /** A document's description under its row: `text`. */
+  readonly description: string;
 }
 
-/** The address the sample tree's links name, which no document has. */
+/** The tokens the navigation's and the listing's templates hold. */
+const NAVIGATION_TOKENS = [
+  'open',
+  'label',
+  'index',
+  'entries',
+  'href',
+  'attributes',
+  'badge',
+  'format',
+  'text',
+  'count',
+  'icon',
+  'modified',
+  'date',
+  'description',
+] as const;
+
+export type NavigationToken = (typeof NAVIGATION_TOKENS)[number];
+
+const TOKEN_START = 'ctcdocs-nav:';
+
+/** The token of `name`, as a navigation or listing template holds it. */
+export function navigationToken(name: NavigationToken): string {
+  return `${TOKEN_START}${name}`;
+}
+
+/**
+ * The address the sample tree's links and the sample listing's rows name,
+ * which no document has.
+ */
 export const NAVIGATION_SAMPLE_HREF = '/_shell/ctcdocs-nav-href/';
 
 /** A template cut at its tokens: one piece more than tokens. */
@@ -221,7 +261,16 @@ export interface NavigationTemplate {
   readonly tokens: readonly NavigationToken[];
 }
 
-const NAVIGATION_TOKEN = /ctcdocs-nav:([a-z]+)/gu;
+/*
+ * A token can stand right before a letter, as a glyph's does before a
+ * label, so it ends where one of the names ends, the longest tried first.
+ */
+const NAVIGATION_TOKEN = new RegExp(
+  `${TOKEN_START}(${[...NAVIGATION_TOKENS]
+    .sort((left, right) => right.length - left.length)
+    .join('|')})`,
+  'gu',
+);
 
 /**
  * `text` cut at its tokens, which must be `expected`, each once. A template
@@ -248,6 +297,11 @@ export function navigationTemplate(
     start = match.index + match[0].length;
   }
   pieces.push(text.slice(start));
+  if (pieces.some((piece) => piece.includes(TOKEN_START))) {
+    throw new Error(
+      `The navigation's ${name} template has a token this code does not know.`,
+    );
+  }
   const missing = expected.find((token) => !tokens.includes(token));
   if (missing !== undefined) {
     throw new Error(
@@ -265,3 +319,12 @@ export const NAVIGATION_TEMPLATE_TOKENS = {
   previous: ['href', 'label'],
   next: ['href', 'label'],
 } as const satisfies Record<string, readonly NavigationToken[]>;
+
+/** The tokens each of the listing's templates holds. */
+export const LISTING_TEMPLATE_TOKENS = {
+  folder: ['href', 'label', 'count'],
+  document: ['href', 'icon', 'label', 'modified', 'date', 'description'],
+  page: [],
+  format: ['format'],
+  description: ['text'],
+} as const satisfies Record<keyof ShellListing, readonly NavigationToken[]>;

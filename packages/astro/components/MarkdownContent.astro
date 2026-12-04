@@ -16,19 +16,67 @@ import { getCollection } from 'astro:content';
 import MediaFile from './MediaFile.astro';
 import PdfFile from './PdfFile.astro';
 import SectionListing from './SectionListing.astro';
-import { documentFormatOf } from '@ctcstack/ctcdocs-core/document-format';
+import {
+  documentFormatOf,
+  type DocumentFormat,
+} from '@ctcstack/ctcdocs-core/document-format';
 import { classOfDocument, classOfFolderSlug } from '../lib/access-source';
 import {
   drivePlayerUrl,
   mediaShape,
   pdfFactsLabel,
 } from '../lib/format-frames';
-import { pageShellKind, pageShellValue } from '../lib/page-shell';
-import { sectionListingRows, type ListedPage } from '../lib/section-listing';
+import {
+  NAVIGATION_SAMPLE_HREF,
+  navigationToken,
+  pageShellKind,
+  pageShellValue,
+} from '../lib/page-shell';
+import {
+  sectionListingRows,
+  type ListedPage,
+  type SectionListingRow,
+} from '../lib/section-listing';
 
 const { entry } = Astro.locals.starlightRoute;
+const shellKind = pageShellKind(Astro.url);
+
+/*
+ * A folder's shell in a store project (ADR-053) lists sample rows: a
+ * folder's, a Google Doc's with a description and another format's. The
+ * build cuts them into the templates the site Worker draws each reader's
+ * listing with (lib/page-shell-build.ts).
+ */
+const SAMPLE_ROWS: SectionListingRow[] = [
+  {
+    kind: 'folder',
+    href: NAVIGATION_SAMPLE_HREF,
+    label: navigationToken('label'),
+    documentCount: 2,
+  },
+  {
+    kind: 'document',
+    href: NAVIGATION_SAMPLE_HREF,
+    label: navigationToken('label'),
+    format: 'google-doc',
+    description: navigationToken('text'),
+    modified: new Date(0),
+  },
+  {
+    kind: 'document',
+    href: NAVIGATION_SAMPLE_HREF,
+    label: navigationToken('label'),
+    // A token in the glyph's class, where the format's name goes.
+    format: navigationToken('format') as DocumentFormat,
+    description: undefined,
+    modified: new Date(0),
+  },
+];
 
 async function loadRows() {
+  if (shellKind === 'folder') {
+    return SAMPLE_ROWS;
+  }
   if (entry.data.sourceType !== 'section-index' || !entry.data.entries) {
     return undefined;
   }
@@ -69,7 +117,6 @@ const rows = await loadRows();
  * shell, with slots in place of what the map holds of the document.
  */
 const { pdf, media, googleFileId, editUrl, sourceType } = entry.data;
-const shellKind = pageShellKind(Astro.url);
 const sourceUrl = shellKind
   ? pageShellValue('source')
   : typeof editUrl === 'string'
