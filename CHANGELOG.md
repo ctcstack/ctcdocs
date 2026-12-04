@@ -6,6 +6,17 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's local site (ADR-053).** `ctcdocs-store-dev --env
+<environment>` builds a store project once and serves it with its store
+  site Worker under Wrangler at `https://localhost:4330/`, reading the
+  environment's content bucket, AI Search instance and directory snapshot
+  through remote bindings with the developer's own Cloudflare login. The
+  reader signs in with Google for real, through a development client read
+  from `CTCDOCS_DEV_GOOGLE_CLIENT_ID` and `CTCDOCS_DEV_GOOGLE_CLIENT_SECRET`
+  whose redirect URI is the local address; the Worker is bundled with a
+  copy of the access map that names only that address, the session secret
+  is drawn for each run, no secret is written to a file, and the database
+  is not bound.
 - **The store suite (ADR-053).** `pnpm fixtures:store-site`, part of
   `pnpm verify`, publishes the fixture corpus from its synthetic Drive into
   a local bucket with the real publisher Worker, serves the fixture's store
