@@ -1,5 +1,7 @@
+import type { MapDocument } from '@ctcstack/ctcdocs-sync/store';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import type { PageShellKind } from '../../lib/page-shell.js';
 import type { AccessMapFile } from '../access-map.js';
 import { fakeGoogle, type FakeGoogle } from '../google-test-support.js';
 import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
@@ -370,6 +372,69 @@ describe('a store project behind the gate', () => {
       '<iframe src="https://drive.google.com/file/d/video-1/preview" style="aspect-ratio: 1080 / 1920"></iframe>',
     );
     expect(shells).toEqual(['pdf', 'video']);
+  });
+
+  it('places a document of every format in its shell, with no slot left', async () => {
+    const talk = STORE_MAP.documents[SHORT_ID.video];
+    if (talk?.media === undefined) {
+      throw new Error('The test map has no recording.');
+    }
+    const { media, ...plain } = talk;
+    const formats: readonly [PageShellKind, MapDocument][] = [
+      ['document', { ...plain, format: 'google-doc' }],
+      [
+        'sheet',
+        {
+          ...plain,
+          format: 'sheet',
+          sheet: { sheets: 1, formulas: 0, googleSheet: true },
+        },
+      ],
+      [
+        'pdf',
+        {
+          ...plain,
+          format: 'pdf',
+          files: [PDF_FILE],
+          pdf: { file: PDF_FILE, bytes: 2048, pages: 1 },
+        },
+      ],
+      [
+        'pdf-large',
+        { ...plain, format: 'pdf', pdf: { bytes: 2048, pages: null } },
+      ],
+      ['video', talk],
+      [
+        'audio',
+        { ...talk, format: 'audio', media: { ...media, kind: 'audio' } },
+      ],
+      ['vids', { ...talk, media: { ...media, vids: true } }],
+    ];
+    for (const [kind, document] of formats) {
+      const shells: string[] = [];
+      const context = gate(
+        {},
+        storeView(
+          {
+            ...STORE_MAP,
+            documents: { ...STORE_MAP.documents, [SHORT_ID.video]: document },
+          },
+          ACCESS,
+        ),
+        {
+          shell: async (asked) => {
+            shells.push(asked);
+            return testShell(asked);
+          },
+        },
+      );
+      const page = await get('/guides/talk/', 'user-member', context);
+      const html = await page.text();
+      expect([kind, page.status]).toEqual([kind, 200]);
+      expect(shells).toEqual([kind]);
+      expect(html).toContain('<main><p>A recording</p></main>');
+      expect(html).not.toContain('ctcdocs-');
+    }
   });
 
   it('answers a page as unknown to anyone else, before it is rendered, and when its parts are not whole', async () => {
