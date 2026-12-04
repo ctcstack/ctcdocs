@@ -10,8 +10,8 @@ import * as cheerio from 'cheerio';
  * overflows. So the frame and the scroller move out to a wrapper, which is
  * what the reference does too.
  *
- * The wrapper takes the keyboard focus, as a code block's does, so a reader
- * without a pointer can scroll a table too wide for its frame.
+ * The wrapper takes the keyboard focus while its table overflows it, which
+ * `scripts/table-scroll.ts` decides in the page, where widths are known.
  *
  * The wrapper is added here rather than in the sync pipeline, because it is
  * presentation: the generated Markdown, the Markdown projection, and the AI
@@ -26,8 +26,7 @@ import * as cheerio from 'cheerio';
  * here.
  */
 
-const WRAPPER = '<div class="kb-table" tabindex="0">';
-const OPEN: RootContent = { type: 'html', value: WRAPPER };
+const OPEN: RootContent = { type: 'html', value: '<div class="kb-table">' };
 const CLOSE: RootContent = { type: 'html', value: '</div>' };
 
 function wrapHtmlTables(value: string): string | undefined {
@@ -41,7 +40,7 @@ function wrapHtmlTables(value: string): string | undefined {
   if (tables.length === 0) {
     return undefined;
   }
-  tables.wrap(`${WRAPPER}</div>`);
+  tables.wrap('<div class="kb-table"></div>');
   return $.root().html() ?? value;
 }
 

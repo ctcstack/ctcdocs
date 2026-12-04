@@ -263,9 +263,6 @@ All three packages share a version and are released together.
   `./access-configuration` as well. The site Worker imports them there.
 - **`@ctcstack/ctcdocs-sync/publisher` exports `GoogleApiError` and
   `readSourceTitle`,** which a made-up Drive needs to behave as Google does.
-- **The fixture's store build holds no generated corpus,** as a store
-  project's repository does not: pages built from it would shadow the
-  bucket's documents at their addresses.
 
 - **The MCP server reads documents through a catalog.** `DocumentAccess`
   takes a `catalog` in place of a `store`, built by `gitCatalog` for a Git
@@ -336,7 +333,12 @@ All three packages share a version and are released together.
   which a Worker without `nodejs_compat` cannot load; a dry run only warns
   of it.
 - **A table too wide for its frame scrolls from the keyboard.** Its
-  scroller takes the focus, as a code block's does, in both modes.
+  scroller takes the focus while the table overflows it, and only then, in
+  both modes.
+- **A store build leaves out a generated corpus its repository still
+  holds,** as one does while a project moves. The docs collection skips
+  the generated folder and the generated sidebar and redirects are not
+  read, so no built page shadows a document in the bucket.
 - **A store project's search field has a name assistive technology
   reads,** not only a placeholder and a title.
 
