@@ -1,3 +1,4 @@
+import type { MapDocument } from '@ctcstack/ctcdocs-sync/store';
 import { describe, expect, it } from 'vitest';
 
 import { ADMINS_CLASS, MEMBERS_CLASS } from '../access-map.js';
@@ -9,14 +10,17 @@ import {
 import {
   ACCESS,
   CLASS,
-  LANDING_TITLES,
+  VIEW_NAVIGATION,
+  SHORT_ID,
   STORE_MAP,
   TEST_NAVIGATION,
 } from './test-support.js';
-import { storeView } from './view.js';
+import { storeView, type StoreView } from './view.js';
 
 const TEAM = `store-${CLASS.team}`;
-const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
+// Without folder pages, which the tests of the folder pages add.
+const NO_PAGES = { ...VIEW_NAVIGATION, folderPages: false };
+const view = storeView(STORE_MAP, ACCESS, NO_PAGES);
 const templates = navigationTemplates(TEST_NAVIGATION);
 
 const member = (cls: string) => cls === MEMBERS_CLASS;
@@ -47,7 +51,7 @@ describe('readerNavigation', () => {
     ).toBe(first);
     // A new map is a new view, which keeps its own.
     expect(
-      readerNavigation(storeView(STORE_MAP, ACCESS, LANDING_TITLES), member),
+      readerNavigation(storeView(STORE_MAP, ACCESS, NO_PAGES), member),
     ).not.toBe(first);
   });
 
@@ -57,8 +61,7 @@ describe('readerNavigation', () => {
     expect(hash(member)).toMatch(/^[0-9a-z]{7}$/u);
     expect(hash(member)).not.toBe(hash(teamMember));
     expect(
-      readerNavigation(storeView(STORE_MAP, ACCESS, LANDING_TITLES), member)
-        .hash,
+      readerNavigation(storeView(STORE_MAP, ACCESS, NO_PAGES), member).hash,
     ).toBe(hash(member));
   });
 });
@@ -162,7 +165,7 @@ describe('drawNavigation', () => {
         ),
       },
       ACCESS,
-      LANDING_TITLES,
+      VIEW_NAVIGATION,
     );
     const drawn = drawNavigation(
       templates,
@@ -192,5 +195,99 @@ describe('drawNavigation', () => {
         (link) => link.label,
       ),
     ).not.toContain('Gamma');
+  });
+});
+
+describe('folder pages in the navigation', () => {
+  const paged = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
+
+  it("leads each group the reader sees with its folder's page, named for its folder", () => {
+    const team = readerNavigation(paged, teamMember);
+    expect(team.links.map((link) => link.title ?? link.label)).toEqual([
+      'Guides: Overview',
+      'Team: Overview',
+      'Beta',
+      'Handbook',
+      'Talk',
+    ]);
+    const drawn = drawNavigation(templates, team, '/guides/team/');
+    expect(drawn.tree).toContain(
+      '<li><a href="/guides/team/" class="l" aria-current="page" aria-label="Team: Overview"><span>Overview</span></a></li>',
+    );
+    expect(drawn.tree).toContain(
+      '<details class="g" open><summary><span class="large">Team</span>',
+    );
+    expect(drawn.previous).toContain('Guides: Overview');
+    expect(drawn.next).toContain('Beta');
+    // A member sees no page of a folder that holds nothing they may read.
+    expect(
+      readerNavigation(paged, member).links.map((link) => link.href),
+    ).toEqual(['/guides/', '/guides/handbook/', '/guides/talk/']);
+  });
+
+  it('leaves the page out where a document or folder the reader sees carries its name', () => {
+    const withLanding = (title: string, cls: string) =>
+      storeView(
+        {
+          ...STORE_MAP,
+          documents: {
+            ...STORE_MAP.documents,
+            '0c0c0c': {
+              ...(STORE_MAP.documents[SHORT_ID.pdf] as MapDocument),
+              address: 'guides/overview',
+              title,
+              class: cls,
+            },
+          },
+        },
+        ACCESS,
+        VIEW_NAVIGATION,
+      );
+    const hrefs = (built: StoreView, mayRead: (cls: string) => boolean) =>
+      readerNavigation(built, mayRead).links.map((link) => link.href);
+
+    // A landing document the reader reads stands in for the page.
+    expect(hrefs(withLanding('overview', CLASS.guides), member)).not.toContain(
+      '/guides/',
+    );
+    // One they may not read does not take the page from them.
+    expect(hrefs(withLanding('Overview', CLASS.team), member)).toContain(
+      '/guides/',
+    );
+
+    const namesake = storeView(
+      {
+        ...STORE_MAP,
+        folders: {
+          ...STORE_MAP.folders,
+          team: {
+            parent: 'guides',
+            label: 'Overview',
+            order: null,
+            address: 'guides/team',
+            shortId: SHORT_ID.team,
+          },
+        },
+      },
+      ACCESS,
+      VIEW_NAVIGATION,
+    );
+    expect(hrefs(namesake, teamMember)).toEqual([
+      '/guides/team/',
+      '/guides/team/beta/',
+      '/guides/handbook/',
+      '/guides/talk/',
+    ]);
+    expect(hrefs(namesake, member)[0]).toBe('/guides/');
+  });
+
+  it('draws no page without a landing title to name it', () => {
+    const untitled = storeView(STORE_MAP, ACCESS, {
+      landingTitles: [],
+      folderPages: true,
+    });
+    expect(
+      readerNavigation(untitled, member).links.map((link) => link.href),
+    ).toEqual(['/guides/handbook/', '/guides/talk/']);
   });
 });

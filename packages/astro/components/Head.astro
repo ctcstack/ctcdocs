@@ -23,6 +23,7 @@ import { siteConfiguration } from '../lib/project';
 import { SIDEBAR_STATE_KEY } from '../lib/sidebar-state';
 import {
   isPageShell,
+  pageShellKind,
   pageShellMarker,
   pageShellValue,
 } from '../lib/page-shell';
@@ -45,6 +46,8 @@ const { data } = entry;
  * document's own head lines at the marker.
  */
 const shell = isPageShell(Astro.url);
+// A folder's page has no Markdown projection, in either mode.
+const shellMarkdown = shell && pageShellKind(Astro.url) !== 'folder';
 const PAGE_OWN_META = new Set([
   'description',
   'og:title',
@@ -118,11 +121,13 @@ const jsonLd =
   shell && (
     <>
       <Fragment set:html={pageShellMarker('head')} />
-      <link
-        rel="alternate"
-        type="text/markdown"
-        href={pageShellValue('markdown')}
-      />
+      {shellMarkdown && (
+        <link
+          rel="alternate"
+          type="text/markdown"
+          href={pageShellValue('markdown')}
+        />
+      )}
     </>
   )
 }

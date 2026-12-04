@@ -114,8 +114,11 @@ export default siteWorker<StoreEnv>({
         content,
         cache,
         access,
-        // The build's own copy of the project's landing titles.
-        landingTitles: map.shell?.landingTitles ?? [],
+        // The build's own copy of the project's navigation settings.
+        navigation: {
+          landingTitles: map.shell?.landingTitles ?? [],
+          folderPages: map.shell?.folderPages ?? false,
+        },
         now: () => Date.now(),
         log,
       }),

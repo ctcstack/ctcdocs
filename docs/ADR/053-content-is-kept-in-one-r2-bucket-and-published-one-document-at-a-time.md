@@ -45,6 +45,11 @@
   templates the Worker fills with the part of the map's tree a reader's
   classes may read, kept per set of classes; folder pages and the lists
   follow in two more pull requests.
+  Revised again 2026-12-04, as folder pages were drawn: a folder with a
+  published document has a page, read by the classes of the documents
+  below it, which lists the rows its reader may read in a shell of its
+  own; the trail links each folder, and the navigation leads each group
+  with its page as a Git project's sidebar does.
 - Date: 2026-12-04
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -617,9 +622,27 @@ core's one rule, lists a document once its page is rendered and a folder
 while it holds one, and keeps the part each set of classes may read until
 the map changes. Each page draws it with its own link marked current, the
 groups holding it open, and the links on either side of it, after the
-pages the project writes, as Starlight draws them. Until folder pages are
-drawn, the trail names each folder without a link, and the pages the
-project writes keep the build's sidebar.
+pages the project writes, as Starlight draws them. The pages the project
+writes keep the build's sidebar.
+
+**A folder's page is drawn from the map, for its reader.** When the project
+draws folder pages (`navigation.sectionIndexPages`), a folder that holds a
+published document anywhere below it has a page at its address, and its
+permanent link leads there. The page takes the classes of those documents,
+as a file shown by several documents takes theirs, so it is read by
+whoever may read one of them and answers as unknown to anyone else; a
+folder with none has no page, since it would list nothing. A document's
+reader may therefore open every folder above it, and the trail links each
+of them. The page lists the folder's folders, each while it holds a
+document the reader may read and with how many it holds for them, then its
+documents the reader may read, with their descriptions and dates, in the
+navigation's order. The build makes a folder's shell, the platform's
+listing with sample rows, and cuts them into templates as it cuts the
+sidebar. The navigation leads each folder's group with its page, named
+by the first landing title, unless a document with a landing title or a
+folder with the page's name that the reader sees stands in for it there
+(ADR-035): one they may not read takes nothing from them. A folder's page
+has no Markdown projection, as in a Git project.
 
 **There is a shell for each frame a page has:** a Google Doc's, a
 spreadsheet's, whose tables sort and filter, a PDF's the site serves and
@@ -630,7 +653,9 @@ modes show one frame. The Worker places a document in the shell of its
 format, and a shell holds only the values its kind has. The map gives what
 the frames show: each document's Drive file, which a recording's player
 plays, the link to its source and its words, a PDF's file among the
-document's files with its length and size, and a recording's shape.
+document's files with its length and size, and a recording's shape. A
+folder's page has a shell of its own, which holds only its title, its
+permanent link and the slots its listing, trail and navigation take.
 
 **A store project deploys its own entry point,** `worker/store/index.ts`,
 to the gate a Git project's `worker/index.ts` runs, so neither bundles the
@@ -638,8 +663,8 @@ other's code. It binds the bucket as `CONTENT` and is bundled with the
 project's `site.config.json`, of which it reads the `access` section with
 core's parser alone; the deploy validates the rest. A permanent link or an
 old address answers a redirect to where the document is now, `302`, since
-an address can move again. Until folder pages are drawn from the map, a
-folder's address and its permanent link answer as unknown. A file is read
+an address can move again. A folder's address and its permanent link
+answer as above. A file is read
 by the one byte range a request asks for, `206`, and whole otherwise.
 
 **Everything listed is listed for the reader.** The navigation, the

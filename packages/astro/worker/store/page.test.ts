@@ -8,6 +8,7 @@ import {
 import {
   documentPage,
   documentParts,
+  folderPage,
   pageShell,
   type PageFacts,
 } from './page.js';
@@ -35,7 +36,7 @@ const FACTS: PageFacts = {
   modified: '2026-12-01T10:00:00.000Z',
   address: 'guides/заметки',
   shortId: 'aaaaaa',
-  trail: ['Guides', '<Team>'],
+  trail: [{ label: 'Guides', href: '/guides/' }, { label: '<Team>' }],
   source: 'https://docs.google.com/document/d/doc-1/edit?a=1&b=2',
   sourceLabel: 'Open in Google Docs',
 };
@@ -89,6 +90,10 @@ describe('pageShell', () => {
         'video',
       ),
     ).toThrow(/no slot for media-shape/u);
+    // A folder's page has no date, source or Markdown of its own.
+    expect(() => pageShell(testShell('document'), 'folder')).toThrow(
+      /folder shell has a value it takes none of: markdown/u,
+    );
   });
 });
 
@@ -142,7 +147,7 @@ describe('documentPage', () => {
       '<h1 id="_top">Alpha &amp; &lt;b&gt;&quot;Beta&quot;&lt;/b&gt;</h1>',
     );
     expect(page).toContain(
-      '<li><a href="/">Home</a></li><li><span>Guides</span></li><li><span>&lt;Team&gt;</span></li></ol>',
+      '<li><a href="/">Home</a></li><li><a href="/guides/">Guides</a></li><li><span>&lt;Team&gt;</span></li></ol>',
     );
     expect(page).toContain(
       '<time datetime="2026-12-01T10:00:00.000Z">Dec 1, 2026</time>',
@@ -216,5 +221,51 @@ describe('documentPage', () => {
         ORIGIN,
       ),
     ).toThrow(/no pdf-file for its shell/u);
+  });
+});
+
+describe('folderPage', () => {
+  const shell = pageShell(testShell('folder'), 'folder');
+  const facts = {
+    title: '<Team> & co',
+    address: 'guides/team',
+    shortId: '0b0b0b',
+    trail: [{ label: 'Guides', href: '/guides/' }],
+  };
+  const page = folderPage(shell, facts, '<li>row</li>', NAVIGATION, ORIGIN);
+
+  it('places the listing, the trail and the navigation, with no contents', () => {
+    expect(page).toContain('<ul class="section-list"><li>row</li></ul>');
+    expect(page).toContain(
+      '<li><a href="/">Home</a></li><li><a href="/guides/">Guides</a></li></ol>',
+    );
+    expect(page).toContain(
+      `<ul class="top-level"><li>Documentation</li>${NAVIGATION.tree}</ul>`,
+    );
+    expect(page).toContain('<div class="kb-contents"></div>');
+    expect(page).not.toMatch(/ctcdocs-(slot|value)/u);
+  });
+
+  it('writes its title, head line and links as text', () => {
+    expect(page).toContain('<title>&lt;Team&gt; &amp; co | Site</title>');
+    expect(page).toContain(
+      '<meta property="og:title" content="&lt;Team&gt; &amp; co">',
+    );
+    expect(page).toContain('<copy-link data-path="/d/0b0b0b/">');
+    expect(page).toContain(
+      `page=${encodeURIComponent('https://docs.example.com/guides/team/')}`,
+    );
+  });
+
+  it("refuses a shell other than a folder's", () => {
+    expect(() =>
+      folderPage(
+        pageShell(TEST_SHELL, 'document'),
+        facts,
+        '',
+        NAVIGATION,
+        ORIGIN,
+      ),
+    ).toThrow(/folder's page was given the document shell/u);
   });
 });

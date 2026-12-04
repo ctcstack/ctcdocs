@@ -20,6 +20,8 @@ import {
   GAMMA_PARTS_TEXT,
   MD_HASH,
   LANDING_TITLES,
+  TEST_LISTING,
+  VIEW_NAVIGATION,
   memoryContent,
   PDF_FILE,
   PDF_PARTS,
@@ -54,7 +56,12 @@ const map: AccessMapFile = {
     insights: { enabled: false, retentionDays: 90 },
   },
   csp: { scriptHashes: [] },
-  shell: { landingTitles: LANDING_TITLES, navigation: TEST_NAVIGATION },
+  shell: {
+    landingTitles: LANDING_TITLES,
+    folderPages: true,
+    navigation: TEST_NAVIGATION,
+    listing: TEST_LISTING,
+  },
   enabled: true,
   admins: ['admins@example.com'],
   classes: {
@@ -117,7 +124,7 @@ beforeAll(async () => {
 function gate(
   overrides: Partial<WorkerContext> = {},
   /** `null`: the store has no map. */
-  view: StoreView | null = storeView(STORE_MAP, ACCESS, LANDING_TITLES),
+  view: StoreView | null = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION),
   store: Partial<StoreContentOptions> = {},
 ): WorkerContext & { events: unknown[] } {
   const events: unknown[] = [];
@@ -338,7 +345,7 @@ describe('a store project behind the gate', () => {
     expect(html).toContain('<title>Beta | Site</title>');
     expect(html).toContain('<main><p>Beta body</p></main>');
     expect(html).toContain(
-      '<li><span>Guides</span></li><li><span>Team</span></li>',
+      '<li><a href="/guides/">Guides</a></li><li><a href="/guides/team/">Team</a></li>',
     );
     expect(html).toContain(`data-path="/d/${SHORT_ID.beta}/"`);
 
@@ -349,7 +356,7 @@ describe('a store project behind the gate', () => {
   });
 
   it('draws no navigation for a HEAD', async () => {
-    const view = storeView(STORE_MAP, ACCESS, LANDING_TITLES);
+    const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
     let drawn = 0;
     const counted: StoreView = {
       ...view,
@@ -377,7 +384,7 @@ describe('a store project behind the gate', () => {
     expect(member).toContain('<span>Talk</span>');
     expect(member).not.toMatch(/Beta|Gamma|Team/u);
     expect(member).toContain(
-      '<a href="/about/" rel="prev"><span class="link-title">About this site</span></a>',
+      '<a href="/guides/" rel="prev"><span class="link-title">Guides: Overview</span></a>',
     );
     expect(member).toContain(
       '<a href="/guides/talk/" rel="next"><span class="link-title">Talk</span></a>',
@@ -413,6 +420,66 @@ describe('a store project behind the gate', () => {
     expect(page).not.toContain('Beta');
   });
 
+  it("serves a folder's page to a reader of a document below it, listing what they may read", async () => {
+    const member = await get('/guides/', 'user-member');
+    expect(member.status).toBe(200);
+    expect(member.headers.get('Cache-Control')).toBe('no-store');
+    const memberPage = await member.text();
+    expect(memberPage).toContain('<h1 id="_top">Guides</h1>');
+    expect(memberPage).toContain(
+      '<a href="/guides/handbook/"><span><span class="icon kb-format kb-format-pdf"></span>Handbook</span>',
+    );
+    expect(memberPage).toContain(
+      '<a href="/guides/" class="l" aria-current="page" aria-label="Guides: Overview">',
+    );
+    expect(memberPage).toContain(`data-path="/d/${SHORT_ID.guides}/"`);
+    expect(memberPage).not.toMatch(/Beta|Gamma|Team/u);
+
+    const team = await (await get('/guides/', 'user-team')).text();
+    expect(team).toContain(
+      '<a href="/guides/team/"><span>Team</span><span class="meta">1 document</span></a>',
+    );
+    const admin = await (await get('/guides/', 'user-admin')).text();
+    expect(admin).toContain('<span class="meta">2 documents</span>');
+
+    const teamPage = await get('/guides/team/', 'user-team');
+    expect(teamPage.status).toBe(200);
+    const teamHtml = await teamPage.text();
+    expect(teamHtml).toContain(
+      '<li><a href="/">Home</a></li><li><a href="/guides/">Guides</a></li></ol>',
+    );
+    expect(teamHtml).toContain('Beta');
+    expect(teamHtml).not.toContain('Gamma');
+    // A member reads nothing below it, so it is unknown to them.
+    expect(await (await get('/guides/team/', 'user-member')).text()).toBe(
+      NOT_FOUND,
+    );
+  });
+
+  it("leads a folder's permanent link and missing slash for its readers only, and draws nothing for a HEAD", async () => {
+    const link = await get(`/d/${SHORT_ID.team}/`, 'user-team');
+    expect(link.status).toBe(302);
+    expect(link.headers.get('Location')).toBe('/guides/team/');
+    expect((await get(`/d/${SHORT_ID.team}/`, 'user-member')).status).toBe(404);
+    expect((await get('/guides/team', 'user-team')).status).toBe(308);
+    expect((await get('/guides/team', 'user-member')).status).toBe(404);
+
+    const head = await get('/guides/', 'user-member', gate(), 'HEAD');
+    expect(head.status).toBe(200);
+    expect(head.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+    expect(await head.text()).toBe('');
+  });
+
+  it("lists in a folder's page only what every member reads while the directory is stale", async () => {
+    const context = gate({
+      snapshot: async () => snapshot(NOW - 7 * 24 * 60 * 60_000),
+    });
+    const guides = await (await get('/guides/', 'user-team', context)).text();
+    expect(guides).toContain('Handbook');
+    expect(guides).not.toMatch(/Beta|Team/u);
+    expect((await get('/guides/team/', 'user-team', context)).status).toBe(404);
+  });
+
   it('admits no one to a page when the build wrote no navigation it can draw', async () => {
     const withoutShell = Object.fromEntries(
       Object.entries(map).filter(([key]) => key !== 'shell'),
@@ -423,7 +490,18 @@ describe('a store project behind the gate', () => {
         ...map,
         shell: {
           landingTitles: [],
+          folderPages: true,
           navigation: { ...TEST_NAVIGATION, link: '<li></li>' },
+          listing: TEST_LISTING,
+        },
+      },
+      {
+        ...map,
+        shell: {
+          landingTitles: [],
+          folderPages: true,
+          navigation: TEST_NAVIGATION,
+          listing: { ...TEST_LISTING, folder: '<li></li>' },
         },
       },
     ]) {
@@ -431,8 +509,9 @@ describe('a store project behind the gate', () => {
       const pages = [
         await get('/guides/handbook/', 'user-member', context),
         await get('/guides/talk/', 'user-member', context),
+        await get('/guides/', 'user-member', context),
       ];
-      expect(pages.map((page) => page.status)).toEqual([503, 503]);
+      expect(pages.map((page) => page.status)).toEqual([503, 503, 503]);
       expect(
         context.events.filter(
           (event) =>
@@ -518,7 +597,7 @@ describe('a store project behind the gate', () => {
             documents: { ...STORE_MAP.documents, [SHORT_ID.video]: document },
           },
           ACCESS,
-          LANDING_TITLES,
+          VIEW_NAVIGATION,
         ),
         {
           shell: async (asked) => {

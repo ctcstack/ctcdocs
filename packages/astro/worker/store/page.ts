@@ -1,7 +1,8 @@
 /**
  * A store project's document page (ADR-053): the build's shell with the
  * document's parts, which the publish rendered, and the facts the map holds
- * of it.
+ * of it; and a folder's page, the folder's shell with its listing drawn for
+ * the reader (`listing.ts`).
  *
  * Neither input is parsed as HTML. The shell is split at the slots the
  * build placed (lib/page-shell.ts), and the parts object at the end tags
@@ -120,6 +121,12 @@ export function documentParts(text: string): DocumentParts | undefined {
   };
 }
 
+/** A folder of a page's trail, with its page's address if it has one. */
+export interface TrailFolder {
+  readonly label: string;
+  readonly href?: string;
+}
+
 /** What the map holds of a document that its page shows. */
 export interface PageFacts {
   /** The shell its page is placed in, the one with its frame. */
@@ -129,8 +136,8 @@ export interface PageFacts {
   readonly modified: string;
   readonly address: string;
   readonly shortId: string;
-  /** The labels of its folders, from the top. */
-  readonly trail: readonly string[];
+  /** Its folders, from the top. */
+  readonly trail: readonly TrailFolder[];
   /** Where it is in Drive, and the words of the link there. */
   readonly source: string;
   readonly sourceLabel: string;
@@ -142,6 +149,15 @@ export interface PageFacts {
   readonly mediaShape?: string;
 }
 
+/** What the map holds of a folder that its page shows. */
+export interface FolderFacts {
+  readonly title: string;
+  readonly address: string;
+  readonly shortId: string;
+  /** The folders above it, from the top. */
+  readonly trail: readonly TrailFolder[];
+}
+
 /** `text`, safe in an element and in a quoted attribute alike. */
 export function escaped(text: string): string {
   return text
@@ -151,6 +167,24 @@ export function escaped(text: string): string {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
+
+/**
+ * A trail's folders, each a breadcrumb item: a link to its page, or its
+ * name alone when it has none.
+ */
+function trailItems(trail: readonly TrailFolder[]): string {
+  return trail
+    .map(({ label, href }) =>
+      href === undefined
+        ? `<li><span>${escaped(label)}</span></li>`
+        : `<li><a href="${escaped(href)}">${escaped(label)}</a></li>`,
+    )
+    .join('');
+}
+
+/** Where a reader reports a problem with the page at `address`. */
+const feedbackPage = (address: string, productionOrigin: string) =>
+  encodeURIComponent(new URL(`/${address}/`, productionOrigin).href);
 
 /**
  * The document's page: the shell of its kind with every slot filled, the
@@ -165,38 +199,83 @@ export function documentPage(
   navigation: DrawnNavigation,
   productionOrigin: string,
 ): string {
-  const markers: Record<PageShellMarker, string> = {
-    head: parts.head,
-    // No folder has a page to lead to yet, so each is named alone.
-    trail: facts.trail
-      .map((label) => `<li><span>${escaped(label)}</span></li>`)
-      .join(''),
-    main: parts.main,
-    contents: parts.contents,
-    navigation: navigation.tree,
-    previous: navigation.previous,
-    next: navigation.next,
-  };
-  const values: Record<PageShellValue, string | undefined> = {
-    title: facts.title,
-    modified: facts.modified,
-    'modified-label': editedDateLabel(facts.modified),
-    markdown: `/${facts.address}/index.md`,
-    'permanent-link': `${PERMANENT_LINK_PREFIX}${facts.shortId}/`,
-    'feedback-page': encodeURIComponent(
-      new URL(`/${facts.address}/`, productionOrigin).href,
-    ),
-    source: facts.source,
-    'source-label': facts.sourceLabel,
-    'pdf-file': facts.pdfFile,
-    'pdf-facts': facts.pdfFacts,
-    'media-player': facts.mediaPlayer,
-    'media-shape': facts.mediaShape,
-    'navigation-hash': navigation.hash,
-  };
   if (shell.kind !== facts.kind) {
     throw new Error(`A ${facts.kind} page was given the ${shell.kind} shell.`);
   }
+  return filled(
+    shell,
+    {
+      head: parts.head,
+      trail: trailItems(facts.trail),
+      main: parts.main,
+      contents: parts.contents,
+      navigation: navigation.tree,
+      previous: navigation.previous,
+      next: navigation.next,
+    },
+    {
+      title: facts.title,
+      modified: facts.modified,
+      'modified-label': editedDateLabel(facts.modified),
+      markdown: `/${facts.address}/index.md`,
+      'permanent-link': `${PERMANENT_LINK_PREFIX}${facts.shortId}/`,
+      'feedback-page': feedbackPage(facts.address, productionOrigin),
+      source: facts.source,
+      'source-label': facts.sourceLabel,
+      'pdf-file': facts.pdfFile,
+      'pdf-facts': facts.pdfFacts,
+      'media-player': facts.mediaPlayer,
+      'media-shape': facts.mediaShape,
+      'navigation-hash': navigation.hash,
+    },
+  );
+}
+
+/**
+ * A folder's page: the folder's shell with its listing drawn for the
+ * reader, its head line, its trail and the reader's navigation. It has no
+ * contents list, as a Git project's folder page has none.
+ */
+export function folderPage(
+  shell: PageShell,
+  facts: FolderFacts,
+  listing: string,
+  navigation: DrawnNavigation,
+  productionOrigin: string,
+): string {
+  if (shell.kind !== 'folder') {
+    throw new Error(`A folder's page was given the ${shell.kind} shell.`);
+  }
+  return filled(
+    shell,
+    {
+      head: `<meta property="og:title" content="${escaped(facts.title)}">`,
+      trail: trailItems(facts.trail),
+      main: listing,
+      contents: '',
+      navigation: navigation.tree,
+      previous: navigation.previous,
+      next: navigation.next,
+    },
+    {
+      title: facts.title,
+      'permanent-link': `${PERMANENT_LINK_PREFIX}${facts.shortId}/`,
+      'feedback-page': feedbackPage(facts.address, productionOrigin),
+      'navigation-hash': navigation.hash,
+    },
+  );
+}
+
+/**
+ * `shell` with each marker's markup and each value's text, escaped. The
+ * shell holds only the values its kind has (`pageShell`), so one it holds
+ * that the page has no text for is a mistake here.
+ */
+function filled(
+  shell: PageShell,
+  markers: Readonly<Record<PageShellMarker, string>>,
+  values: Readonly<Partial<Record<PageShellValue, string | undefined>>>,
+): string {
   let page = shell.pieces[0] ?? '';
   shell.slots.forEach((slot, index) => {
     if (slot.kind === 'marker') {

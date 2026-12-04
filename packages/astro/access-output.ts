@@ -30,12 +30,12 @@ export function ctcdocsAccessOutput(): AstroIntegration {
       },
       'astro:build:done': async ({ dir, logger }) => {
         // Before the map reads the pages: the shell's bytes change here.
-        const navigation = await placeShellSlots(fileURLToPath(dir), siteUrl);
+        const shell = await placeShellSlots(fileURLToPath(dir), siteUrl);
         const summary = await writeBuildOutput({
           projectRoot,
           distRoot: fileURLToPath(dir),
           warn: (message) => logger.warn(message),
-          navigation,
+          shell,
         });
         logger.info(
           `Access map written: ${summary.files} files in ${summary.classes} classes; search pages by class ${JSON.stringify(summary.bundles)}.`,

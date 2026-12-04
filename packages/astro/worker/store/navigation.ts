@@ -5,7 +5,9 @@
  * own sidebar and previous and next links (lib/page-shell-build.ts).
  *
  * A folder appears only while it holds a document the reader may read, and
- * no title of one they may not read appears anywhere. The templates are
+ * no title of one they may not read appears anywhere. A folder's page leads
+ * its group, unless a document or folder the reader sees there carries its
+ * name, as a Git project's sidebar has it (ADR-035). The templates are
  * filled, never parsed: labels and addresses are written escaped, as text.
  * Web-standard only.
  */
@@ -19,13 +21,30 @@ import {
 import { escaped } from './page.js';
 import type { NavigationNode, StoreView } from './view.js';
 
-type Link = Extract<NavigationNode, { kind: 'link' }>;
+/** A group or a link of a reader's navigation. */
+type ReaderNode =
+  | {
+      readonly kind: 'group';
+      readonly label: string;
+      readonly entries: readonly ReaderNode[];
+    }
+  | ReaderLink;
+
+/** A document's or a folder page's link. */
+interface ReaderLink {
+  readonly kind: 'link';
+  readonly href: string;
+  readonly label: string;
+  /** What names it for screen readers and the previous and next links. */
+  readonly title?: string;
+  readonly badge?: { readonly format: string; readonly text: string };
+}
 
 /** The part of the navigation one set of classes may read. */
 export interface ReaderNavigation {
-  readonly nodes: readonly NavigationNode[];
-  /** Its documents' links, in the navigation's order. */
-  readonly links: readonly Link[];
+  readonly nodes: readonly ReaderNode[];
+  /** Its links, in the navigation's order. */
+  readonly links: readonly ReaderLink[];
   /** What names this tree, for the browser's record of open groups. */
   readonly hash: string;
 }
@@ -33,17 +52,43 @@ export interface ReaderNavigation {
 function filtered(
   nodes: readonly NavigationNode[],
   readable: ReadonlySet<string>,
-): NavigationNode[] {
-  return nodes.flatMap((node): NavigationNode[] => {
+): ReaderNode[] {
+  return nodes.flatMap((node): ReaderNode[] => {
     if (node.kind === 'link') {
-      return readable.has(node.class) ? [node] : [];
+      return readable.has(node.class)
+        ? [
+            {
+              kind: 'link',
+              href: node.href,
+              label: node.label,
+              ...(node.badge === undefined ? {} : { badge: node.badge }),
+            },
+          ]
+        : [];
     }
-    const entries = filtered(node.entries, readable);
-    return entries.length === 0 ? [] : [{ ...node, entries }];
+    const entries: ReaderNode[] = [];
+    let standIn = false;
+    for (const entry of node.entries) {
+      const kept = filtered([entry], readable);
+      if (kept.length > 0) {
+        entries.push(...kept);
+        standIn ||= entry.kind === 'link' ? entry.landing : entry.namesake;
+      }
+    }
+    if (entries.length === 0) {
+      return [];
+    }
+    const page: ReaderNode[] =
+      node.page === undefined || standIn
+        ? []
+        : [{ kind: 'link', ...node.page }];
+    return [
+      { kind: 'group', label: node.label, entries: [...page, ...entries] },
+    ];
   });
 }
 
-function linksOf(nodes: readonly NavigationNode[]): Link[] {
+function linksOf(nodes: readonly ReaderNode[]): ReaderLink[] {
   return nodes.flatMap((node) =>
     node.kind === 'link' ? [node] : linksOf(node.entries),
   );
@@ -54,9 +99,9 @@ function linksOf(nodes: readonly NavigationNode[]): Link[] {
  * sidebar: a browser keeps the groups a reader opened under it, and
  * restores them only on a page with the same tree.
  */
-function treeHash(nodes: readonly NavigationNode[]): string {
+function treeHash(nodes: readonly ReaderNode[]): string {
   let hash = 0;
-  const identity = (list: readonly NavigationNode[]): string =>
+  const identity = (list: readonly ReaderNode[]): string =>
     list
       .map((node) =>
         node.kind === 'link'
@@ -141,7 +186,8 @@ export function navigationTemplates(
   };
 }
 
-function fill(
+/** `template` with each token's value, written as it is given. */
+export function fill(
   template: NavigationTemplate,
   values: Readonly<Partial<Record<NavigationToken, string>>>,
 ): string {
@@ -172,7 +218,7 @@ export function drawNavigation(
 ): DrawnNavigation {
   let index = templates.firstGroup;
   const draw = (
-    nodes: readonly NavigationNode[],
+    nodes: readonly ReaderNode[],
   ): { html: string; current: boolean } => {
     let html = '';
     let holdsCurrent = false;
@@ -182,7 +228,11 @@ export function drawNavigation(
         holdsCurrent ||= isCurrent;
         html += fill(templates.link, {
           href: escaped(node.href),
-          attributes: isCurrent ? ' aria-current="page"' : '',
+          attributes:
+            (isCurrent ? ' aria-current="page"' : '') +
+            (node.title === undefined
+              ? ''
+              : ` aria-label="${escaped(node.title)}"`),
           label: escaped(node.label),
           badge:
             node.badge === undefined
@@ -213,7 +263,10 @@ export function drawNavigation(
   const position = navigation.links.findIndex((link) => link.href === current);
   const sequence = [
     ...templates.links,
-    ...navigation.links.map((link) => ({ href: link.href, title: link.label })),
+    ...navigation.links.map((link) => ({
+      href: link.href,
+      title: link.title ?? link.label,
+    })),
   ];
   const at = position === -1 ? -1 : templates.links.length + position;
   const side = (template: NavigationTemplate, offset: number) => {

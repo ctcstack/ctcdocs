@@ -6,6 +6,17 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's folder pages, drawn for each reader (ADR-053).** With
+  `navigation.sectionIndexPages` on, a store project's folder answers at its
+  address and its permanent link with a page that lists the folders and
+  documents below it its reader may read, each folder with how many it
+  holds for them, as a Git project's folder page does. A folder's page is
+  read by whoever may read a document below it, and answers as unknown to
+  anyone else; a folder with no published document has none. The trail of
+  every page links its folders, and the navigation leads each folder's
+  group with its page, unless a document or folder the reader sees there
+  carries its name. The build makes a folder's shell and cuts its sample
+  rows into templates the access map carries.
 - **A store project's navigation, drawn for each reader (ADR-053).** A
   store project's document page shows, after the project's own pages, the
   folders and documents its reader may read, in the order a Git project's

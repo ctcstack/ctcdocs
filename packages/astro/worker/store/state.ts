@@ -22,7 +22,7 @@ import {
   type AccessRules,
 } from '@ctcstack/ctcdocs-sync/store';
 
-import { storeView, type StoreView } from './view.js';
+import { storeView, type StoreView, type ViewNavigation } from './view.js';
 
 /** How often an isolate asks whether the pointer moved. */
 export const POINTER_CHECK_MS = 30_000;
@@ -72,8 +72,8 @@ export interface StoreStateOptions {
   readonly cache?: StoreCache | undefined;
   /** The deployed configuration's `access` section. */
   readonly access: AccessRules | undefined;
-  /** The project's landing titles, which order the navigation. */
-  readonly landingTitles: readonly string[];
+  /** How the project draws its navigation, which the build records. */
+  readonly navigation: ViewNavigation;
   readonly now: () => number;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
 }
@@ -189,7 +189,7 @@ export function storeState(
       kept = {
         etag: pointer.etag,
         map: key,
-        view: storeView(map, options.access, options.landingTitles),
+        view: storeView(map, options.access, options.navigation),
         checked: now(),
       };
     } finally {
