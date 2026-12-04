@@ -22,9 +22,13 @@
     "ctcdocs-site-configuration": "./site.config.json",
     "ctcdocs-gitleaks-configuration": "./.gitleaks.toml",
     "ctcdocs-gitleaks-ignore": "./.gitleaksignore",
-    // The grammars of the languages the platform highlights, not all of
-    // Shiki's: without it the bundle is three times larger.
+    // The grammars of the languages the platform highlights, and none of
+    // Shiki's themes or its WebAssembly engine, which the renderer does not
+    // use: without them the bundle is twice as large.
     "shiki/langs": "./node_modules/@ctcstack/ctcdocs/worker/publisher/render/shiki-languages.ts",
+    "shiki/themes": "./node_modules/@ctcstack/ctcdocs/worker/publisher/render/shiki-themes.ts",
+    "shiki/engine/oniguruma": "./node_modules/@ctcstack/ctcdocs/worker/publisher/render/shiki-oniguruma.ts",
+    "shiki/wasm": "./node_modules/@ctcstack/ctcdocs/worker/publisher/render/shiki-oniguruma.ts",
   },
   // The probe's state: one Durable Object, which starts every run.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],
