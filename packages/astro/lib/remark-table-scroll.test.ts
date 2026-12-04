@@ -25,7 +25,11 @@ describe('Table scroll wrapper', () => {
   it('wraps a Markdown table', () => {
     const tree = transform('| a | b |\n| - | - |\n| 1 | 2 |\n');
 
-    expect(values(tree)).toEqual(['<div class="kb-table">', 'table', '</div>']);
+    expect(values(tree)).toEqual([
+      '<div class="kb-table" tabindex="0">',
+      'table',
+      '</div>',
+    ]);
   });
 
   it('wraps a table that survived the HTML fallback', () => {
@@ -34,7 +38,7 @@ describe('Table scroll wrapper', () => {
     );
 
     expect(values(tree)).toEqual([
-      '<div class="kb-table"><table><tbody><tr><td colspan="2">Merged</td></tr></tbody></table></div>',
+      '<div class="kb-table" tabindex="0"><table><tbody><tr><td colspan="2">Merged</td></tr></tbody></table></div>',
     ]);
   });
 
@@ -44,7 +48,9 @@ describe('Table scroll wrapper', () => {
     );
     const [wrapped] = values(tree);
 
-    expect(wrapped?.startsWith('<div class="kb-table"><table>')).toBe(true);
+    expect(
+      wrapped?.startsWith('<div class="kb-table" tabindex="0"><table>'),
+    ).toBe(true);
     expect(wrapped?.match(/kb-table/gu)).toHaveLength(1);
   });
 

@@ -15,16 +15,15 @@
 import { createHash } from 'node:crypto';
 
 import {
+  ADMINS_CLASS,
   EVERY_MEMBER,
+  MEMBERS_CLASS,
   type AccessConfiguration,
   type AccessRule,
 } from './access-configuration.js';
 import type { CorpusStructure } from './corpus-structure.js';
 
-/** Every signed-in member may read it. */
-export const MEMBERS_CLASS = 'members';
-/** Only the admin groups may read it: closed, or with no reader left. */
-export const ADMINS_CLASS = 'admins';
+export { ADMINS_CLASS, MEMBERS_CLASS };
 
 /** `"*"`, or the sorted group addresses that may read; empty means none. */
 export type Readers = typeof EVERY_MEMBER | readonly string[];

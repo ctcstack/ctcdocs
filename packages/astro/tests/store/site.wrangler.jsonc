@@ -1,0 +1,36 @@
+// The store suite's site Worker: the fixture's store build, with the bucket
+// the suite's publisher filled, which both read through Wrangler's local
+// state. Paths resolve from the repository's root, where the suite starts it.
+{
+  "name": "store-suite-site",
+  "main": "./site.worker.ts",
+  "compatibility_date": "2026-07-30",
+  "alias": {
+    "ctcdocs-access-map": "./fixtures/.store-project/.ctcdocs/access-map.json",
+    "ctcdocs-site-configuration": "./fixtures/.store-project/site.config.json",
+  },
+  "assets": {
+    "directory": "../../../../fixtures/.store-project/dist",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "r2_buckets": [
+    { "binding": "CONTENT", "bucket_name": "fixture-store-production" },
+  ],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "store-suite-oauth" }],
+  "ratelimits": [
+    {
+      "name": "SEARCH_LIMIT",
+      "namespace_id": "1001",
+      // Above what the suite asks in a minute with a retry, unlike a
+      // deployment's 30; the limit itself is tested beside the route.
+      "simple": { "limit": 1000, "period": 60 },
+    },
+  ],
+  "vars": {
+    "GOOGLE_CLIENT_ID": "store-suite.apps.googleusercontent.com",
+    "GOOGLE_CLIENT_SECRET": "store-suite-client-secret",
+  },
+}

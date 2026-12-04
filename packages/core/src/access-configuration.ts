@@ -14,6 +14,15 @@
 /** A reader value meaning every signed-in member of the organization. */
 export const EVERY_MEMBER = '*';
 
+/**
+ * The two classes every project has (ADR-039), named here rather than with
+ * the class model, which needs Node, so the site Worker can name them.
+ */
+/** Every signed-in member may read it. */
+export const MEMBERS_CLASS = 'members';
+/** Only the admin groups may read it: closed, or with no reader left. */
+export const ADMINS_CLASS = 'admins';
+
 export interface AccessRule {
   /** The Drive folder the rule covers, with everything below it. */
   readonly folder: string;

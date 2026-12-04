@@ -11,7 +11,7 @@
  * non-Latin characters would collapse distinct Cyrillic folders onto the same
  * anchor.
  */
-import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core';
+import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core/project-layout';
 
 /** Removes the trailing slashes Drive folder paths carry. */
 export function normalizeFolderName(folder: string): string {

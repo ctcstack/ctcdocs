@@ -29,6 +29,8 @@
     "node_modules",
     "dist-node",
     "**/*.test.ts",
+    // The store suite runs in this repository's CI alone, from its sources.
+    "tests/store/**",
     "worker/index.ts",
     "worker/site.ts",
     // The OAuth library imports Cloudflare's runtime, which Node cannot load.

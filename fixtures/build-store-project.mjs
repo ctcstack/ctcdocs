@@ -10,6 +10,11 @@
  * linters ignore, with its dependencies linked, so its own build and its
  * access map are left as they are; Vite builds a project only inside the
  * workspace its packages are in. Nothing is deployed.
+ *
+ * The copy is a store project's repository: the corpus the sync generates
+ * stays out, since a store project's documents are in its bucket, and its
+ * sidebar and redirects modules are empty. Pages built from the Git corpus
+ * would otherwise stand at documents' addresses and shadow the bucket's.
  */
 import { execFileSync } from 'node:child_process';
 import {
@@ -23,6 +28,11 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import {
+  GENERATED_DIRECTORY_ALLOWLIST,
+  GENERATED_FILE_ALLOWLIST,
+} from '@ctcstack/ctcdocs-core';
 
 /** Where the store build is written; the render tests read it there. */
 const STORE_FIXTURE = fileURLToPath(
@@ -67,6 +77,22 @@ for (const [name, environment] of Object.entries(
   environment.bucket = `fixture-store-${name}`;
 }
 writeFileSync(configuration, `${JSON.stringify(site, null, 2)}\n`);
+
+for (const generated of [
+  ...GENERATED_DIRECTORY_ALLOWLIST,
+  ...GENERATED_FILE_ALLOWLIST,
+]) {
+  rmSync(join(STORE_FIXTURE, generated), { recursive: true, force: true });
+}
+mkdirSync(join(STORE_FIXTURE, 'src', 'generated'), { recursive: true });
+writeFileSync(
+  join(STORE_FIXTURE, 'src', 'generated', 'sidebar.ts'),
+  'export const generatedSidebar = [];\n',
+);
+writeFileSync(
+  join(STORE_FIXTURE, 'src', 'generated', 'redirects.ts'),
+  'export const generatedRedirects = {};\n',
+);
 
 // Run by Node itself, so it starts on every platform the same way.
 execFileSync(

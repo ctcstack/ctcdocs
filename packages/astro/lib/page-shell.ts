@@ -20,7 +20,7 @@
  * only.
  */
 
-import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core';
+import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core/project-layout';
 
 /** Where the build writes the shells; no document's address has `_`. */
 export const PAGE_SHELL_PATH = '/_shell/';

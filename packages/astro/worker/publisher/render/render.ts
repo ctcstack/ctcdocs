@@ -273,6 +273,14 @@ function allowedRaw(node: Element): Element {
       properties[name] = value;
     }
   }
+  // A table's scroller takes the focus, whatever raw HTML said of it.
+  if (
+    node.tagName === 'div' &&
+    Array.isArray(properties.className) &&
+    properties.className.includes('kb-table')
+  ) {
+    properties.tabIndex = 0;
+  }
   return {
     type: 'element',
     tagName: node.tagName,

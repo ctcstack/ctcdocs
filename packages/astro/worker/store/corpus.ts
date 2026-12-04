@@ -11,7 +11,7 @@
  * holds a document they may read, and is counted, dated, described and
  * ordered by those alone. Web-standard only.
  */
-import { ROOT_FOLDER_LABEL } from '@ctcstack/ctcdocs-core';
+import { ROOT_FOLDER_LABEL } from '@ctcstack/ctcdocs-core/navigation';
 import type { MapDocument, StoreMap } from '@ctcstack/ctcdocs-sync/store';
 
 import { folderAnchorHref, folderAnchorId } from '../../lib/folder-anchor.js';

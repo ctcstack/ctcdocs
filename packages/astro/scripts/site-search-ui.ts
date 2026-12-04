@@ -103,6 +103,8 @@ export function mountSiteSearch(
   input.setAttribute('type', 'text');
   input.setAttribute('placeholder', t('placeholder'));
   input.setAttribute('title', t('placeholder'));
+  // A placeholder and a title are not a name every assistive tool reads.
+  input.setAttribute('aria-label', t('placeholder'));
   input.setAttribute('autocapitalize', 'none');
   input.setAttribute('enterkeyhint', 'search');
   input.setAttribute('maxlength', String(SITE_QUERY_CHARACTERS));

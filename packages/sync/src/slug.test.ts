@@ -9,6 +9,7 @@ import {
   allocateStableSlugs,
   slugifySegment,
 } from './slug.js';
+import { ADDRESS } from './store/schema-parts.js';
 
 const timestamp = '2026-01-01T00:00:00.000Z';
 
@@ -212,6 +213,35 @@ describe('stable slug allocation', () => {
     expect(
       [...expected.values()].some((slug) => slug.startsWith('team/guide--')),
     ).toBe(true);
+  });
+
+  it('allocates only addresses a store manifest accepts, colliding ones too', () => {
+    const manifest = createEmptyManifest('drive', 'root', timestamp);
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.string(), fc.string()), {
+          minLength: 1,
+          maxLength: 8,
+        }),
+        (names) => {
+          // Every second document repeats its neighbour's path, so they collide.
+          const documents = names.flatMap(([folderName, name], index) => [
+            document(`file-${index}-a`, ['Published', folderName, name]),
+            document(`file-${index}-b`, ['Published', folderName, name]),
+          ]);
+          const folders = names.map(([folderName], index) =>
+            folder(`folder-${index}`, ['Published', folderName]),
+          );
+          const allocation = allocateStableSlugs(folders, documents, manifest);
+          for (const slug of [
+            ...allocation.documents.values(),
+            ...allocation.folders.values(),
+          ]) {
+            expect(slug).toMatch(ADDRESS);
+          }
+        },
+      ),
+    );
   });
 
   it('keeps an existing slug after a rename or move', () => {

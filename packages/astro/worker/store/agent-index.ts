@@ -10,7 +10,7 @@
  * Since the navigation is kept per set of classes, so is the index.
  * Web-standard only.
  */
-import { MEMBERS_CLASS } from '@ctcstack/ctcdocs-core';
+import { MEMBERS_CLASS } from '@ctcstack/ctcdocs-core/access-configuration';
 
 import {
   buildAgentIndex,
