@@ -224,6 +224,15 @@ function safeAddress(value: string): boolean {
   }
 }
 
+/** The properties that hold an address, checked on every element. */
+const ADDRESS_PROPERTIES = new Set([
+  'action',
+  'formAction',
+  'href',
+  'src',
+  'xLinkHref',
+]);
+
 /** The property that marks an element the pipeline made, not raw HTML. */
 const MARK = 'dataCtcdocsRendered';
 
@@ -247,7 +256,7 @@ function allowedRaw(node: Element): Element {
     if (!allowed.has(name)) {
       continue;
     }
-    if (name === 'href' || name === 'src') {
+    if (ADDRESS_PROPERTIES.has(name)) {
       if (typeof value === 'string' && safeAddress(value)) {
         properties[name] = value;
       }
@@ -273,7 +282,8 @@ function allowedRaw(node: Element): Element {
 
 /**
  * Raw HTML in a document's Markdown made inert, which the build does not
- * do: an element raw HTML made keeps only what the converter writes, an
+ * do: no element keeps an event handler or an unsafe address, written in
+ * Markdown or HTML, and an element raw HTML made keeps only what the converter writes, an
  * element it does not write gives way to its text, and one whose content
  * is not text is removed. The site serves parts on its own origin, where a
  * part that ran script could read whatever its reader may read.
@@ -286,7 +296,15 @@ function rehypeInertHtml(secret: string) {
       }
       if (child.properties[MARK] === secret) {
         const properties = Object.fromEntries(
-          Object.entries(child.properties).filter(([name]) => name !== MARK),
+          Object.entries(child.properties).filter(
+            ([name, value]) =>
+              name !== MARK &&
+              !/^on/iu.test(name) &&
+              !(
+                ADDRESS_PROPERTIES.has(name) &&
+                (typeof value !== 'string' || !safeAddress(value))
+              ),
+          ),
         );
         return [{ ...child, properties, children: clean(child.children) }];
       }

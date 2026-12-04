@@ -143,6 +143,18 @@ describe('a rendered document', () => {
     );
   });
 
+  it('drops an unsafe address written in Markdown', async () => {
+    const { main } = await render(
+      '[A](javascript:run\\(\\)) <javascript:run()> ![B](javascript:run\\(\\)) [C](data:text/html,x) [D](https://example.com/)\n',
+    );
+
+    expect(main).not.toMatch(/href="(?:javascript|data):|src="javascript:/iu);
+    expect(main).toContain('<a>A</a>');
+    expect(main).toContain('<img alt="B">');
+    expect(main).toContain('<a>C</a>');
+    expect(main).toContain('href="https://example.com/"');
+  });
+
   it('stores its body, contents and head as three inert parts', async () => {
     const rendered = await renderer.render({
       markdown: '## One\n\n### One a\n\n## Two & more\n\n#### Deep\n',
