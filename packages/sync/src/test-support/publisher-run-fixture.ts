@@ -30,6 +30,13 @@ export const SETTINGS: PublisherSettings = {
     nameScripts: null,
   },
   siteOrigins: ['https://docs.example.com'],
+  notes: {
+    largeImageMegabytes: 2,
+    largeDocumentCharacters: 40_000,
+    fetchCharacters: 100_000,
+    staleAfterMonths: 12,
+    staleFolders: [],
+  },
 };
 
 /**

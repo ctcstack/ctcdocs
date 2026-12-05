@@ -15,6 +15,8 @@ export interface StoredObject {
 export interface ListedObject {
   key: string;
   uploaded: Date;
+  /** Its length in bytes. */
+  size: number;
   metadata: Readonly<Record<string, string>>;
 }
 
@@ -76,6 +78,7 @@ export interface R2BucketLike {
     objects: {
       key: string;
       uploaded: Date;
+      size: number;
       customMetadata?: Record<string, string>;
     }[];
     truncated: boolean;
@@ -151,6 +154,7 @@ export function r2StoreBucket(binding: R2BucketLike): StoreBucket {
           objects.push({
             key: object.key,
             uploaded: object.uploaded,
+            size: object.size,
             metadata: object.customMetadata ?? {},
           });
         }
@@ -240,6 +244,7 @@ export function memoryStoreBucket(
         .map(([key, object]) => ({
           key,
           uploaded: object.uploaded,
+          size: object.bytes.byteLength,
           // As R2 does, metadata only when the listing asks for it.
           metadata: options.metadata ? { ...object.metadata } : {},
         }));

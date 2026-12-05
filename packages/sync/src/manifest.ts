@@ -197,7 +197,9 @@ export interface PlanManifest<
 }
 
 /** What a record's page publishes, from how its file was converted. */
-export function documentFormat(record: SyncedDocumentRecord): DocumentFormat {
+export function documentFormat(
+  record: Pick<SyncedDocumentRecord, 'exportMode'>,
+): DocumentFormat {
   switch (record.exportMode) {
     case 'pdf':
     case 'sheet':
@@ -212,12 +214,16 @@ export function documentFormat(record: SyncedDocumentRecord): DocumentFormat {
 }
 
 /** A page published from a Google Doc, not a PDF, spreadsheet or recording. */
-export function isGoogleDocRecord(record: SyncedDocumentRecord): boolean {
+export function isGoogleDocRecord(
+  record: Pick<SyncedDocumentRecord, 'exportMode'>,
+): boolean {
   return documentFormat(record) === 'google-doc';
 }
 
 /** A page published from a video or audio file (ADR-047). */
-export function isMediaRecord(record: SyncedDocumentRecord): boolean {
+export function isMediaRecord(
+  record: Pick<SyncedDocumentRecord, 'exportMode'>,
+): boolean {
   const format = documentFormat(record);
   return format === 'video' || format === 'audio';
 }

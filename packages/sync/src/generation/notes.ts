@@ -26,7 +26,6 @@ import {
   isGoogleDocRecord,
   isMediaRecord,
   type SyncedDocumentRecord,
-  type SyncManifest,
 } from '../manifest.js';
 import { plural } from '../plural.js';
 import { slugifySegment } from '../slug.js';
@@ -296,6 +295,30 @@ export interface PublishedSizes {
   linksOnlyToArchives?: ReadonlySet<string>;
 }
 
+/**
+ * A published document as notes read it: what a Git record and a store
+ * manifest's document both say, the store's under a Git record's names.
+ */
+type NoteRecord = Pick<
+  SyncedDocumentRecord,
+  | 'googleFileId'
+  | 'googleName'
+  | 'googleModifiedTime'
+  | 'stableSlug'
+  | 'exportMode'
+  | 'warnings'
+  | 'undescribedImages'
+  | 'description'
+>;
+
+/** The published corpus as notes read it. */
+export interface NotesManifest {
+  readonly documents: Readonly<Record<string, NoteRecord>>;
+  readonly folders: Readonly<
+    Record<string, { readonly stableSlug?: string | undefined }>
+  >;
+}
+
 /** When a document is old enough to ask for its review (ADR-049). */
 export interface ReviewLines {
   /** The run's time. */
@@ -376,7 +399,7 @@ function largeImages(
  * spreadsheet's says what its editor can do instead of splitting a document.
  */
 function longDocument(
-  record: SyncedDocumentRecord,
+  record: NoteRecord,
   lengths: PublishedDocumentLengths,
 ): { code: NoteCode; detail: string } | undefined {
   const characters = lengths.characters.get(record.googleFileId) ?? 0;
@@ -409,7 +432,7 @@ function longDocument(
  */
 export function createNotes(
   selection: InventorySelection,
-  manifest: SyncManifest,
+  manifest: NotesManifest,
   sizes: PublishedSizes = {},
   review?: ReviewLines,
 ): ReportNote[] {
@@ -555,7 +578,7 @@ export function createNotes(
 function nearDuplicateDetail(
   duplicates: readonly NearDuplicate[],
   itemsById: ReadonlyMap<string, SelectedInventoryItem>,
-  manifest: SyncManifest,
+  manifest: NotesManifest,
 ): string {
   const NAMED = 3;
   const named = duplicates.slice(0, NAMED).map((duplicate) => {
@@ -628,7 +651,7 @@ function monthsBefore(now: Date, months: number): Date {
  * date, not an age, so the note reads the same on every run until an edit.
  */
 function staleDetail(
-  record: SyncedDocumentRecord,
+  record: NoteRecord,
   selected: SelectedInventoryItem,
   review: ReviewLines,
   itemsById: ReadonlyMap<string, SelectedInventoryItem>,

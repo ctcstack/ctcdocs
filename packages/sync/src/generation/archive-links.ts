@@ -9,7 +9,7 @@
  */
 import type { Root } from 'mdast';
 
-import { documentLinks } from '../links/document-links.js';
+import { type DocumentLink, documentLinks } from '../links/document-links.js';
 
 export interface ArchiveLinks {
   /** Archives a published page links to, by Drive ID. */
@@ -31,14 +31,38 @@ export function archiveLinks(
   published: ReadonlySet<string>,
   siteOrigins: readonly string[],
 ): ArchiveLinks {
+  if (archives.size === 0) {
+    return { linked: new Set(), onlyToArchives: new Set() };
+  }
+  return archiveLinksAmong(
+    new Map(
+      [...bodies].map(([fileId, body]) => [
+        fileId,
+        documentLinks(body, siteOrigins),
+      ]),
+    ),
+    archives,
+    published,
+  );
+}
+
+/**
+ * What `archiveLinks` finds, from each page's links, by Drive ID, for a
+ * caller that cannot hold every page's tree at once.
+ */
+export function archiveLinksAmong(
+  links: ReadonlyMap<string, readonly DocumentLink[]>,
+  archives: ReadonlySet<string>,
+  published: ReadonlySet<string>,
+): ArchiveLinks {
   const linked = new Set<string>();
   const onlyToArchives = new Set<string>();
   if (archives.size === 0) {
     return { linked, onlyToArchives };
   }
-  for (const [fileId, body] of bodies) {
+  for (const [fileId, pageLinks] of links) {
     const noted: string[] = [];
-    for (const link of documentLinks(body, siteOrigins)) {
+    for (const link of pageLinks) {
       if (
         (link.kind === 'google' || link.kind === 'download') &&
         archives.has(link.fileId)

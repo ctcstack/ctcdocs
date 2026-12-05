@@ -149,10 +149,23 @@ function sharedCount(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
 export function findNearDuplicates(
   bodies: ReadonlyMap<string, string | Root>,
 ): Map<string, NearDuplicate[]> {
-  const sets = new Map<string, Set<number>>();
-  for (const id of [...bodies.keys()].sort()) {
-    const set = shingles(bodies.get(id) ?? '');
-    if (set.size >= SHORTEST) {
+  return nearDuplicatesAmong(
+    new Map([...bodies].map(([id, body]) => [id, shingles(body)])),
+  );
+}
+
+/**
+ * The near duplicates among documents' shingles, by document ID: what
+ * `findNearDuplicates` finds, for a caller that cannot hold every tree at
+ * once and keeps each document's shingles instead.
+ */
+export function nearDuplicatesAmong(
+  shingled: ReadonlyMap<string, ReadonlySet<number>>,
+): Map<string, NearDuplicate[]> {
+  const sets = new Map<string, ReadonlySet<number>>();
+  for (const id of [...shingled.keys()].sort()) {
+    const set = shingled.get(id);
+    if (set && set.size >= SHORTEST) {
       sets.set(id, set);
     }
   }
