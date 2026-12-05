@@ -32,6 +32,12 @@ mkdirSync(STATE_DIRECTORY, { recursive: true });
 const publisher = await unstable_dev(here('./publisher.worker.ts'), {
   config: here('./publisher.wrangler.jsonc'),
   persistTo: STATE_DIRECTORY,
+  /*
+   * The local Workflows engine logs "code had hung" once a step returns
+   * an object, even a bare `{ a: 1 }` in an otherwise empty Worker, and
+   * still completes the instance: the line is the simulator's, not the
+   * publisher's.
+   */
   logLevel: 'error',
   experimental,
 });
