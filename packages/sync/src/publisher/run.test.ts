@@ -9,6 +9,8 @@ import {
   SETTINGS,
   TEXTS,
 } from '../test-support/publisher-run-fixture.js';
+import { createStoredZipFixture } from '../test-support/create-zip-fixture.js';
+import { gridPng } from '../test-support/png-fixture.js';
 import { BASE, item } from '../test-support/store-plan-fixture.js';
 import { memoryStoreBucket, type StoreBucket } from '../store/bucket.js';
 import { checkPublishedState } from '../store/check.js';
@@ -496,12 +498,13 @@ describe('the reports of a publish run', () => {
     bucket: StoreBucket,
     drive: ReturnType<typeof caseDrive>,
     runId: string,
+    settings = SETTINGS,
   ) {
     const steps = directSteps();
     const result = await runPublish(steps, {
       bucket,
       drive,
-      settings: SETTINGS,
+      settings,
       runId,
       scan: SCAN,
       now: () => NOW,
@@ -623,6 +626,64 @@ describe('the reports of a publish run', () => {
         publishedVersion: before?.googleModifiedTime,
       }),
     ]);
+  });
+
+  it('notes what the published pages show, read from the bucket', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const shared = Array.from(
+      { length: 80 },
+      (_, index) => `word${String(index)}`,
+    ).join(' ');
+    const drive = caseDrive({
+      ...BASE_CASE,
+      texts: {
+        ...TEXTS,
+        'doc-a': `# Alpha\n\n${shared}\n`,
+        'doc-b': `# Beta\n\n${shared}\n`,
+      },
+    });
+    // Gamma holds an image, which its HTML export carries.
+    const illustrated = {
+      ...drive,
+      sources: {
+        ...drive.sources,
+        exporter: {
+          ...drive.sources.exporter,
+          exportHtmlZip: () =>
+            Promise.resolve(
+              createStoredZipFixture([
+                {
+                  path: 'Gamma.html',
+                  bytes:
+                    '<html><body><p>At the root.</p><p><img src="images/image1.png" alt="A grid"></p></body></html>',
+                },
+                { path: 'images/image1.png', bytes: gridPng(4, 4) },
+              ]),
+            ),
+        },
+        inspector: {
+          inspectDocument: async (fileId: string) => ({
+            ...(await drive.sources.inspector.inspectDocument(fileId)),
+            hasImages: fileId === 'doc-c',
+          }),
+        },
+      },
+    };
+
+    const { sync } = await reported(bucket, illustrated, 'run-1', {
+      ...SETTINGS,
+      // Any image is over a line this low.
+      notes: { ...SETTINGS.notes, largeImageMegabytes: 0.000_001 },
+    });
+
+    const notes = sync.notes.map((note) => `${note.id} ${note.note}`);
+    expect(notes).toEqual(
+      expect.arrayContaining([
+        'doc-a document-near-duplicate',
+        'doc-b document-near-duplicate',
+        'doc-c image-large',
+      ]),
+    );
   });
 
   it('exports again a document whose title facts an earlier shape recorded', async () => {
