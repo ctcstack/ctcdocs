@@ -12,7 +12,11 @@
 import { parseAccessConfiguration } from '@ctcstack/ctcdocs-core/access-configuration';
 import configuration from 'ctcdocs-site-configuration';
 
-import { pageShellPath, siteShellPath } from '../../lib/page-shell.js';
+import {
+  isSiteShellKind,
+  pageShellPath,
+  siteShellPath,
+} from '../../lib/page-shell.js';
 import { siteWorker, type SiteEnv } from '../site.js';
 import { storeContent } from './serve.js';
 import {
@@ -127,9 +131,7 @@ export default siteWorker<StoreEnv>({
         const response = await env.ASSETS.fetch(
           new Request(
             new URL(
-              kind === 'home' || kind === 'documents'
-                ? siteShellPath(kind)
-                : pageShellPath(kind),
+              isSiteShellKind(kind) ? siteShellPath(kind) : pageShellPath(kind),
               'https://assets.invalid',
             ),
           ),

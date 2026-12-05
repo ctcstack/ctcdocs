@@ -25,7 +25,14 @@ All three packages share a version and are released together.
   Worker's navigation. They are written after the reports, so a page
   that cannot be drawn is logged and the reports are still written; the
   pages an earlier run wrote are then removed, since the access review
-  shows no date. The site Worker does not serve them yet.
+  shows no date.
+- **A store project serves its report pages (ADR-053).** A store build
+  renders `/_shell/content-health/` and, with access rules,
+  `/_shell/access-review/` in place of the two pages, from the same
+  routes, classed as the pages are. The site Worker serves
+  `/content-health/` and `/access-review/` to the readers those classes
+  admit, with the body the publisher drew and the reader's navigation, and
+  as unknown to anyone else.
 - **The publish record and the probe's age (ADR-053).** After a committed
   publish, the publisher's Workflow records one row per document it
   edited in the `publish_records` table of `KB_STATE_DB` (migration

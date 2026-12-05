@@ -22,7 +22,11 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import { isDocumentSourceType } from '@ctcstack/ctcdocs-core/document-format';
 
-import { PAGE_SHELL_KINDS, pageShellPath } from './page-shell.js';
+import {
+  PAGE_SHELL_KINDS,
+  pageShellPath,
+  siteShellPath,
+} from './page-shell.js';
 
 /** Served to any signed-in reader: scripts, styles, fonts, public files. */
 export const PLATFORM_FILE = 'platform';
@@ -109,9 +113,17 @@ export function buildAccessMap(input: AccessMapInput): AccessMap {
     ),
   );
   const slugOf = (path: string) => path.replace(/^\/|\/$/gu, '');
-  const contentHealth = pagePath(PLATFORM_ROUTES.contentHealth);
+  // A store project builds each report page as a shell (ADR-053), classed
+  // as the page it is drawn into.
+  const contentHealth = new Set([
+    pagePath(PLATFORM_ROUTES.contentHealth),
+    siteShellPath('content-health'),
+  ]);
   // Built only when rules exist (ADR-045); closed whatever the model says.
-  const accessReview = pagePath(PLATFORM_ROUTES.accessReview);
+  const accessReview = new Set([
+    pagePath(PLATFORM_ROUTES.accessReview),
+    siteShellPath('access-review'),
+  ]);
   const membersPages = new Set([
     '/',
     pagePath(PLATFORM_ROUTES.fullIndex),
@@ -130,9 +142,9 @@ export function buildAccessMap(input: AccessMapInput): AccessMap {
   for (const page of input.pages) {
     let cls: string | undefined;
     let documentPage = false;
-    if (page.path === contentHealth) {
+    if (contentHealth.has(page.path)) {
       cls = model.enabled ? ADMINS_CLASS : MEMBERS_CLASS;
-    } else if (page.path === accessReview) {
+    } else if (accessReview.has(page.path)) {
       cls = ADMINS_CLASS;
     } else if (
       membersPages.has(page.path) ||

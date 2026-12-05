@@ -14,15 +14,36 @@
  * and kept out of the sidebar and search.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import type { StarlightUserConfig } from '@astrojs/starlight/types';
+import { sidebar } from 'virtual:ctcdocs/navigation';
 
 import { accessReviewBody } from '../lib/access-review-page';
 import { loadAccessReview } from '../lib/access-review-source';
+import {
+  navigationSampleTree,
+  siteShellAddress,
+  siteShellMarker,
+} from '../lib/page-shell';
 import { siteConfiguration } from '../lib/project';
 
-const body = accessReviewBody({
-  review: await loadAccessReview(),
-  mcp: siteConfiguration.mcp?.enabled === true,
-});
+/*
+ * A store project builds this page as a shell (ADR-053): the publisher
+ * draws the body into the bucket, and the site Worker places it at the
+ * marker and the admin's navigation after the sidebar's own groups.
+ */
+const shell = siteShellAddress(Astro.url) !== undefined;
+const body = shell
+  ? siteShellMarker('main')
+  : accessReviewBody({
+      review: await loadAccessReview(),
+      mcp: siteConfiguration.mcp?.enabled === true,
+    });
+const shellSidebar = shell
+  ? [
+      ...(sidebar as NonNullable<StarlightUserConfig['sidebar']>),
+      navigationSampleTree().tree,
+    ]
+  : undefined;
 ---
 
 <StarlightPage
@@ -35,6 +56,7 @@ const body = accessReviewBody({
     prev: false,
     next: false,
   }}
+  {...shellSidebar ? { sidebar: shellSidebar } : {}}
 >
   <Fragment set:html={body} />
 </StarlightPage>

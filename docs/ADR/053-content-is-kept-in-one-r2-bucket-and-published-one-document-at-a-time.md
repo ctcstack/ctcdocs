@@ -782,6 +782,20 @@ navigation the reader's document pages show. A reader's corpus and the
 lists drawn from it are kept per set of classes until the map changes.
 The words around a count are the components', repeated in the Worker.
 
+**The report pages are the publisher's bodies in the build's shells.** A
+store build renders content health and, with access rules, the access
+review as two more site shells, from the routes a Git project builds them
+with: the page's head, script and styles, its body's slot and the
+sidebar's sample tree, cut as the full index's is. The access map classes
+each shell as a Git project's page: content health for admins once rules
+exist and for every member before, the access review for admins. The site
+Worker serves each page at its own address to the readers its shell's
+class admits, and as unknown to anyone else or when the build wrote no
+such shell; it places the body the publisher drew (step 8), read from the
+bucket on every request, since only admins read it and seldom, and the
+reader's navigation. Before the first publish draws it, the page says the
+next publish will.
+
 **There is a shell for each frame a page has:** a Google Doc's, a
 spreadsheet's, whose tables sort and filter, a PDF's the site serves and
 one too large to serve, a video's, an audio file's and a Google Vids
@@ -1309,8 +1323,7 @@ For a project in the store mode; a Git project keeps what it has.
         pull requests: content health's body as a function, then the
         access review's, then the publisher's pages, the store build's
         shells and the Worker's admins-only route, the last in two: the
-        publisher's pages, then the shells and the route. All but the
-        shells and the route are in;
+        publisher's pages, then the shells and the route. All are in;
   6. A project's move to the store, for a project that chooses it: the
      manifest seeded from Git and checked, both pipelines side by side and
      compared, the publisher's probe starting the GitHub sync beside its
