@@ -349,19 +349,15 @@ describe('the publish record in a publish run', () => {
     const bucket = memoryStoreBucket(() => NOW);
     const { records, written } = recorder();
 
+    // The store's first state replaced none: published, not edited.
     const first = await recorded(bucket, BASE_CASE, records, 'run-1');
     expect(first.result).toMatchObject({
       committed: true,
-      recorded: 'written',
+      recorded: 'unchanged',
     });
     expect(first.steps.slice(-2)).toEqual(['record', 'finish']);
+    expect(written).toHaveLength(0);
     const { manifest } = await published(bucket);
-    const ids = Object.values(manifest.documents)
-      .map((document) => document.shortId)
-      .sort();
-    expect(written).toHaveLength(1);
-    expect(written[0]?.publishedAt).toBe(NOW.toISOString());
-    expect(written[0]?.edits.map((edit) => edit.shortId)).toEqual(ids);
 
     // Drive unchanged: nothing written, nothing recorded.
     const again = await recorded(bucket, BASE_CASE, records, 'run-2');
@@ -379,7 +375,10 @@ describe('the publish record in a publish run', () => {
       'run-3',
     );
     expect(third.result).toMatchObject({ recorded: 'written' });
-    expect(written[1]?.edits).toEqual([
+    expect(third.steps.slice(-2)).toEqual(['record', 'finish']);
+    expect(written).toHaveLength(1);
+    expect(written[0]?.publishedAt).toBe(NOW.toISOString());
+    expect(written[0]?.edits).toEqual([
       { shortId: shortIdOf(manifest, 'doc-b'), editedAt: EDITED },
     ]);
     // A record holds short IDs and times, never a title.
@@ -392,11 +391,12 @@ describe('the publish record in a publish run', () => {
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
 
+    await recorded(bucket, BASE_CASE, undefined, 'run-1');
     const { result, steps } = await recorded(
       bucket,
-      BASE_CASE,
+      { ...BASE_CASE, listings: [edited] },
       { write: () => Promise.reject(new TypeError('no such table')) },
-      'run-1',
+      'run-2',
     );
 
     expect(result).toMatchObject({ committed: true, recorded: 'dropped' });
