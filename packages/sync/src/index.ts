@@ -62,3 +62,10 @@ export {
   type SyncRunResult,
 } from './run-sync.js';
 export { readSourceTitle } from './titles/source-title.js';
+export {
+  comparePipelines,
+  type GitSide,
+  type PipelineDifference,
+  type StoreSide,
+} from './migration/compare.js';
+export { ComparisonSideError, gitSide, storeSide } from './migration/sides.js';

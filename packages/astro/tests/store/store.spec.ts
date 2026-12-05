@@ -28,7 +28,7 @@ import {
   type Reader,
   type ReaderName,
 } from './readers.js';
-import { MAP_FILE } from './suite.ts';
+import { COMPARISON_FILE, MAP_FILE } from './suite.ts';
 
 const SESSION_COOKIE = '__Host-kb-session';
 
@@ -235,6 +235,12 @@ test('the publish kept the addresses, short IDs and redirects of the Git manifes
       `/${target?.stableSlug ?? ''}/`,
     );
   }
+});
+
+test('the store publishes what the Git pipeline publishes from the same Drive', () => {
+  // Codes and Drive IDs: each document's address, short ID, title, format,
+  // readers and text, each folder's and each redirect.
+  expect(JSON.parse(readFileSync(COMPARISON_FILE, 'utf8'))).toEqual([]);
 });
 
 test("the report pages show the publisher's bodies to admins alone", async ({

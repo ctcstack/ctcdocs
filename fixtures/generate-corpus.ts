@@ -36,6 +36,7 @@ import {
   DRIVE_ID,
   IGNORED_FOLDER_ID,
   items,
+  renamedItems,
   ROOT_ID,
   RUN_AT,
   syntheticSources,
@@ -104,15 +105,12 @@ const first = await runBasicMarkdownSync(
  * retired address only appears when an operator asks for one — and the
  * generated redirect map is only exercised when it does.
  */
-const renamed = items.map((item) =>
-  item.id === 'doc-getting-started' ? { ...item, name: 'Start here' } : item,
-);
 const reseeded = await runBasicMarkdownSync(
   context,
   configuration,
   tokenProvider,
   { dryRun: false, full: true, reseedSlugFileId: 'doc-getting-started' },
-  { ...dependencies, inventoryResult: inventory(renamed) },
+  { ...dependencies, inventoryResult: inventory(renamedItems) },
 );
 
 console.log(

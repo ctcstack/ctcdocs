@@ -16,6 +16,16 @@ All three packages share a version and are released together.
   before it writes anything. A seed is read only while the bucket has no
   pointer. The store suite now publishes the fixture from its Git manifest
   and asserts its addresses, short IDs and redirects.
+- **`ctcdocs-compare-store` (ADR-053).** During a move, it compares the
+  repository's Git manifest and pages with a content bucket's current
+  state, read through a remote binding with the operator's Cloudflare
+  login: each document's short ID, address, title, format, readers and
+  text, with images known by their bytes' hash, then each folder and each
+  redirect. Each difference is printed as a code and a Drive ID, and the
+  command exits 1 when there is one. `--local` reads a bucket Wrangler
+  keeps on the machine; the store suite runs it over the fixture and
+  expects none. The library functions are `comparePipelines`, `gitSide`
+  and `storeSide` in `@ctcstack/ctcdocs-sync`.
 
 ## 0.33.0
 

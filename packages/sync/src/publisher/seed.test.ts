@@ -20,10 +20,10 @@ import {
 import { planPublish, PublishStepError, runPublish } from './run.js';
 import { publisherScan } from './scan.js';
 import { checkSeeded, parseSeed, SeedError } from './seed.js';
+import { gitManifestOf } from '../test-support/git-manifest-fixture.js';
 
 const NOW = new Date('2026-12-05T10:00:00.000Z');
 const SCAN = await publisherScan(SCAN_FILES);
-const HASH = `sha256:${'0'.repeat(64)}`;
 
 let runs = 0;
 
@@ -51,59 +51,6 @@ async function current(bucket: StoreBucket): Promise<PublishedManifest> {
   return parsePublishedManifest(
     (await readManifest(bucket, found.pointer.current.manifest)).manifest,
   );
-}
-
-/** The manifest the sync would keep in Git for what `store` publishes. */
-function gitManifestOf(store: PublishedManifest): SyncManifest {
-  return {
-    schemaVersion: 3,
-    converterVersion: store.versions.converter,
-    normalizerVersion: store.versions.normalizer,
-    driveId: store.driveId,
-    rootFolderId: store.rootFolderId,
-    generatedAt: '2026-12-01T00:00:00.000Z',
-    documents: Object.fromEntries(
-      Object.entries(store.documents).map(([fileId, document]) => [
-        fileId,
-        {
-          googleFileId: fileId,
-          googleParentId: document.googleParentId,
-          googleName: document.googleName,
-          displayTitle: document.title,
-          googleModifiedTime: document.googleModifiedTime,
-          sourceUrl: document.sourceUrl,
-          stableSlug: document.address,
-          generatedMarkdownPath: `src/content/docs/_generated/${fileId}.md`,
-          generatedAssetsDirectory: `src/assets/generated/${fileId}`,
-          contentHash: HASH,
-          outputHash: HASH,
-          lastSuccessfulSyncAt: '2026-12-01T00:00:00.000Z',
-          exportMode: document.exportMode,
-          warnings: [],
-          shortId: document.shortId,
-          publishedReaders: document.readers.groups,
-          publishedChain: document.readers.chain,
-        },
-      ]),
-    ),
-    folders: Object.fromEntries(
-      Object.entries(store.folders).map(([folderId, folder]) => [
-        folderId,
-        {
-          googleFolderId: folderId,
-          googleParentId: folder.googleParentId,
-          googleName: folder.googleName,
-          displayLabel: folder.label,
-          sortOrder: folder.order,
-          ...(folder.address === undefined
-            ? {}
-            : { stableSlug: folder.address }),
-          ...(folder.shortId === undefined ? {} : { shortId: folder.shortId }),
-        },
-      ]),
-    ),
-    redirects: store.redirects,
-  };
 }
 
 /**

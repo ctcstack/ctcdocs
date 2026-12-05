@@ -17,7 +17,7 @@ import {
 } from '@ctcstack/ctcdocs-sync/store';
 
 import {
-  items,
+  renamedItems as items,
   syntheticSources,
 } from '../../../../fixtures/synthetic-drive.ts';
 import type { DurableObjectStateLike } from '../../worker/publisher/probe.js';

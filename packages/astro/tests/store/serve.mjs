@@ -9,15 +9,18 @@
  * and redirects. It needs `pnpm fixtures:store` first, for the build and
  * its access map.
  * It writes the map the publish made current next to that state, where the
- * suite reads which pages and files there are and whose each one is.
+ * suite reads which pages and files there are and whose each one is, and
+ * how the store differs from the fixture's Git corpus.
  * Node runs it, and `suite.ts`, as they are.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { unstable_dev } from 'wrangler';
 
-import { MAP_FILE, PORT, STATE_DIRECTORY } from './suite.ts';
+import { compareStore } from '../../bin/compare-store.mjs';
+import { COMPARISON_FILE, MAP_FILE, PORT, STATE_DIRECTORY } from './suite.ts';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -83,6 +86,18 @@ try {
 } finally {
   await publisher.stop();
 }
+
+// The two pipelines compared over the same Drive, as during a move.
+writeFileSync(
+  COMPARISON_FILE,
+  JSON.stringify(
+    await compareStore({
+      projectRoot: here('../../../../fixtures/project/'),
+      bucket: 'fixture-store-production',
+      local: join(STATE_DIRECTORY, 'v3'),
+    }),
+  ),
+);
 
 const site = await unstable_dev(here('./site.worker.ts'), {
   config: here('./site.wrangler.jsonc'),
