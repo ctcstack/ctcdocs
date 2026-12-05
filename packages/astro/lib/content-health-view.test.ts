@@ -8,7 +8,7 @@ import type {
   HealthReport,
   SyncState,
   UnpublishedItem,
-} from './content-health.js';
+} from './content-health-data.js';
 import {
   buildHealthView,
   describeStrayLetters,

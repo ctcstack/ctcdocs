@@ -18,7 +18,7 @@ import {
   type ReportNote,
   type SyncState,
   type UnpublishedItem,
-} from './content-health.js';
+} from './content-health-data.js';
 
 export type Priority =
   'fix-now' | 'fix-next' | 'improve' | 'tidy-up' | 'proposal';

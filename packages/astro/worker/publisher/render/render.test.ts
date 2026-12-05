@@ -11,11 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { documentParts } from '../../store/page.js';
 import { documentRenderer } from './render.js';
 import { RENDER_CHECK, renderCheck } from './render-check.test-support.js';
-import {
-  STARLIGHT_ICONS,
-  STARLIGHT_PORTED,
-  STARLIGHT_STRINGS,
-} from './starlight.js';
+import { STARLIGHT_ICONS } from '../../../lib/starlight-icons.js';
+import { STARLIGHT_PORTED, STARLIGHT_STRINGS } from './starlight.js';
 import nightOwlDark from './themes/night-owl-dark.js';
 import nightOwlLight from './themes/night-owl-light.js';
 

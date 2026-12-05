@@ -290,6 +290,15 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **The content health page's body is a pure function** (ADR-053):
+  `contentHealthBody` draws it from the two reports, with `hastscript`, so
+  a store project's publisher can draw the same page. The Git page is
+  unchanged: its built markup matches the previous build's, element for
+  element, but for each icon's class and size variable, which the route's
+  own rule now reads in place of Starlight's scoped one. `HealthGroup.astro` and `HealthBreakdown.astro` are gone, their
+  styles moved into the route; `InsightsReport.astro` keeps only its
+  script. The Starlight icons the platform draws are in
+  `lib/starlight-icons.ts`, shared with the publisher's renderer.
 - **Web-standard parts of `@ctcstack/ctcdocs-core` have entry points of
   their own:** `./project-layout` and `./inline-markdown`, and
   `MEMBERS_CLASS` and `ADMINS_CLASS` are exported from

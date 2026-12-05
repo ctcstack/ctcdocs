@@ -3,15 +3,9 @@
  * What editors have to fix, most urgent first, and what is already in order
  * (ADR-024, ADR-025, ADR-037).
  *
- * The page leads with the state of the whole knowledge base: one figure, one
- * bar of every file by its most urgent task, and where the work is, by section
- * and by editor. Below, every group of findings sits under its priority: fix
- * now, fix next, improve, tidy up, and the proposed title convention, which is
- * not required yet. A group is folded to one line saying what it is, what to
- * do, how many files and where; open, it gives the instruction and every file,
- * each with one action: open it in Google Docs or Drive. The checks that found
- * nothing are listed under their priority, so what is in order shows as
- * plainly as what is not.
+ * The body is `contentHealthBody`, a pure function of the reports that a
+ * store project's publisher draws too (ADR-053); this route gives it the
+ * page, its script and its styles.
  *
  * Filters by section and by last editor narrow every task list and count in
  * the browser, and the address keeps them, so a filtered view can be sent to
@@ -22,155 +16,24 @@
  * sent to, not part of the documentation.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { Icon } from '@astrojs/starlight/components';
-import {
-  folderTrailText,
-  PLATFORM_ROUTE_HREFS,
-  ROOT_FOLDER_LABEL,
-} from '@ctcstack/ctcdocs-core';
 
-import HealthBreakdown from '../components/HealthBreakdown.astro';
 import InsightsReport from '../components/InsightsReport.astro';
-import HealthGroup from '../components/HealthGroup.astro';
 import { folderAccessFindings, rootFolderId } from '../lib/access-source';
+import { loadHealthReport, loadSyncState } from '../lib/content-health';
+import { contentHealthBody } from '../lib/content-health-page';
 import { siteConfiguration } from '../lib/project';
-import {
-  loadHealthReport,
-  loadSyncState,
-  sectionOf,
-} from '../lib/content-health';
-import {
-  buildHealthView,
-  PRIORITY_LEVELS,
-  TASK_PRIORITIES,
-  type HealthGroup as Group,
-  type Priority,
-  type TaskPriority,
-} from '../lib/content-health-view';
 
-/**
- * A folder access finding as one line: what it is, and what to do (ADR-039).
- * The fix is always a change to the site configuration, which editors ask the
- * site's maintainers for.
- */
-function describeAccess(finding: (typeof folderAccessFindings)[number]): {
-  name: string;
-  where: string;
-  what: string;
-} {
-  const where = (trail: readonly string[]) =>
-    trail.length > 0 ? trail.join(' › ') : 'Top of the Drive';
-  switch (finding.code) {
-    case 'folder-without-rule':
-      return {
-        name:
-          finding.folder === rootFolderId
-            ? 'Documents outside any folder'
-            : finding.name,
-        where: where(finding.trail),
-        what: `No rule: ${plural(finding.documents, 'document')} closed to everyone but the admins until a rule names this folder`,
-      };
-    case 'rule-group-not-admitted-above':
-      return {
-        name: finding.name,
-        where: where(finding.trail),
-        what: `${finding.groups.join(', ')} ${finding.groups.length === 1 ? 'is' : 'are'} not named by a rule above, so ${finding.groups.length === 1 ? 'it admits' : 'they admit'} no one here`,
-      };
-    case 'rule-folder-missing':
-      return {
-        name: finding.label,
-        where: 'Not in the Drive',
-        what: 'A rule names a folder the site does not have: update or remove it',
-      };
-    case 'rule-label-outdated':
-      return {
-        name: finding.name,
-        where: where(finding.trail),
-        what: `The rule still calls it "${finding.label}"`,
-      };
-  }
-}
-
-const report = loadHealthReport();
-const state = loadSyncState();
 /** The section on what people could not find is built only with insights on. */
 const insights =
   siteConfiguration.mcp?.enabled === true &&
   siteConfiguration.insights?.enabled === true;
-const view = buildHealthView(report, state);
-
-/** A group this long starts folded, even under "Fix now". */
-const OPEN_UP_TO = 20;
-
-const ICONS: Record<Priority | 'good', string> = {
-  'fix-now': 'error',
-  'fix-next': 'warning',
-  improve: 'information',
-  'tidy-up': 'pencil',
-  proposal: 'comment-alt',
-  good: 'approve-check-circle',
-};
-const LABELS = Object.fromEntries(
-  PRIORITY_LEVELS.map((level) => [level.id, level.label]),
-) as Record<Priority, string>;
-/**
- * A file's state by its most urgent task. These name files, not priorities,
- * so the overview's counts never sit under a priority's own label.
- */
-const FILE_STATES: Record<TaskPriority | 'good', string> = {
-  'fix-now': 'Need a fix now',
-  'fix-next': 'Need a fix next',
-  improve: 'Only improvements',
-  'tidy-up': 'Only tidying',
-  good: 'All good',
-};
-const HEADLINES: Record<TaskPriority, string> = {
-  'fix-now': 'to fix now',
-  'fix-next': 'to fix next',
-  improve: 'to improve',
-  'tidy-up': 'to tidy up',
-};
-
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
-const percent = (part: number, whole: number) =>
-  whole > 0 ? Math.round((part / whole) * 100) : 0;
-
-const files = view.files;
-/** The most urgent state any file is in, which the figure leads with. */
-const lead = files
-  ? TASK_PRIORITIES.find((priority) => files.byPriority[priority] > 0)
-  : undefined;
-const segments = files
-  ? [
-      ...TASK_PRIORITIES.map((priority) => ({
-        id: priority as TaskPriority | 'good',
-        count: files.byPriority[priority],
-      })),
-      { id: 'good' as const, count: files.good },
-    ]
-  : [];
-const tasks = view.tiers
-  .filter((tier) => tier.level.id !== 'proposal')
-  .reduce((sum, tier) => sum + tier.tasks, 0);
-const notOnSite = view.onSite ? view.onSite.total - view.onSite.published : 0;
-const hasBreakdown = view.bySection.length + view.byEditor.length > 0;
-
-/**
- * A priority's groups, with the files the site does not show apart from the
- * rest, under a heading each when both are there.
- */
-const blocks = (groups: Group[]) => {
-  const off = groups.filter((group) => group.source === 'unpublished');
-  const on = groups.filter((group) => group.source !== 'unpublished');
-  if (off.length === 0 || on.length === 0) {
-    return [{ heading: undefined, groups }];
-  }
-  return [
-    { heading: 'Not on the site', groups: off },
-    { heading: 'On the site', groups: on },
-  ];
-};
+const body = contentHealthBody({
+  report: loadHealthReport(),
+  state: loadSyncState(),
+  insights,
+  accessFindings: folderAccessFindings,
+  rootFolderId,
+});
 ---
 
 <StarlightPage
@@ -184,396 +47,8 @@ const blocks = (groups: Group[]) => {
     next: false,
   }}
 >
-  <content-health class="not-content" data-pagefind-ignore>
-    {
-      !report && !state ? (
-        <>
-          <p class="health-intro">
-            The next sync writes the report this page is built from. Check back
-            after it has run.
-          </p>
-          {insights && <InsightsReport />}
-        </>
-      ) : (
-        <>
-          <p class="health-intro">
-            What to fix in Google Docs and Drive, most urgent first. A fixed
-            task disappears after the next sync.
-          </p>
-
-          {files && (
-            <section
-              class="health-overview"
-              aria-labelledby="health-overview-title"
-              data-priority={lead ?? 'good'}
-            >
-              <p class="health-eyebrow">Whole knowledge base</p>
-              <div class="health-hero">
-                <Icon name={ICONS[lead ?? 'good']} size="2.25rem" />
-                <p class="health-hero-title" id="health-overview-title">
-                  {lead ? (
-                    <>
-                      <span class="health-hero-figure">
-                        {files.byPriority[lead]}
-                      </span>{' '}
-                      {files.byPriority[lead] === 1 ? 'file' : 'files'}{' '}
-                      {HEADLINES[lead]}
-                    </>
-                  ) : (
-                    'Everything is in order'
-                  )}
-                </p>
-                {lead && (
-                  <a class="health-hero-go" href={`#${lead}`}>
-                    Start with these
-                    <Icon name="down-arrow" size="1rem" />
-                  </a>
-                )}
-              </div>
-              <p class="health-hero-context">
-                {view.onSite && (
-                  <>
-                    {view.onSite.published} of{' '}
-                    {plural(view.onSite.total, 'file')} are on the site
-                    {notOnSite > 0 ? (
-                      <>
-                        ; {notOnSite} are not, under{' '}
-                        <a href="#fix-next">Fix next</a>.{' '}
-                      </>
-                    ) : (
-                      '. '
-                    )}
-                  </>
-                )}
-                {state && (
-                  <>
-                    As of the sync on{' '}
-                    <time datetime={state.generatedAt} data-synced>
-                      {state.generatedAt.slice(0, 16).replace('T', ' ')} UTC
-                    </time>
-                    .
-                  </>
-                )}
-              </p>
-              <p class="health-stack-caption">
-                {plural(files.total, 'file')} in the published folders, each
-                counted once by its most urgent task:
-              </p>
-              <div
-                class="health-stack"
-                role="img"
-                aria-label={segments
-                  .filter((segment) => segment.count > 0)
-                  .map(
-                    (segment) => `${FILE_STATES[segment.id]}: ${segment.count}`,
-                  )
-                  .join(', ')}
-              >
-                {segments
-                  .filter((segment) => segment.count > 0)
-                  .map((segment) => (
-                    <span
-                      data-priority={segment.id}
-                      style={`--share: ${(segment.count / files.total) * 100}%`}
-                      title={`${FILE_STATES[segment.id]}: ${segment.count}`}
-                    />
-                  ))}
-              </div>
-              <ul class="health-legend" aria-label="Files by state">
-                {segments.map((segment) => (
-                  <li data-priority={segment.id}>
-                    <span class="health-dot" />
-                    <span>{FILE_STATES[segment.id]}</span>
-                    <strong>{segment.count}</strong>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {report && report.summary.inspected < report.summary.documents && (
-            <p class="health-notice">
-              {report.summary.documents - report.summary.inspected} documents
-              have not been inspected yet. A full sync inspects every document.
-            </p>
-          )}
-
-          {hasBreakdown && (
-            <details class="health-where" open data-where-block>
-              <summary>Where the work is</summary>
-              <p class="health-where-lede">
-                Tasks in the whole knowledge base, by section and by who last
-                edited the file, the most urgent first. Choose a row to see only
-                its tasks.
-              </p>
-              <div class="health-where-lists">
-                {view.bySection.length > 0 && (
-                  <HealthBreakdown
-                    heading="By section"
-                    filter="section"
-                    rows={view.bySection}
-                    labels={LABELS}
-                  />
-                )}
-                {view.byEditor.length > 0 && (
-                  <HealthBreakdown
-                    heading="By last editor"
-                    filter="editor"
-                    rows={view.byEditor}
-                    labels={LABELS}
-                  />
-                )}
-              </div>
-            </details>
-          )}
-
-          <form class="health-toolbar" aria-label="Filter the tasks">
-            <div class="health-filters">
-              <div class="health-filter">
-                <label for="health-filter-section">Section</label>
-                <select id="health-filter-section" name="section">
-                  <option value="">All sections</option>
-                  {view.sections.map((section) => (
-                    <option value={section}>{section}</option>
-                  ))}
-                </select>
-              </div>
-              {view.editors.length > 0 && (
-                <div class="health-filter">
-                  <label for="health-filter-editor">Last edited by</label>
-                  <select id="health-filter-editor" name="editor">
-                    <option value="">Anyone</option>
-                    {view.editors.map((editor) => (
-                      <option value={editor}>{editor}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <div class="health-filter-actions">
-                <button type="reset" data-clear hidden>
-                  Clear filters
-                </button>
-                <button type="button" data-copy hidden>
-                  Copy link
-                </button>
-                <button type="button" data-expand>
-                  Expand all
-                </button>
-              </div>
-            </div>
-            <nav class="health-jump" aria-label="Priorities">
-              <span class="health-jump-label">Jump to:</span>
-              <ul>
-                {view.tiers.map((tier) => (
-                  <li data-priority={tier.level.id}>
-                    <a href={`#${tier.level.id}`}>
-                      <Icon name={ICONS[tier.level.id]} size="1rem" />
-                      {tier.level.id === 'proposal'
-                        ? 'Proposal'
-                        : tier.level.label}
-                      <span
-                        class="health-chip-count"
-                        data-tier-count={tier.level.id}
-                      >
-                        {tier.tasks}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-            <p class="health-filter-status" role="status" data-status>
-              {tasks > 0 &&
-                files &&
-                `${plural(tasks, 'task')} in ${plural(files.total - files.good, 'file')}. A file can have more than one.`}
-            </p>
-          </form>
-
-          <p
-            class="health-all-clear health-filter-clear"
-            data-priority="good"
-            data-all-clear
-            hidden
-          >
-            <Icon name={ICONS.good} size="1.25rem" />
-            Nothing to do for this filter.
-          </p>
-
-          {view.tiers.map((tier) => (
-            <section
-              class="health-tier"
-              id={tier.level.id}
-              data-priority={tier.level.id}
-              data-tier
-            >
-              <h2>
-                <Icon name={ICONS[tier.level.id]} size="1.25rem" />
-                <span>{tier.level.label}</span>
-                <span class="health-tier-count">
-                  <span data-tier-count={tier.level.id}>{tier.tasks}</span>{' '}
-                  {tier.tasks === 1 ? 'task' : 'tasks'}
-                </span>
-              </h2>
-              <p class="health-lede">{tier.level.lede}</p>
-              {tier.level.id === 'proposal' && view.convention && (
-                <div class="health-progress">
-                  <div class="health-meter" aria-hidden="true">
-                    <span
-                      style={`--share: ${percent(view.convention.conforming, view.convention.inspected)}%`}
-                    />
-                  </div>
-                  <p>
-                    {view.convention.conforming} of{' '}
-                    {plural(view.convention.inspected, 'document')} follow it
-                    already.
-                  </p>
-                </div>
-              )}
-              {tier.tasks === 0 ? (
-                <p class="health-all-clear" data-priority="good">
-                  <Icon name={ICONS.good} size="1.25rem" />
-                  {tier.level.clear}
-                </p>
-              ) : (
-                <p
-                  class="health-all-clear"
-                  data-priority="good"
-                  data-filter-empty
-                  hidden
-                >
-                  <Icon name={ICONS.good} size="1.25rem" />
-                  Nothing at this priority for this filter.
-                </p>
-              )}
-              {blocks(tier.groups).map((block) => (
-                <div class="health-block" data-block>
-                  {block.heading && (
-                    <h3 class="health-block-heading">{block.heading}</h3>
-                  )}
-                  {block.groups.map((group) => (
-                    <HealthGroup
-                      group={group}
-                      open={
-                        tier.level.id === 'fix-now' &&
-                        group.entries.length <= OPEN_UP_TO
-                      }
-                    />
-                  ))}
-                </div>
-              ))}
-              {tier.clear.length > 0 && (
-                <details class="health-passed" data-priority="good">
-                  <summary>
-                    <Icon name={ICONS.good} size="1rem" />
-                    {tier.tasks === 0
-                      ? `All clear on ${plural(tier.clear.length, 'check')}`
-                      : `All clear on ${plural(tier.clear.length, 'other check')}`}
-                  </summary>
-                  <ul>
-                    {tier.clear.map((check) => (
-                      <li>{check.title}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </section>
-          ))}
-
-          {insights && <InsightsReport />}
-
-          {folderAccessFindings.length > 0 && (
-            <section class="health-tier" id="folder-access" data-tier>
-              <h2>
-                <span>Folder access</span>
-              </h2>
-              <p class="health-lede">
-                Who may read each folder is set in the site's configuration. A
-                folder without a rule is closed to everyone but the admins until
-                one is added. Ask whoever maintains the site to change a rule.
-              </p>
-              <ul class="health-folders">
-                {folderAccessFindings.map((finding) => {
-                  const line = describeAccess(finding);
-                  return (
-                    <li
-                      data-section={
-                        'trail' in finding && finding.folder !== rootFolderId
-                          ? (finding.trail[0] ?? finding.name)
-                          : ROOT_FOLDER_LABEL
-                      }
-                      data-editor=""
-                    >
-                      <span class="health-folder-name">
-                        {finding.code === 'rule-folder-missing' ? (
-                          line.name
-                        ) : (
-                          <a
-                            href={`${PLATFORM_ROUTE_HREFS.accessReview}#folder-${finding.folder}`}
-                          >
-                            {line.name}
-                          </a>
-                        )}
-                      </span>
-                      <span class="health-folder-meta">
-                        {line.where} · {line.what}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-              <p class="health-footer">
-                The{' '}
-                <a href={PLATFORM_ROUTE_HREFS.accessReview}>access review</a>{' '}
-                shows who may read every folder.
-              </p>
-            </section>
-          )}
-
-          {view.ignoredFolders.length > 0 && (
-            <section class="health-tier" id="left-out" data-tier>
-              <h2>
-                <span>Left out on purpose</span>
-              </h2>
-              <p class="health-lede">
-                Folders the site is configured to leave out. Nothing in them is
-                published. Ask whoever maintains the site if one of them should
-                be.
-              </p>
-              <ul class="health-folders">
-                {view.ignoredFolders.map((folder) => (
-                  <li data-section={sectionOf(folder)} data-editor="">
-                    <span class="health-folder-name">{folder.name}</span>
-                    <span class="health-folder-meta">
-                      {folderTrailText(folder.folderPath)} ·{' '}
-                      {plural(folder.items, 'item')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {state && (
-            <p class="health-footer">
-              How the pages were made:{' '}
-              {plural(state.summary.conversion.markdown, 'Google Doc')} from
-              Google's Markdown export, {state.summary.conversion.html} through
-              its HTML export for images, tables or drawings,{' '}
-              {plural(state.summary.published.pdfs, 'PDF')} published as files
-              with their text,{' '}
-              {plural(state.summary.published.sheets ?? 0, 'spreadsheet')} as
-              tables, and{' '}
-              {plural(state.summary.published.media ?? 0, 'recording')} from
-              their description in Drive.
-            </p>
-          )}
-          <p class="health-footer">
-            Browse <a href={PLATFORM_ROUTE_HREFS.fullIndex}>all documents</a>.
-          </p>
-        </>
-      )
-    }
-  </content-health>
+  <Fragment set:html={body} />
+  {insights && <InsightsReport />}
 </StarlightPage>
 
 <script>
@@ -1428,5 +903,325 @@ const blocks = (groups: Group[]) => {
    */
   content-health h3.health-block-heading {
     margin-top: 1.25rem;
+  }
+
+  /*
+   * The icons the body draws, sized as Starlight's own <Icon> sizes them,
+   * whose rule is scoped to that component.
+   */
+  @layer starlight.components {
+    content-health svg.sl-icon {
+      font-size: var(--kb-icon-size, 1em);
+      width: 1em;
+      height: 1em;
+    }
+  }
+
+  /* One group of findings, folded to its summary. */
+  @layer starlight.components {
+    content-health .health-group {
+      border: 1px solid var(--kb-hairline);
+      border-inline-start: 3px solid var(--tone);
+      border-radius: 0.5rem;
+      margin-top: 0.75rem;
+      scroll-margin-top: calc(var(--kb-nav-height) + 8rem);
+    }
+
+    content-health .health-group > summary {
+      column-gap: 0.625rem;
+      cursor: pointer;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      list-style: none;
+      padding: 0.75rem 1rem;
+      row-gap: 0.25rem;
+    }
+
+    content-health .health-group > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    content-health .health-group > summary:hover {
+      background: var(--kb-surface-sunken);
+    }
+
+    content-health .health-group-head {
+      align-items: baseline;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.125rem 0.75rem;
+    }
+
+    /* The fold's own marker, which a grid summary does not draw. */
+    content-health .health-group-caret {
+      align-self: start;
+      border-block: 0.3em solid transparent;
+      border-inline-start: 0.45em solid var(--kb-gray-3);
+      height: 0;
+      margin-top: 0.45em;
+      transition: transform 0.15s;
+      width: 0;
+    }
+
+    content-health .health-group[open] .health-group-caret {
+      transform: rotate(90deg);
+    }
+
+    content-health .health-group-title {
+      color: var(--kb-ink);
+      font-weight: 600;
+    }
+
+    content-health .health-group-action {
+      align-items: center;
+      color: var(--kb-ink);
+      display: inline-flex;
+      font-weight: 500;
+      gap: 0.25rem;
+    }
+
+    content-health .health-group-action svg {
+      color: var(--tone);
+    }
+
+    content-health .health-group-count {
+      align-self: start;
+      background: var(--tone-low);
+      border-radius: 999px;
+      color: var(--kb-ink);
+      font-size: var(--kb-text-sm);
+      font-variant-numeric: tabular-nums;
+      padding: 0.0625rem 0.625rem;
+      white-space: nowrap;
+    }
+
+    content-health .health-group-count [data-count] {
+      font-weight: 600;
+    }
+
+    content-health .health-group-where {
+      color: var(--kb-gray-3);
+      font-size: var(--kb-text-sm);
+      grid-column: 2 / -1;
+    }
+
+    content-health .health-group-body {
+      border-top: 1px solid var(--kb-hairline);
+      padding: 0.75rem 1rem 0.25rem;
+    }
+
+    content-health .health-instruction {
+      background: var(--kb-surface-sunken);
+      border-radius: 0.375rem;
+      font-size: var(--kb-text-sm);
+      padding: 0.625rem 0.75rem;
+    }
+
+    content-health .health-instruction strong {
+      color: var(--kb-ink);
+    }
+
+    content-health .health-group ul {
+      list-style: none;
+      margin-top: 0.5rem;
+      padding: 0;
+    }
+
+    content-health .health-group li {
+      padding-block: 0.625rem;
+    }
+
+    content-health .health-group li:not([hidden]) ~ li {
+      border-top: 1px solid var(--kb-hairline);
+    }
+
+    content-health .health-item-head {
+      align-items: baseline;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1rem;
+      justify-content: space-between;
+    }
+
+    content-health .health-item-name {
+      color: var(--kb-ink);
+      font-weight: 600;
+    }
+
+    content-health .health-item-actions {
+      align-items: baseline;
+      display: inline-flex;
+      flex-wrap: wrap;
+      font-size: var(--kb-text-sm);
+      gap: 0.25rem 1rem;
+    }
+
+    content-health a.health-item-page {
+      color: var(--kb-gray-3);
+    }
+
+    content-health .health-source {
+      align-items: center;
+      display: inline-flex;
+      font-weight: 500;
+      gap: 0.25rem;
+      white-space: nowrap;
+    }
+
+    content-health .health-meta,
+    content-health .health-detail {
+      font-size: var(--kb-text-sm);
+      margin-top: 0.25rem;
+    }
+
+    content-health .health-meta {
+      color: var(--kb-gray-3);
+    }
+
+    content-health .health-detail mark {
+      background: var(--kb-red-low);
+      border-radius: 0.125rem;
+      color: var(--kb-ink);
+      outline: 1px solid var(--kb-red);
+      padding-inline: 0.0625rem;
+    }
+  }
+
+  /* Where the work is: a bar per section or editor. */
+  @layer starlight.components {
+    content-health .health-breakdown-columns,
+    content-health .health-breakdown button {
+      align-items: center;
+      column-gap: 0.75rem;
+      display: grid;
+      grid-template-areas: 'name urgent total go' 'bar bar bar bar';
+      grid-template-columns: 1fr auto 3rem 1rem;
+      row-gap: 0.25rem;
+    }
+
+    @media (min-width: 40rem) {
+      content-health .health-breakdown-columns,
+      content-health .health-breakdown button {
+        grid-template-areas: 'name bar urgent total go';
+        grid-template-columns: minmax(7rem, 13rem) 1fr 4.5rem 3rem 1rem;
+      }
+    }
+
+    content-health .health-breakdown-columns {
+      color: var(--kb-gray-3);
+      font-size: var(--kb-text-xs);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      padding-inline: 0.5rem;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    content-health .health-breakdown-columns span:first-child {
+      grid-area: name;
+    }
+
+    content-health .health-breakdown-columns span:nth-child(2) {
+      grid-area: urgent;
+      text-align: end;
+    }
+
+    content-health .health-breakdown-columns span:nth-child(3) {
+      grid-area: total;
+      text-align: end;
+    }
+
+    content-health .health-breakdown ul {
+      list-style: none;
+      margin-top: 0.25rem;
+      padding: 0;
+    }
+
+    content-health .health-breakdown button {
+      background: none;
+      border: 1px solid transparent;
+      border-radius: 0.375rem;
+      color: var(--kb-text);
+      cursor: pointer;
+      font: inherit;
+      font-size: var(--kb-text-sm);
+      padding: 0.375rem 0.5rem;
+      text-align: start;
+      width: 100%;
+    }
+
+    content-health .health-breakdown button:hover {
+      background: var(--kb-surface-sunken);
+    }
+
+    content-health .health-breakdown button[aria-pressed='true'] {
+      background: var(--kb-surface-sunken);
+      border-color: var(--kb-border-strong);
+    }
+
+    content-health .health-breakdown-name {
+      color: var(--kb-ink);
+      grid-area: name;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    content-health .health-breakdown-bar {
+      display: flex;
+      gap: 2px;
+      grid-area: bar;
+      height: 0.625rem;
+    }
+
+    content-health .health-breakdown-bar span {
+      background: var(--tone);
+      flex: 0 1 var(--share);
+      min-width: 3px;
+    }
+
+    content-health .health-breakdown-bar span:first-child {
+      border-end-start-radius: 3px;
+      border-start-start-radius: 3px;
+    }
+
+    content-health .health-breakdown-bar span:last-child {
+      border-end-end-radius: 3px;
+      border-start-end-radius: 3px;
+    }
+
+    content-health .health-breakdown-urgent {
+      color: var(--kb-gray-3);
+      grid-area: urgent;
+      text-align: end;
+    }
+
+    content-health .health-breakdown-urgent > span {
+      align-items: center;
+      background: var(--tone-low);
+      border-radius: 999px;
+      color: var(--kb-ink);
+      display: inline-flex;
+      font-size: var(--kb-text-xs);
+      font-variant-numeric: tabular-nums;
+      gap: 0.25rem;
+      padding: 0.0625rem 0.45rem 0.0625rem 0.3rem;
+    }
+
+    content-health .health-breakdown-urgent svg {
+      color: var(--tone);
+    }
+
+    content-health .health-breakdown-total {
+      color: var(--kb-ink);
+      font-variant-numeric: tabular-nums;
+      grid-area: total;
+      text-align: end;
+    }
+
+    content-health .health-breakdown-go {
+      color: var(--kb-gray-3);
+      grid-area: go;
+    }
   }
 </style>
