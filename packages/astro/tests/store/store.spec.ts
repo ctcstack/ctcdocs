@@ -43,6 +43,13 @@ interface MapDocument {
 interface StoreMap {
   readonly classes: Record<string, { rules: string[]; held?: string[] }>;
   readonly documents: Record<string, MapDocument>;
+  readonly redirects: Record<string, string>;
+}
+
+/** What the store keeps of the fixture's Git manifest, which seeded it. */
+interface GitManifest {
+  readonly documents: Record<string, { stableSlug: string; shortId: string }>;
+  readonly redirects: Record<string, { googleFileId: string }>;
 }
 
 interface Rule {
@@ -194,6 +201,39 @@ test('the publish made documents of every kind and class current', () => {
     // Each reader reads something, and only an admin reads everything.
     expect(readable.length, name).toBeGreaterThan(0);
     expect(readable.length === documents.length, name).toBe(name === 'admin');
+  }
+});
+
+test('the publish kept the addresses, short IDs and redirects of the Git manifest it was seeded with', async ({
+  baseURL,
+}) => {
+  const git = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../../../fixtures/project/data/sync-manifest.json',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  ) as GitManifest;
+  const { map } = current();
+  const records = Object.values(git.documents);
+  expect(records.length).toBeGreaterThan(10);
+  for (const record of records) {
+    expect(map.documents[record.shortId]?.address, record.shortId).toBe(
+      record.stableSlug,
+    );
+  }
+  const redirects = Object.entries(git.redirects);
+  expect(redirects.length).toBeGreaterThan(0);
+  const admin = await signedIn(baseURL, READERS.admin);
+  for (const [address, redirect] of redirects) {
+    const target = git.documents[redirect.googleFileId];
+    expect(map.redirects[address], address).toBe(target?.shortId);
+    const response = await admin.get(`/${address}/`, { maxRedirects: 0 });
+    expect(response.headers().location, address).toBe(
+      `/${target?.stableSlug ?? ''}/`,
+    );
   }
 });
 

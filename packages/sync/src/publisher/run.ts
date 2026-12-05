@@ -31,7 +31,11 @@ import {
 } from '../inventory/inventory-graph.js';
 import { IMAGE_FILE_EXTENSIONS } from '../assets/validate-asset.js';
 import { mapWithConcurrency } from '../concurrency.js';
-import { CONVERTER_VERSION, NORMALIZER_VERSION } from '../manifest.js';
+import {
+  CONVERTER_VERSION,
+  NORMALIZER_VERSION,
+  type SyncManifest,
+} from '../manifest.js';
 import { findNameScriptIssues } from '../name-scripts.js';
 import { parseOrderedLabel } from '../ordered-label.js';
 import { changedSincePlan } from '../planning/confirm-plan.js';
@@ -53,7 +57,7 @@ import {
   readPointer,
   type StorePointer,
 } from '../store/state.js';
-import { runKey, runPrefix } from '../store/layout.js';
+import { runKey, runPrefix, SEED_KEY } from '../store/layout.js';
 import { serializeSyncReport } from '../generation/sync-report.js';
 import {
   outdatedTitleFacts,
@@ -83,6 +87,7 @@ import {
   TITLE_REPORT_KEY,
 } from './report.js';
 import type { DocumentScanInput, PublisherScan } from './scan.js';
+import { checkSeeded, parseSeed, SeedError, seededReaders } from './seed.js';
 
 /** What a publish reads of the project and its Drive. */
 export interface PublisherSettings {
@@ -151,6 +156,11 @@ const runStateSchema = z
      * shape, exported again once (ADR-034).
      */
     outdatedFacts: z.array(z.string()).default([]),
+    /**
+     * Whether the run plans an empty store from the Git manifest a move
+     * seeds it with (ADR-053), which the run keeps a copy of.
+     */
+    seeded: z.boolean().default(false),
   })
   .strict();
 type RunState = z.infer<typeof runStateSchema>;
@@ -186,6 +196,7 @@ const READ_CONCURRENCY = 6;
 
 const STATE = 'state.json';
 const LISTING = 'listing.json';
+const SEED = 'seed.json';
 const factsName = (fileId: string) => `facts-${fileId}.json`;
 
 const empty = (driveId: string, rootFolderId: string): PublishedManifest => ({
@@ -337,6 +348,8 @@ function selectionOf(
 interface RunContext {
   readonly state: RunState;
   readonly previous: PublishedManifest;
+  /** The Git manifest the run plans from in place of the empty `previous`. */
+  readonly seed: SyncManifest | undefined;
   readonly listed: InventorySelection;
   readonly nameHolds: ReadonlyMap<string, HeldDocument>;
 }
@@ -378,8 +391,36 @@ async function readRunContext(
           .manifest,
       )
     : empty(settings.driveId, settings.rootFolderId);
+  const seed = state.seeded
+    ? readSeed((await bucket.get(runKey(runId, SEED)))?.bytes, settings)
+    : undefined;
   const { selection, nameHolds } = selectionOf(items, settings);
-  return { state, previous, listed: selection, nameHolds };
+  return { state, previous, seed, listed: selection, nameHolds };
+}
+
+/** A seed's bytes, parsed and checked, or the code that stops the run. */
+function readSeed(
+  bytes: Uint8Array | undefined,
+  settings: PublisherSettings,
+): SyncManifest {
+  try {
+    let value: unknown;
+    try {
+      value = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      throw new SeedError('The seed is not JSON.');
+    }
+    return parseSeed(value, settings);
+  } catch (error: unknown) {
+    if (error instanceof SeedError) {
+      // The message names fields, never a value.
+      console.error(
+        JSON.stringify({ event: 'publish-seed', problem: error.message }),
+      );
+      throw new PublishStepError('seed-invalid');
+    }
+    throw error;
+  }
 }
 
 /** The pointer the run planned from, checked as it was read. */
@@ -395,6 +436,7 @@ function planOf(
 ): StorePlan {
   return planFromStore({
     manifest: context.previous,
+    seed: context.seed,
     missing: context.state.missing,
     selection: context.listed,
     heldBefore: new Map([...context.nameHolds, ...holds]),
@@ -490,6 +532,20 @@ async function recordPlanInputs(
   const items = await drive.listItems();
   selectionOf(items, settings);
   const outdated = outdatedTitleFacts(await recordedTitles(bucket));
+  /*
+   * Only an empty store is seeded: once a publish committed, the bucket's
+   * own manifest is the state, and a seed left in it is never read again.
+   */
+  const seed = found ? undefined : await bucket.get(SEED_KEY);
+  if (seed !== undefined) {
+    await bucket.put(
+      runKey(runId, SEED),
+      json(readSeed(seed.bytes, settings)),
+      {
+        contentType: 'application/json',
+      },
+    );
+  }
   const state: RunState = {
     runTimestamp: run.now.toISOString(),
     from: found ? { pointer: found.pointer, etag: found.etag } : null,
@@ -498,6 +554,7 @@ async function recordPlanInputs(
     extraMd: check.extraMd,
     scanSetup: run.scanSetup,
     outdatedFacts: [...outdated].sort(),
+    seeded: seed !== undefined,
   };
   await bucket.put(runKey(runId, LISTING), json(items), {
     contentType: 'application/json',
@@ -735,8 +792,22 @@ export async function writePublish(input: {
     }
     converted.set(entry.fileId, done.data.facts as unknown as ConvertedFacts);
   }
+  if (context.seed !== undefined && plan.kept.size > 0) {
+    /*
+     * A document held back keeps its version, and a seeded store has none:
+     * left out, it would get new identifiers when it is published later.
+     */
+    console.error(
+      JSON.stringify({
+        event: 'publish-seed',
+        held: [...plan.kept.keys()].sort(),
+      }),
+    );
+    throw new PublishStepError('seed-held');
+  }
   const assembled = await assemblePublish({
     previous: context.state.from ? context.previous : undefined,
+    ...(context.seed ? { seededReaders: seededReaders(context.seed) } : {}),
     plan,
     listed: context.listed,
     converted,
@@ -756,6 +827,14 @@ export async function writePublish(input: {
     // Problems name checks and IDs, never text.
     console.error(JSON.stringify({ event: 'publish-check', problems }));
     throw new PublishStepError('check-failed');
+  }
+  const lost = context.seed
+    ? checkSeeded(context.seed, assembled.manifest)
+    : [];
+  if (lost.length > 0) {
+    // Codes and Drive IDs, never a name or a group.
+    console.error(JSON.stringify({ event: 'publish-seed', lost }));
+    throw new PublishStepError('seed-mismatch');
   }
   const written = [...converted.values()].flatMap((facts) => [
     facts.objects.text,

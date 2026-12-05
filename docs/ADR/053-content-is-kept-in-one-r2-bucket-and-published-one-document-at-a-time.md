@@ -87,7 +87,11 @@
   began: after every run the publisher writes the title report and the
   sync report in the shapes a Git sync writes them, the access review is
   derived from the manifest when its page is rendered, and the reports
-  land in two pull requests, notes second.
+  land in two pull requests, notes second. Revised again 2026-12-05, as
+  the move began: the Git manifest reaches the bucket as one object the
+  first publish reads, which exports every document again, stops for one
+  it cannot publish, and checks what it kept before it writes; the move
+  lands in parts, the seed first.
 - Date: 2026-12-05
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -971,6 +975,33 @@ and lose every redirect. While both pipelines run side by side, the
 publisher reads the Git manifest and allocates nothing of its own, so the
 two cannot drift apart.
 
+**The seed is one object, `state/seed.json`,** the repository's
+`data/sync-manifest.json` written to the empty bucket. A publish reads it
+only while the bucket has no pointer, copies it into its run so every step
+plans from the same one, and plans from it with the planning the sync
+uses: the same addresses, short IDs, redirects and holds, and each
+document's readers history, so a move that waits for a rule in Git waits
+in the store. The bucket holds none of Git's content, so every document is
+exported again. A document Git held back at a version it kept is tried
+again, and a document the first publish cannot publish stops it: the store
+has no earlier version to keep, and a document left out would get new
+identifiers once it is published. A hold Git recorded for a document it
+never published is kept, without an export.
+
+Before the first publish writes, it checks what it assembled against the
+seed and stops on any difference: a short ID; an address, unless the run
+moved it and redirects the old one there; a redirect whose target is still
+published, which keeps when it was set; and the readers of a document that
+is where the seed has it, which assumes the seed was written by a sync
+with the access rules the publisher deploys. The check names codes and
+Drive IDs, never a name or a group. Once a publish has committed, the bucket's manifest is
+the state, and a seed left in the bucket is never read again; its garbage
+collection removes it with the states it no longer names.
+
+CI publishes the fixture corpus from the fixture's Git manifest, so the
+store suite asserts that every document keeps its address and short ID,
+and every redirect answers, as the Git corpus has them.
+
 ### Kept from the previous revision
 
 These decisions, already built and cited as ADR-053 in code and runbooks,
@@ -1324,12 +1355,19 @@ For a project in the store mode; a Git project keeps what it has.
         access review's, then the publisher's pages, the store build's
         shells and the Worker's admins-only route, the last in two: the
         publisher's pages, then the shells and the route. All are in;
-  6. A project's move to the store, for a project that chooses it: the
-     manifest seeded from Git and checked, both pipelines side by side and
-     compared, the publisher's probe starting the GitHub sync beside its
-     Workflow meanwhile, the switch, then a repository without content or its
-     history, and the GitHub App and the federated login removed from that
-     project. The Git mode stays for every project that does not move.
+  6. A project's move to the store, for a project that chooses it, in
+     parts:
+     1. the manifest seeded from Git and checked, with the store suite
+        publishing the fixture from its Git manifest, which is in;
+     2. both pipelines side by side and compared: what each publishes,
+        document by document, its address, short ID, readers and
+        Markdown;
+     3. the publisher's probe starting the GitHub sync beside its
+        Workflow meanwhile;
+     4. the switch, then a repository without content or its history, and
+        the GitHub App and the federated login removed from that project.
+
+     The Git mode stays for every project that does not move.
 - **Now, in each deployment:** check each AI Search instance's sync interval
   and set it to 15 minutes, as ADR-041 says.
 - **Measure** the time a page takes with its bucket read, the number of

@@ -29,6 +29,7 @@ import {
   type AccessRule,
   parseCorpusStructure,
   permanentLinkPath,
+  type PublishedReaders,
 } from '@ctcstack/ctcdocs-core';
 import {
   PUBLISHED_MARKDOWN_VERSION,
@@ -106,6 +107,12 @@ export interface AssembleInput {
    * recorded at rather than the one that failed.
    */
   readonly listed: InventorySelection;
+  /**
+   * The readers each document was last published with in Git, by Drive
+   * file ID, for the first publish of a move (ADR-053), which has no
+   * `previous`.
+   */
+  readonly seededReaders?: Readonly<Record<string, Partial<PublishedReaders>>>;
   /** Every document the plan exports, by Drive file ID. */
   readonly converted: ReadonlyMap<string, ConvertedFacts>;
   readonly access: AccessConfiguration | undefined;
@@ -310,7 +317,7 @@ export async function assemblePublish(
     let facts: ConvertedFacts | undefined;
     if (planned.needsExport) {
       facts = input.converted.get(fileId);
-    } else if (planned.existingRecord !== undefined) {
+    } else if (planned.existingRecord?.published !== undefined) {
       facts = keptFacts(planned.existingRecord.published);
     }
     if (facts === undefined) {
@@ -324,7 +331,7 @@ export async function assemblePublish(
     const next = documentReaders(
       selected.parentId,
       before === undefined
-        ? undefined
+        ? input.seededReaders?.[fileId]
         : {
             readers: before.groups,
             chain: before.chain,

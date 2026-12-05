@@ -4,12 +4,15 @@
  * serves the fixture's store build over that bucket, until it is stopped.
  * Both run in Wrangler's development server, whose local state they share.
  *
- * It needs `pnpm fixtures:store` first, for the build and its access map.
+ * The publish starts from the fixture's Git manifest, as a project's move
+ * does (ADR-053), so the store keeps the Git corpus's addresses, short IDs
+ * and redirects. It needs `pnpm fixtures:store` first, for the build and
+ * its access map.
  * It writes the map the publish made current next to that state, where the
  * suite reads which pages and files there are and whose each one is.
  * Node runs it, and `suite.ts`, as they are.
  */
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { unstable_dev } from 'wrangler';
@@ -42,6 +45,15 @@ const publisher = await unstable_dev(here('./publisher.worker.ts'), {
   experimental,
 });
 try {
+  const seeded = await publisher.fetch('http://publisher/seed', {
+    method: 'PUT',
+    body: readFileSync(
+      here('../../../../fixtures/project/data/sync-manifest.json'),
+    ),
+  });
+  if (seeded.status !== 204) {
+    throw new Error(`The seed was refused: ${seeded.status}.`);
+  }
   const started = await publisher.fetch('http://publisher/publish', {
     method: 'POST',
   });

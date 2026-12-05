@@ -7,6 +7,10 @@
  * the folders the page names, what its links point at, and whether its
  * objects are all in the bucket, as the store check found them. Nothing here
  * reads the bucket or Drive; the Workflow gives it what they returned.
+ *
+ * A project's first publish after its move plans from the manifest in Git
+ * instead (ADR-053): the same short IDs, addresses, redirects and holds,
+ * with every document exported again, since the bucket holds none of it.
  */
 import type { HeldDocument } from '../generation/unpublished.js';
 import type { InventorySelection } from '../inventory/inventory-graph.js';
@@ -15,6 +19,7 @@ import type {
   PlanDocumentRecord,
   PlanFolderRecord,
   PlanManifest,
+  SyncManifest,
 } from '../manifest.js';
 import type {
   PublishedDocument,
@@ -26,9 +31,12 @@ import {
   type PlanRunInput,
 } from './plan-run.js';
 
-/** A store manifest's document, as planning reads a manifest record. */
+/**
+ * A store manifest's document, as planning reads a manifest record; a Git
+ * manifest's, which the store has not published, has no `published`.
+ */
 export type StorePlanRecord = PlanDocumentRecord & {
-  readonly published: PublishedDocument;
+  readonly published?: PublishedDocument;
 };
 
 function optional<K extends string, V>(
@@ -81,6 +89,37 @@ function planManifestOf(
   };
 }
 
+/**
+ * The Git manifest a move seeds the store from, as planning reads a
+ * manifest. A hold is kept for a document Git never published, so it is not
+ * exported again for nothing; one Git kept an earlier version of is tried
+ * again, since the store has no version to keep.
+ */
+function planManifestOfSeed(seed: SyncManifest): PlanManifest<StorePlanRecord> {
+  const held = Object.fromEntries(
+    Object.entries(seed.held ?? {}).filter(
+      ([fileId]) => !Object.hasOwn(seed.documents, fileId),
+    ),
+  );
+  return {
+    converterVersion: seed.converterVersion,
+    normalizerVersion: seed.normalizerVersion,
+    documents: seed.documents,
+    folders: seed.folders,
+    redirects: seed.redirects,
+    ...(Object.keys(held).length > 0 ? { held } : {}),
+  };
+}
+
+/** A seeded document: nothing of it is in the bucket. */
+const SEEDED_FACTS: ExistingDocumentFacts = {
+  published: false,
+  folderPath: undefined,
+  links: undefined,
+  outputInvalid: true,
+  hasAssets: false,
+};
+
 /** What a document's recorded links point at, as the sync reads a page's. */
 function linksOf(document: PublishedDocument): DocumentLink[] {
   return [
@@ -126,6 +165,11 @@ export interface StorePlanInput extends Omit<
 > {
   readonly manifest: PublishedManifest;
   /**
+   * The Git manifest a move seeds an empty store from, planned from in
+   * place of `manifest`, which must then be empty.
+   */
+  readonly seed?: SyncManifest | undefined;
+  /**
    * Documents whose title facts the store's title report holds in an
    * earlier shape, exported again once (ADR-034); none when omitted.
    */
@@ -141,8 +185,11 @@ export type StorePlan = ReturnType<typeof planFromStore>;
 
 /** The plan of a publish over the store's current manifest. */
 export function planFromStore(input: StorePlanInput) {
-  const { manifest, missing, outdatedFacts, ...rest } = input;
-  const view = planManifestOf(manifest);
+  const { manifest, seed, missing, outdatedFacts, ...rest } = input;
+  if (seed !== undefined && Object.keys(manifest.documents).length > 0) {
+    throw new Error('Only an empty store is seeded.');
+  }
+  const view = seed ? planManifestOfSeed(seed) : planManifestOf(manifest);
   const absent = new Set(missing);
   return planRun({
     ...rest,
@@ -152,7 +199,12 @@ export function planFromStore(input: StorePlanInput) {
       const record = Object.hasOwn(view.documents, fileId)
         ? view.documents[fileId]
         : undefined;
-      return record ? storeFacts(record.published, absent) : undefined;
+      if (record === undefined) {
+        return undefined;
+      }
+      return record.published
+        ? storeFacts(record.published, absent)
+        : SEEDED_FACTS;
     },
   });
 }
