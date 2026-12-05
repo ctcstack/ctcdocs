@@ -71,9 +71,12 @@ import {
   type StoredDocument,
 } from './document.js';
 import {
+  ACCESS_REVIEW_PAGE_KEY,
+  CONTENT_HEALTH_PAGE_KEY,
   type ExportedTitle,
   type ReadPage,
   readPage,
+  type ReportPages,
   storeSyncReport,
   storeTitleReport,
   SYNC_REPORT_KEY,
@@ -857,6 +860,8 @@ export async function runPublish(
     readonly now: () => Date;
     /** Renders each document's parts; without it, no document has parts. */
     readonly parts?: PartsRenderer | undefined;
+    /** Draws the report pages; without it, the run writes none. */
+    readonly pages?: ReportPages | undefined;
     /** Where the publish record is kept, when a database is bound. */
     readonly records?: PublishRecords | undefined;
   },
@@ -930,7 +935,7 @@ export async function runPublish(
     written.committed,
   );
   const reported = await steps.do('report', () =>
-    reportPublish({ bucket, settings, runId, holds }),
+    reportPublish({ bucket, settings, runId, holds, pages: input.pages }),
   );
   const finished = await steps.do('finish', () =>
     finishPublish({ bucket, runId, now: now() }),
@@ -955,17 +960,18 @@ export type ReportOutcome = 'written' | 'dropped' | 'empty';
 
 /**
  * After the write, whether or not it committed, a step that writes the
- * title report and the sync report to `reports/` (ADR-053), so content
- * health is as fresh as the last run, the daily one included. It reads the
- * run's facts, so it runs before `finishPublish` removes them. The reports
- * are not the publish: a failure is logged by its kind and dropped, and
- * never fails the run.
+ * title report and the sync report to `reports/` (ADR-053), and the report
+ * pages drawn from them, so content health is as fresh as the last run,
+ * the daily one included. It reads the run's facts, so it runs before
+ * `finishPublish` removes them. The reports are not the publish: a failure
+ * is logged by its kind and dropped, and never fails the run.
  */
 async function reportPublish(input: {
   readonly bucket: StoreBucket;
   readonly settings: PublisherSettings;
   readonly runId: string;
   readonly holds: Holds;
+  readonly pages?: ReportPages | undefined;
 }): Promise<ReportOutcome> {
   const { bucket, settings, runId } = input;
   try {
@@ -1015,21 +1021,49 @@ async function reportPublish(input: {
       settings,
     });
     const encoder = new TextEncoder();
+    const titleJson = serializeTitleReport(titleReport);
+    const syncJson = serializeSyncReport(syncReport);
     /*
      * The sync report dates both on the page, so it goes last: if a write
      * fails between them, the date shown is never newer than what either
      * report holds, and the next run writes both again.
      */
-    await bucket.put(
-      TITLE_REPORT_KEY,
-      encoder.encode(serializeTitleReport(titleReport)),
-      { contentType: 'application/json' },
-    );
-    await bucket.put(
-      SYNC_REPORT_KEY,
-      encoder.encode(serializeSyncReport(syncReport)),
-      { contentType: 'application/json' },
-    );
+    await bucket.put(TITLE_REPORT_KEY, encoder.encode(titleJson), {
+      contentType: 'application/json',
+    });
+    await bucket.put(SYNC_REPORT_KEY, encoder.encode(syncJson), {
+      contentType: 'application/json',
+    });
+    /*
+     * Then the pages drawn from them, after the reports the next run reads,
+     * so a page that cannot be drawn never keeps those from being written.
+     * The access review shows no date, so a page this run cannot draw is
+     * removed rather than left to show readers an earlier run saw.
+     */
+    if (input.pages !== undefined) {
+      let drawn: ReturnType<ReportPages['draw']>;
+      try {
+        drawn = input.pages.draw({
+          titleReport: titleJson,
+          syncReport: syncJson,
+          manifest,
+        });
+      } catch (error: unknown) {
+        await bucket.delete([CONTENT_HEALTH_PAGE_KEY, ACCESS_REVIEW_PAGE_KEY]);
+        throw error;
+      }
+      const html = { contentType: 'text/html; charset=utf-8' };
+      await bucket.put(
+        CONTENT_HEALTH_PAGE_KEY,
+        encoder.encode(drawn.contentHealth),
+        html,
+      );
+      await bucket.put(
+        ACCESS_REVIEW_PAGE_KEY,
+        encoder.encode(drawn.accessReview),
+        html,
+      );
+    }
     return 'written';
   } catch (error: unknown) {
     console.error(

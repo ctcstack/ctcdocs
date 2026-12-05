@@ -46,6 +46,25 @@ import {
 export const TITLE_REPORT_KEY = reportKey('title-report.json');
 /** Where the sync report is kept, as `data/latest-sync-report.json` in Git. */
 export const SYNC_REPORT_KEY = reportKey('sync-report.json');
+/** Where the content health page's body is kept, drawn from both reports. */
+export const CONTENT_HEALTH_PAGE_KEY = reportKey('content-health.html');
+/** Where the access review page's body is kept, drawn from the manifest. */
+export const ACCESS_REVIEW_PAGE_KEY = reportKey('access-review.html');
+
+/**
+ * Draws the bodies of the report pages (ADR-053) a store project's site
+ * Worker places in its shells for admins: content health from the two
+ * reports, as their JSON reads, and the access review from the manifest.
+ * The package that owns the pages' markup passes it in, so a Git project's
+ * build and the publisher draw the same page from the same reports.
+ */
+export interface ReportPages {
+  draw(input: {
+    readonly titleReport: string;
+    readonly syncReport: string;
+    readonly manifest: PublishedManifest;
+  }): { readonly contentHealth: string; readonly accessReview: string };
+}
 
 /** What a document's conversion in this run found of its title. */
 export interface ExportedTitle {

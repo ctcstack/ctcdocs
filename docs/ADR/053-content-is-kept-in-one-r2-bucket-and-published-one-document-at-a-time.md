@@ -233,17 +233,18 @@ mode keeps working and is changed only where a change is cheap.
 is committed to Git. The configuration names a bucket per environment, as
 the Workers' names are. The bucket holds:
 
-| Key                            | What it is                                                      |
-| ------------------------------ | --------------------------------------------------------------- |
-| `text/<hash>.md`               | The document's own Markdown, as converted: the renderer's input |
-| `md/<short ID>.md`             | Its Markdown projection for agents; the only indexed prefix     |
-| `html/<short ID>/<hash>.html`  | Its rendered parts: main column, contents, head lines           |
-| `files/<file ID>/<hash>.<ext>` | Its images and files                                            |
-| `state/manifest-<hash>.json`   | The manifest                                                    |
-| `state/map-<hash>.json`        | The access map the site Worker reads                            |
-| `state/current.json`           | The pointer to the current and the previous manifest and map    |
-| `runs/<run ID>/<name>`         | A run's working files                                           |
-| `reports/<name>.json`          | The title report and the sync report content health reads       |
+| Key                            | What it is                                                          |
+| ------------------------------ | ------------------------------------------------------------------- |
+| `text/<hash>.md`               | The document's own Markdown, as converted: the renderer's input     |
+| `md/<short ID>.md`             | Its Markdown projection for agents; the only indexed prefix         |
+| `html/<short ID>/<hash>.html`  | Its rendered parts: main column, contents, head lines               |
+| `files/<file ID>/<hash>.<ext>` | Its images and files                                                |
+| `state/manifest-<hash>.json`   | The manifest                                                        |
+| `state/map-<hash>.json`        | The access map the site Worker reads                                |
+| `state/current.json`           | The pointer to the current and the previous manifest and map        |
+| `runs/<run ID>/<name>`         | A run's working files                                               |
+| `reports/<name>.json`          | The title report and the sync report content health reads           |
+| `reports/<name>.html`          | The report pages' bodies, drawn from those reports and the manifest |
 
 - **`text/` is the canonical text,** without front matter: the facts front
   matter held live in the manifest. Links to other documents are stored as
@@ -492,7 +493,18 @@ two.
    failure is logged by its kind and dropped, as the record's is. The
    access review needs nothing kept: the manifest holds every folder,
    document and readers' history it reads, so it is derived when its page
-   is rendered.
+   is rendered. The step then draws the two report pages' bodies,
+   `reports/content-health.html` and `reports/access-review.html`, with
+   the functions a Git project's routes draw them with, passed in by the
+   publisher's Worker: content health from the two reports' JSON as
+   written, the access review from the manifest, read as the sync
+   manifest's corpus, in the order the site Worker's navigation takes and
+   with the folder pages it serves. They come after the reports, which the
+   next run reads, so a page that cannot be drawn never keeps them from
+   being written. Content health shows the date of the reports it was
+   drawn from, but the access review shows none, so a run that cannot
+   draw them removes both pages rather than leave one showing the readers
+   an earlier run saw.
 
 A document that fails for a reason of its own keeps its previous version;
 any other failure stops the run, which then opens nothing. The probe
@@ -1296,7 +1308,9 @@ For a project in the store mode; a Git project keeps what it has.
         in a shell for admins only; each reads without script. In three
         pull requests: content health's body as a function, then the
         access review's, then the publisher's pages, the store build's
-        shells and the Worker's admins-only route. The first two are in;
+        shells and the Worker's admins-only route, the last in two: the
+        publisher's pages, then the shells and the route. All but the
+        shells and the route are in;
   6. A project's move to the store, for a project that chooses it: the
      manifest seeded from Git and checked, both pipelines side by side and
      compared, the publisher's probe starting the GitHub sync beside its

@@ -35,7 +35,13 @@ export {
   type StoredPrevious,
 } from './document.js';
 export { googlePublisherDrive } from './drive.js';
-export { SYNC_REPORT_KEY, TITLE_REPORT_KEY } from './report.js';
+export {
+  ACCESS_REVIEW_PAGE_KEY,
+  CONTENT_HEALTH_PAGE_KEY,
+  type ReportPages,
+  SYNC_REPORT_KEY,
+  TITLE_REPORT_KEY,
+} from './report.js';
 export {
   type DocumentScanInput,
   type PublisherScan,
