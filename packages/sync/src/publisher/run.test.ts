@@ -22,7 +22,13 @@ import { runKey } from '../store/layout.js';
 import { syncReportSchema } from '../generation/sync-report.js';
 import { readSourceTitle } from '../titles/source-title.js';
 import { titleReportSchema } from '../titles/title-report.js';
-import { SYNC_REPORT_KEY, TITLE_REPORT_KEY } from './report.js';
+import {
+  ACCESS_REVIEW_PAGE_KEY,
+  CONTENT_HEALTH_PAGE_KEY,
+  type ReportPages,
+  SYNC_REPORT_KEY,
+  TITLE_REPORT_KEY,
+} from './report.js';
 import {
   confirmPublish,
   planPublish,
@@ -718,6 +724,94 @@ describe('the reports of a publish run', () => {
     ).toEqual(
       titles.documents.find((document) => document.id === 'doc-a')?.source,
     );
+  });
+
+  it('writes the report pages drawn from the reports it writes', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const drawn: Parameters<ReportPages['draw']>[0][] = [];
+    const pages: ReportPages = {
+      draw: (input) => {
+        drawn.push(input);
+        return {
+          contentHealth: '<p>health</p>',
+          accessReview: '<p>review</p>',
+        };
+      },
+    };
+
+    const result = await runPublish(directSteps(), {
+      bucket,
+      drive: titledDrive(BASE_CASE),
+      settings: SETTINGS,
+      runId: 'run-1',
+      scan: SCAN,
+      now: () => NOW,
+      pages,
+    });
+
+    expect(result).toMatchObject({ reported: 'written' });
+    const text = async (key: string) => {
+      const object = await bucket.get(key);
+      return object && new TextDecoder().decode(object.bytes);
+    };
+    const { manifest } = await published(bucket);
+    expect(drawn).toEqual([
+      {
+        titleReport: await text(TITLE_REPORT_KEY),
+        syncReport: await text(SYNC_REPORT_KEY),
+        manifest,
+      },
+    ]);
+    expect(await text(CONTENT_HEALTH_PAGE_KEY)).toBe('<p>health</p>');
+    expect(await text(ACCESS_REVIEW_PAGE_KEY)).toBe('<p>review</p>');
+  });
+
+  it('writes the reports when a page cannot be drawn, and removes the last pages', async () => {
+    const memory = memoryStoreBucket(() => NOW);
+    await memory.put(
+      ACCESS_REVIEW_PAGE_KEY,
+      new TextEncoder().encode('<p>an earlier review</p>'),
+      { contentType: 'text/html; charset=utf-8' },
+    );
+    const written: string[] = [];
+    const bucket: StoreBucket = {
+      ...memory,
+      get: (key) => memory.get(key),
+      list: (prefix) => memory.list(prefix),
+      delete: (keys) => memory.delete(keys),
+      put: (key, bytes, options) => {
+        written.push(key);
+        return memory.put(key, bytes, options);
+      },
+    };
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    const result = await runPublish(directSteps(), {
+      bucket,
+      drive: titledDrive(BASE_CASE),
+      settings: SETTINGS,
+      runId: 'run-1',
+      scan: SCAN,
+      now: () => NOW,
+      pages: {
+        draw: () => {
+          throw new RangeError('cannot draw');
+        },
+      },
+    });
+
+    expect(result).toMatchObject({ committed: true, reported: 'dropped' });
+    expect(written.filter((key) => key.startsWith('reports/'))).toEqual([
+      TITLE_REPORT_KEY,
+      SYNC_REPORT_KEY,
+    ]);
+    expect(await memory.get(ACCESS_REVIEW_PAGE_KEY)).toBeUndefined();
+    expect(errors).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'publish-report-dropped', error: 'RangeError' }),
+    );
+    errors.mockRestore();
   });
 
   it('drops reports the bucket refuses, and still finishes the run', async () => {

@@ -17,6 +17,15 @@ All three packages share a version and are released together.
   hand out, its length as the manifest records it, and each image's size
   from one listing; bucket listings now carry each object's size. A failed
   write is logged and dropped without failing the run.
+- **A store project's report pages (ADR-053).** The publisher's report
+  step also writes `reports/content-health.html` and
+  `reports/access-review.html`: the pages' bodies, drawn by the functions
+  a Git project's routes use, from the reports it writes and from the
+  manifest, read as the sync manifest's corpus, in the order of the site
+  Worker's navigation. They are written after the reports, so a page
+  that cannot be drawn is logged and the reports are still written; the
+  pages an earlier run wrote are then removed, since the access review
+  shows no date. The site Worker does not serve them yet.
 - **The publish record and the probe's age (ADR-053).** After a committed
   publish, the publisher's Workflow records one row per document it
   edited in the `publish_records` table of `KB_STATE_DB` (migration

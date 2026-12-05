@@ -45,6 +45,7 @@ import {
 import type { StateDatabase } from '../state/database.js';
 import { publishRecords } from '../state/publish-records.js';
 import { partsRenderer } from './render/parts.js';
+import { reportPages } from './render/reports.js';
 
 interface DurableObjectNamespaceLike {
   idFromName(name: string): unknown;
@@ -309,6 +310,7 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
         index: indexOf(this.env),
         now: () => new Date(),
         parts: await parts,
+        pages: reportPages(options.configuration),
         records: this.env.KB_STATE_DB
           ? publishRecords(this.env.KB_STATE_DB, () => Date.now())
           : undefined,
