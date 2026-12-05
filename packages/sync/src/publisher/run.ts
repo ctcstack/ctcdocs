@@ -29,6 +29,7 @@ import {
   InventoryGraphError,
   type InventorySelection,
 } from '../inventory/inventory-graph.js';
+import { mapWithConcurrency } from '../concurrency.js';
 import { CONVERTER_VERSION, NORMALIZER_VERSION } from '../manifest.js';
 import { findNameScriptIssues } from '../name-scripts.js';
 import { parseOrderedLabel } from '../ordered-label.js';
@@ -159,6 +160,12 @@ const factsFileSchema = z
   })
   .strict();
 
+/**
+ * How many of a run's files a step reads at once: a Worker keeps six
+ * connections open, and a full publish has a facts file per document.
+ */
+const READ_CONCURRENCY = 6;
+
 const STATE = 'state.json';
 const LISTING = 'listing.json';
 const factsName = (fileId: string) => `facts-${fileId}.json`;
@@ -193,6 +200,20 @@ async function readJson(
     return undefined;
   }
   return JSON.parse(new TextDecoder().decode(object.bytes)) as unknown;
+}
+
+/** Each planned export's facts file as a step recorded it, in order. */
+function readFacts(
+  bucket: StoreBucket,
+  runId: string,
+  exports: readonly PlannedExport[],
+) {
+  return mapWithConcurrency(exports, READ_CONCURRENCY, async (entry) => ({
+    entry,
+    done: factsFileSchema.safeParse(
+      await readJson(bucket, runKey(runId, factsName(entry.fileId))),
+    ),
+  }));
 }
 
 /** The title facts the store's title report recorded, by document. */
@@ -567,10 +588,11 @@ export async function confirmPublish(input: {
   const plan = planOf(context, settings, holdsMap(holds));
   const targets = await targetsOf(plan);
   const pending: PlannedExport[] = [];
-  for (const entry of exportsOf(plan)) {
-    const done = factsFileSchema.safeParse(
-      await readJson(bucket, runKey(runId, factsName(entry.fileId))),
-    );
+  for (const { entry, done } of await readFacts(
+    bucket,
+    runId,
+    exportsOf(plan),
+  )) {
     if (!done.success || done.data.targets !== targets) {
       pending.push(entry);
     }
@@ -631,14 +653,15 @@ export async function writePublish(input: {
   const plan = planOf(context, settings, holdsMap(input.holds));
   const targets = await targetsOf(plan);
   const converted = new Map<string, ConvertedFacts>();
-  for (const { fileId } of exportsOf(plan)) {
-    const done = factsFileSchema.safeParse(
-      await readJson(bucket, runKey(runId, factsName(fileId))),
-    );
+  for (const { entry, done } of await readFacts(
+    bucket,
+    runId,
+    exportsOf(plan),
+  )) {
     if (!done.success || done.data.targets !== targets) {
       throw new PublishStepError('document-not-converted');
     }
-    converted.set(fileId, done.data.facts as unknown as ConvertedFacts);
+    converted.set(entry.fileId, done.data.facts as unknown as ConvertedFacts);
   }
   const assembled = await assemblePublish({
     previous: context.state.from ? context.previous : undefined,
@@ -889,14 +912,15 @@ async function reportPublish(input: {
     const plan = planOf(context, settings, holdsMap(input.holds));
     const exported = new Map<string, ExportedTitle>();
     let converted = 0;
-    for (const { fileId } of exportsOf(plan)) {
-      const done = factsFileSchema.safeParse(
-        await readJson(bucket, runKey(runId, factsName(fileId))),
-      );
+    for (const { entry, done } of await readFacts(
+      bucket,
+      runId,
+      exportsOf(plan),
+    )) {
       if (done.success) {
         converted += 1;
         if (done.data.titles) {
-          exported.set(fileId, done.data.titles);
+          exported.set(entry.fileId, done.data.titles);
         }
       }
     }
@@ -915,6 +939,11 @@ async function reportPublish(input: {
       exported: converted,
     });
     const encoder = new TextEncoder();
+    /*
+     * The sync report dates both on the page, so it goes last: if a write
+     * fails between them, the date shown is never newer than what either
+     * report holds, and the next run writes both again.
+     */
     await bucket.put(
       TITLE_REPORT_KEY,
       encoder.encode(serializeTitleReport(titleReport)),
