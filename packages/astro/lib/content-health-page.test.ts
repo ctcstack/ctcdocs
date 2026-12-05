@@ -11,7 +11,8 @@ import {
 } from './content-health-page.js';
 import { STARLIGHT_ICONS, starlightIcon } from './starlight-icons.js';
 
-const HOSTILE = '<img src=x onerror=alert(1)>';
+/** Closes a quoted attribute, then opens an element, if set as markup. */
+const HOSTILE = '"><img src=x onerror=alert(1)>';
 
 const report: HealthReport = {
   schemaVersion: 2,
@@ -37,7 +38,8 @@ const report: HealthReport = {
       slug: 'handbook/alpha',
       name: 'Alpha',
       title: HOSTILE,
-      folderPath: ['Handbook'],
+      // A section name is set in an attribute too.
+      folderPath: [HOSTILE],
       lastEditedBy: 'Avery',
       source: null,
       issues: [{ check: 'empty-document' }],

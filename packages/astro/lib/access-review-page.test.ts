@@ -12,7 +12,8 @@ import { describe, expect, it } from 'vitest';
 import { accessReviewBody } from './access-review-page.js';
 import { buildAccessReview } from './access-review-view.js';
 
-const HOSTILE = '<img src=x onerror=alert(1)>';
+/** Closes a quoted attribute, then opens an element, if set as markup. */
+const HOSTILE = '"><img src=x onerror=alert(1)>';
 
 const corpus = parseCorpusStructure({
   rootFolderId: 'root',
@@ -124,7 +125,7 @@ describe('accessReviewBody', () => {
     );
     const [snippet] = select(tree, (node) => node.tagName === 'pre');
     expect(snippet && hastToString(snippet)).toBe(
-      '{ "folder": "loose", "label": "<img src=x onerror=alert(1)>", "readers": [] }',
+      `{ "folder": "loose", "label": ${JSON.stringify(HOSTILE)}, "readers": [] }`,
     );
     expect(text).toContain('Who may read each folder on this site, by Google');
   });
