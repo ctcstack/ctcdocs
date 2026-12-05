@@ -95,6 +95,7 @@ function fakeR2() {
         objects: page.map((key) => ({
           key,
           uploaded: new Date(0),
+          size: 1,
           // R2 returns metadata only when the listing asks for it.
           ...(include?.includes('customMetadata')
             ? { customMetadata: objects.get(key)?.customMetadata ?? {} }

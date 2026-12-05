@@ -7,6 +7,12 @@
  *
  * Pure: the step that reads the bucket and writes them is in `run.ts`.
  */
+import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
+import { archiveLinksAmong } from '../generation/archive-links.js';
+import {
+  nearDuplicatesAmong,
+  shingles,
+} from '../generation/near-duplicates.js';
 import {
   createIgnoredFolders,
   createUnpublishedItems,
@@ -14,13 +20,21 @@ import {
   incompleteParts,
   type PublishedPage,
   UNPUBLISHED_REASONS,
+  unsupportedFileReason,
 } from '../generation/unpublished.js';
-import { NOTE_KINDS } from '../generation/notes.js';
+import {
+  createNotes,
+  NOTE_KINDS,
+  type NotesManifest,
+} from '../generation/notes.js';
 import type { SyncReport } from '../generation/sync-report.js';
 import type { InventorySelection } from '../inventory/inventory-graph.js';
+import { type DocumentLink, documentLinks } from '../links/document-links.js';
+import { parseMarkdown } from '../markdown/parse-markdown.js';
 import type { StorePlan } from '../planning/store-plan.js';
 import { reportKey } from '../store/layout.js';
 import type { PublishedManifest } from '../store/manifest.js';
+import type { PublisherSettings } from './run.js';
 import type { SourceTitleFacts } from '../titles/source-title.js';
 import {
   createTitleReport,
@@ -79,6 +93,30 @@ export function storeTitleReport(input: {
   );
 }
 
+/**
+ * What the notes read of a published page's text: its shingles, for the
+ * near duplicates (ADR-049), and its links to Drive files, for the archives
+ * it hands out (ADR-054). A page's tree is many times its text, so a run
+ * keeps these and lets the tree go.
+ */
+export interface ReadPage {
+  readonly shingles: ReadonlySet<number>;
+  readonly links: readonly DocumentLink[];
+}
+
+export function readPage(
+  text: string,
+  siteOrigins: readonly string[],
+): ReadPage {
+  const tree = parseMarkdown(text);
+  return {
+    shingles: shingles(tree),
+    links: documentLinks(tree, siteOrigins).filter(
+      (link) => link.kind === 'google' || link.kind === 'download',
+    ),
+  };
+}
+
 /** A store document as the unpublished list reads a published version. */
 const versionOf = (
   document: PublishedManifest['documents'][string],
@@ -102,11 +140,43 @@ function pageChanged(
   );
 }
 
+/** A store manifest under the names notes read a Git manifest by. */
+function notesManifestOf(manifest: PublishedManifest): NotesManifest {
+  return {
+    documents: Object.fromEntries(
+      Object.entries(manifest.documents).map(([fileId, document]) => [
+        fileId,
+        {
+          googleFileId: fileId,
+          googleName: document.googleName,
+          googleModifiedTime: document.googleModifiedTime,
+          stableSlug: document.address,
+          exportMode: document.exportMode,
+          warnings: document.warnings,
+          ...(document.undescribedImages === undefined
+            ? {}
+            : { undescribedImages: document.undescribedImages }),
+          ...(document.description === undefined
+            ? {}
+            : { description: document.description }),
+        },
+      ]),
+    ),
+    folders: Object.fromEntries(
+      Object.entries(manifest.folders).map(([folderId, folder]) => [
+        folderId,
+        folder.address === undefined ? {} : { stableSlug: folder.address },
+      ]),
+    ),
+  };
+}
+
 /**
  * The sync report of a run (ADR-028): what it exported, what the site
- * gained, changed and lost against the state it planned over, and what in
- * the published folders the site does not show as Drive holds it. Its notes
- * come with a later slice; until then it lists none.
+ * gained, changed and lost against the state it planned over, what in the
+ * published folders the site does not show as Drive holds it, and the notes
+ * on what it does show, measured from the published pages as the sync
+ * measures its output.
  */
 export function storeSyncReport(input: {
   /** When the run planned, as the sync's report dates its run. */
@@ -120,8 +190,14 @@ export function storeSyncReport(input: {
   readonly plan: StorePlan;
   /** Documents the run exported and converted. */
   readonly exported: number;
+  /** What each published page's text holds for the notes, by Drive ID. */
+  readonly pages: ReadonlyMap<string, ReadPage>;
+  /** The bytes of each image a page publishes, by Drive ID. */
+  readonly imageBytes: ReadonlyMap<string, readonly number[]>;
+  readonly settings: Pick<PublisherSettings, 'notes'>;
 }): SyncReport {
   const { previous, manifest, listed, plan } = input;
+  const lines = input.settings.notes;
   const before = previous.documents;
   const after = manifest.documents;
   const ids = Object.keys(after);
@@ -156,11 +232,64 @@ export function storeSyncReport(input: {
       return document ? [[fileId, versionOf(document)] as const] : [];
     }),
   );
+  // Archives under the root, and the pages that hand them out (ADR-054).
+  const archives = archiveLinksAmong(
+    new Map([...input.pages].map(([fileId, page]) => [fileId, page.links])),
+    new Set(
+      listed.unsupported.flatMap((selected) =>
+        unsupportedFileReason(selected.item.mimeType, selected.item.name) ===
+        'archive-file'
+          ? [selected.item.id]
+          : [],
+      ),
+    ),
+    // What the site links to, folders' pages included, as the sync passes.
+    new Set(plan.linkTargets.shortIds.keys()),
+  );
   const unpublished = createUnpublishedItems(
     listed,
     plan.held,
     kept,
     incomplete,
+    archives.linked,
+  );
+  const documentLengths = {
+    largeDocumentCharacters: lines.largeDocumentCharacters,
+    fetchCharacters: lines.fetchCharacters,
+    markdownVersion: PUBLISHED_MARKDOWN_VERSION,
+  };
+  const notes = createNotes(
+    plan.selection,
+    notesManifestOf(manifest),
+    {
+      images: {
+        largeImageMegabytes: lines.largeImageMegabytes,
+        imageBytes: input.imageBytes,
+      },
+      documents: {
+        ...documentLengths,
+        // As `fetch` cuts each page's Markdown version (ADR-044).
+        characters: new Map(
+          Object.entries(after).map(([fileId, document]) => [
+            fileId,
+            document.objects.characters,
+          ]),
+        ),
+      },
+      nearDuplicates: nearDuplicatesAmong(
+        new Map(
+          [...input.pages].map(([fileId, page]) => [fileId, page.shingles]),
+        ),
+      ),
+      linksOnlyToArchives: archives.onlyToArchives,
+    },
+    {
+      now: new Date(input.generatedAt),
+      months: lines.staleAfterMonths,
+      folders: new Map(
+        lines.staleFolders.map(({ folder, months }) => [folder, months]),
+      ),
+    },
   );
 
   const pages = Object.values(after);
@@ -194,12 +323,13 @@ export function storeSyncReport(input: {
       ignored: listed.ignoredItemCount,
       published: { googleDocs, pdfs, sheets, media },
       conversion: { markdown, html: googleDocs - markdown },
-      notes: 0,
+      notes: notes.length,
     },
     reasons: [...UNPUBLISHED_REASONS],
     unpublished,
     ignoredFolders: createIgnoredFolders(listed),
+    documentLengths,
     noteKinds: [...NOTE_KINDS],
-    notes: [],
+    notes,
   };
 }

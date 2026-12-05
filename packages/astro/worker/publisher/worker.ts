@@ -10,6 +10,7 @@
  */
 import {
   type AccessConfiguration,
+  fetchCharacterLimit,
   parseSiteConfiguration,
 } from '@ctcstack/ctcdocs-core';
 import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
@@ -148,6 +149,16 @@ export function publisherSettings(
         ),
       ),
     ],
+    notes: {
+      largeImageMegabytes: site.sync.largeImageMegabytes,
+      largeDocumentCharacters: site.sync.largeDocumentCharacters,
+      fetchCharacters: fetchCharacterLimit(site.mcp),
+      staleAfterMonths: site.sync.staleAfterMonths,
+      staleFolders: site.sync.staleFolders.map(({ folder, months }) => ({
+        folder,
+        months,
+      })),
+    },
   };
 }
 

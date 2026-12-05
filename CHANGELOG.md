@@ -12,8 +12,11 @@ All three packages share a version and are released together.
   sync writes to `data/` and made by the same functions. A document the
   run did not convert keeps the title facts the report before recorded,
   and one whose facts an earlier shape recorded is converted again once.
-  The sync report lists no notes yet. A failed write is logged and dropped
-  without failing the run.
+  The sync report's notes are measured from the bucket: each page's text,
+  read and parsed once a run for near duplicates and the archives pages
+  hand out, its length as the manifest records it, and each image's size
+  from one listing; bucket listings now carry each object's size. A failed
+  write is logged and dropped without failing the run.
 - **The publish record and the probe's age (ADR-053).** After a committed
   publish, the publisher's Workflow records one row per document it
   edited in the `publish_records` table of `KB_STATE_DB` (migration

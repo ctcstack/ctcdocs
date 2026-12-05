@@ -477,10 +477,22 @@ two.
    before recorded, so the step runs before the run's files are removed.
    A document whose facts an earlier shape recorded is converted again
    once, as the sync does (ADR-034): the plan step reads the report and
-   records which. A failure is logged by its kind and dropped, as the
-   record's is. The access review needs nothing kept: the manifest holds
-   every folder, document and readers' history it reads, so it is
-   derived when its page is rendered.
+   records which. The sync report's notes are measured from what the
+   bucket publishes, as the sync measures its output: each page's text,
+   read and parsed once a run for the near duplicates (ADR-049) and the
+   archives pages hand out (ADR-054), each page's length as the manifest
+   records it for the MCP server, and each image's size from one listing
+   of `files/`. A page's tree is many times its text, 51 MB for a real
+   corpus of 416 documents and 3.1 MB of text, so each page is parsed and
+   let go, and only its shingles and its links to Drive files are kept:
+   15 MB for that corpus and 40 MB for three times it, within a Worker's
+   128 MB. Reading and parsing took 1.5 seconds in Node and the near
+   duplicates 0.1; three times the corpus took about 4.5, so the step
+   reads every page on every run rather than keep a cache of them. A
+   failure is logged by its kind and dropped, as the record's is. The
+   access review needs nothing kept: the manifest holds every folder,
+   document and readers' history it reads, so it is derived when its page
+   is rendered.
 
 A document that fails for a reason of its own keeps its previous version;
 any other failure stops the run, which then opens nothing. The probe
@@ -1277,7 +1289,7 @@ For a project in the store mode; a Git project keeps what it has.
         report into `reports/` after every run (step 8), in two pull
         requests: first the step, the title report and the sync report's
         summary, unpublished list and ignored folders; then its notes,
-        which need each page's body;
+        which need each page's body. Both are in;
      3. the pages: their bodies become functions the build and the
         publisher share, so the Git page stays as it is and the publisher
         writes the same HTML to `reports/`, which the site Worker places

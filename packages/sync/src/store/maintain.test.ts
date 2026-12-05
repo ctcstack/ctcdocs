@@ -236,7 +236,7 @@ describe('collectGarbage', () => {
       list: async (prefix) => [
         ...(await bucket.list(prefix)),
         ...(prefix === 'text/'
-          ? [{ key: 'text/notes.txt', uploaded: old, metadata: {} }]
+          ? [{ key: 'text/notes.txt', uploaded: old, size: 5, metadata: {} }]
           : []),
       ],
     };

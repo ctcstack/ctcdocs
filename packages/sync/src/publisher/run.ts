@@ -29,6 +29,7 @@ import {
   InventoryGraphError,
   type InventorySelection,
 } from '../inventory/inventory-graph.js';
+import { IMAGE_FILE_EXTENSIONS } from '../assets/validate-asset.js';
 import { mapWithConcurrency } from '../concurrency.js';
 import { CONVERTER_VERSION, NORMALIZER_VERSION } from '../manifest.js';
 import { findNameScriptIssues } from '../name-scripts.js';
@@ -71,6 +72,8 @@ import {
 } from './document.js';
 import {
   type ExportedTitle,
+  type ReadPage,
+  readPage,
   storeSyncReport,
   storeTitleReport,
   SYNC_REPORT_KEY,
@@ -91,6 +94,18 @@ export interface PublisherSettings {
   };
   /** Every environment's origin, which tells a link to the site. */
   readonly siteOrigins: readonly string[];
+  /** The lines the sync report's notes are drawn at (ADR-043, ADR-049). */
+  readonly notes: {
+    readonly largeImageMegabytes: number;
+    readonly largeDocumentCharacters: number;
+    /** The characters an AI agent reads of a document. */
+    readonly fetchCharacters: number;
+    readonly staleAfterMonths: number;
+    readonly staleFolders: readonly {
+      readonly folder: string;
+      readonly months: number;
+    }[];
+  };
 }
 
 /** Drive as a publish reads it. */
@@ -214,6 +229,60 @@ function readFacts(
       await readJson(bucket, runKey(runId, factsName(entry.fileId))),
     ),
   }));
+}
+
+/**
+ * What each published page's text holds for the notes, by Drive ID, each
+ * page parsed once and its tree let go. A page whose text the bucket lacks
+ * is left out, as the sync leaves out a page it cannot read.
+ */
+async function publishedPages(
+  bucket: StoreBucket,
+  manifest: PublishedManifest,
+  siteOrigins: readonly string[],
+): Promise<Map<string, ReadPage>> {
+  const decoder = new TextDecoder();
+  const entries = await mapWithConcurrency(
+    Object.entries(manifest.documents),
+    READ_CONCURRENCY,
+    async ([fileId, document]) => {
+      const object = await bucket.get(document.objects.text);
+      return object
+        ? ([
+            fileId,
+            readPage(decoder.decode(object.bytes), siteOrigins),
+          ] as const)
+        : undefined;
+    },
+  );
+  return new Map(entries.filter((entry) => entry !== undefined));
+}
+
+/**
+ * The bytes of each image file a page publishes, by Drive ID, from one
+ * listing of the files the bucket holds.
+ */
+async function publishedImageBytes(
+  bucket: StoreBucket,
+  manifest: PublishedManifest,
+): Promise<Map<string, number[]>> {
+  const sizes = new Map(
+    (await bucket.list('files/')).map((object) => [object.key, object.size]),
+  );
+  const imageBytes = new Map<string, number[]>();
+  for (const [fileId, document] of Object.entries(manifest.documents)) {
+    const bytes = document.objects.files.flatMap((key) => {
+      const extension = key.slice(key.lastIndexOf('.'));
+      const size = sizes.get(key);
+      return IMAGE_FILE_EXTENSIONS.has(extension) && size !== undefined
+        ? [size]
+        : [];
+    });
+    if (bytes.length > 0) {
+      imageBytes.set(fileId, bytes);
+    }
+  }
+  return imageBytes;
 }
 
 /** The title facts the store's title report recorded, by document. */
@@ -930,6 +999,10 @@ async function reportPublish(input: {
       exported,
       recorded: await recordedTitles(bucket),
     });
+    const [pages, imageBytes] = await Promise.all([
+      publishedPages(bucket, manifest, settings.siteOrigins),
+      publishedImageBytes(bucket, manifest),
+    ]);
     const syncReport = storeSyncReport({
       generatedAt: context.state.runTimestamp,
       previous: context.previous,
@@ -937,6 +1010,9 @@ async function reportPublish(input: {
       listed: context.listed,
       plan,
       exported: converted,
+      pages,
+      imageBytes,
+      settings,
     });
     const encoder = new TextEncoder();
     /*
