@@ -94,7 +94,12 @@
   lands in parts, the seed first. Revised again 2026-12-05, as the
   comparison landed: a command reads both sides, the bucket through a
   remote binding, and names each difference by code and Drive ID.
-- Date: 2026-12-05
+  Revised 2026-12-06, as the move's environment landed: a Git project
+  moves one environment other than production to the store first and
+  runs it beside its Git site; that environment's build is a store build;
+  the publisher's probe there starts its own Workflow, so it never starts
+  the GitHub sync; and production is seeded from Git anew when it moves.
+- Date: 2026-12-06
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
   store mode only:
@@ -200,7 +205,9 @@ The configuration says it as `"content": { "mode": "git" }` or
 the store mode every environment names its own bucket,
 `deployment.environments.<name>.bucket`; in the Git mode an environment
 names none, so a bucket cannot be configured for a project that does not
-use it.
+use it. The one exception is a move (see Migration): a Git project's
+environment other than production may say `"content": "store"` and name
+a bucket, and production moves with the project's mode.
 
 A project chooses by what it needs and what it pays for: the Git mode costs
 Actions minutes for each sync and keeps the content in the repository; the
@@ -973,9 +980,29 @@ Git.** A deployment's move seeds
 the bucket's manifest from its repository's, with the readers history, the
 redirects and the short IDs, and checks the two equal before anything else
 runs: a publisher that started from nothing would widen every waiting move
-and lose every redirect. While both pipelines run side by side, the
-publisher reads the Git manifest and allocates nothing of its own, so the
-two cannot drift apart.
+and lose every redirect.
+
+**The store runs beside the Git site in an environment of its own.** A
+Git project moving to the store names an environment other than
+production `"content": "store"`, with its bucket, and deploys it with
+the store's site Worker and publisher while production stays in Git. Its
+build is a store build: the deploy and the local store site name the
+environment in `CTCDOCS_ENVIRONMENT`, and a build that names none, as the
+project's own checks run, is in the project's mode. The rule that the
+mode is read once holds: the build reads it once for its environment,
+and nothing that serves or publishes branches on it. The environment's
+publisher runs its own probe, which starts its own Workflow, and
+production's probe goes on starting the GitHub sync, so neither starts
+the other's pipeline.
+
+Each pipeline allocates on its own while they run side by side. Both
+draw a short ID from the Drive ID and an address from the title, and
+each settles a collision by what it has already published, so they part
+only where a collision or a run's timing differs; the comparison names
+any such difference. When production moves, its own empty bucket is
+seeded from the Git manifest of that moment, so what it publishes starts
+from what Git published last, whatever the moving environment drifted
+to.
 
 **The seed is one object, `state/seed.json`,** the repository's
 `data/sync-manifest.json` written to the empty bucket. A publish reads it
@@ -1376,8 +1403,13 @@ For a project in the store mode; a Git project keeps what it has.
      2. the comparison of what both pipelines publish while they run side
         by side, `ctcdocs-compare-store`, which CI runs over the fixture,
         which is in;
-     3. the publisher's probe starting the GitHub sync beside its
-        Workflow meanwhile;
+     3. the moving environment: a Git project's environment other than
+        production in the store, built as a store build for it, which is
+        in; then the checks of its store site Worker's and publisher's
+        Wrangler files, and its deploy in the platform's deploy
+        workflow. Its publisher's probe starts its own Workflow, and
+        production's goes on starting the GitHub sync, so no probe starts
+        both;
      4. the switch, then a repository without content or its history, and
         the GitHub App and the federated login removed from that project.
 

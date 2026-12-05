@@ -7,6 +7,7 @@ import {
   GENERATED_DIRECTORY_ALLOWLIST,
   GENERATED_FILE_ALLOWLIST,
   isGeneratedPathAllowed,
+  keepsContentInStore,
   PLATFORM_WORKERS,
   PROJECT_LAYOUT,
   type DeploymentVisibility,
@@ -1020,7 +1021,7 @@ export async function validateRepositoryContent(
   }
 
   errors.push(...(await validateSecretScanExemptions(repositoryRoot)));
-  if (site.content.mode === 'store') {
+  if (keepsContentInStore(site)) {
     errors.push(...(await validatePublisherScanFiles(repositoryRoot)));
   }
   checkedFiles += 1;

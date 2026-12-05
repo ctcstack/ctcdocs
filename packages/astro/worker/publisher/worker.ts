@@ -11,6 +11,7 @@
 import {
   type AccessConfiguration,
   fetchCharacterLimit,
+  keepsContentInStore,
   parseSiteConfiguration,
 } from '@ctcstack/ctcdocs-core';
 import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
@@ -129,8 +130,10 @@ export function publisherSettings(
     );
   }
   const site = parseSiteConfiguration(configuration);
-  if (site.content.mode !== 'store') {
-    throw new Error('The publisher runs only for content.mode "store".');
+  if (!keepsContentInStore(site)) {
+    throw new Error(
+      'The publisher runs only for a project that keeps an environment in the store.',
+    );
   }
   const access: AccessConfiguration | undefined = site.access;
   return {

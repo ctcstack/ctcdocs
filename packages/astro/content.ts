@@ -6,13 +6,13 @@ import { z } from 'astro/zod';
 import { PROJECT_LAYOUT } from '@ctcstack/ctcdocs-core';
 import { DOCUMENT_SOURCE_TYPES } from '@ctcstack/ctcdocs-core/document-format';
 
-import { siteConfiguration } from './lib/project.js';
+import { storeBuild } from './lib/project.js';
 
 /** Where Starlight reads the docs collection from, in every project. */
 const DOCS_DIRECTORY = 'src/content/docs/';
 
 /**
- * A store project's pages are the hand-written ones alone (ADR-053): its
+ * A store build's pages are the hand-written ones alone (ADR-053): its
  * documents are in its bucket, and a generated corpus left in the
  * repository, as one is while a project moves, would put built pages at
  * their addresses and shadow them. Starlight's loader reads every file
@@ -20,7 +20,7 @@ const DOCS_DIRECTORY = 'src/content/docs/';
  * store project reads the same files without that folder.
  */
 function docsCollectionLoader(): Loader {
-  if (siteConfiguration.content.mode !== 'store') {
+  if (!storeBuild) {
     return docsLoader();
   }
   const generated = PROJECT_LAYOUT.generatedDocumentsDirectory.slice(

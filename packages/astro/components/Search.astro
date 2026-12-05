@@ -17,10 +17,10 @@ import { Icon } from '@astrojs/starlight/components';
 
 import { hasRestrictedClasses } from '../lib/access-source';
 import { pagefindLabels } from '../lib/pagefind-labels';
-import { siteConfiguration } from '../lib/project';
+import { siteConfiguration, storeBuild } from '../lib/project';
 
-// A store project has no Pagefind bundles: the Worker searches for it.
-const storeSearch = siteConfiguration.content.mode === 'store';
+// A store build has no Pagefind bundles: the Worker searches for it.
+const storeSearch = storeBuild;
 
 const pagefindTranslations = {
   // Pagefind's own labels for the page's language, which its interface

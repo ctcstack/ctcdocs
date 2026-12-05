@@ -6,6 +6,15 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A Git project moves one environment to the store first (ADR-053).** An
+  environment other than production may say `"content": "store"` and name
+  its bucket while the project stays in Git, so the store runs beside the
+  Git site until production moves with `content.mode`. A build for that
+  environment, named in `CTCDOCS_ENVIRONMENT`, is a store build;
+  `ctcdocs-store-dev` builds for the environment it serves; the publisher,
+  the store site Worker and the publisher scan's checks accept a project
+  that keeps any environment in the store.
+
 - **A project's move to the store starts from its Git manifest (ADR-053).**
   The repository's `data/sync-manifest.json`, written to the empty content
   bucket as `state/seed.json`, is what the first publish plans from: every
