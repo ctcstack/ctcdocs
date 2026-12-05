@@ -85,6 +85,8 @@ describe('the publisher Worker in workerd', () => {
         index: 'owed',
         // No database is bound here; the record's own tests run its SQL.
         recorded: 'off',
+        // The reports are written in workerd as in Node.
+        reported: 'written',
       },
     });
     const inspected = await (

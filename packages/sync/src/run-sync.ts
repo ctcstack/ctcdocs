@@ -54,6 +54,7 @@ import {
 import {
   createIgnoredFolders,
   createUnpublishedItems,
+  incompleteParts,
   UNPUBLISHED_REASONS,
   unsupportedFileReason,
   type HeldDocument,
@@ -269,14 +270,6 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
   }
 }
 
-/** What a PDF's page cannot show, by the warning its record carries. */
-const PDF_TEXT_WARNINGS: Readonly<Record<string, string | undefined>> = {
-  'pdf:no_text': undefined,
-  'pdf:password': 'It is protected with a password.',
-  'pdf:damaged': 'It is damaged.',
-  'pdf:unreadable': 'It could not be read.',
-};
-
 /**
  * The readers each document is published with (ADR-039), written into the
  * candidate manifest after every other field so a record's bytes never depend
@@ -331,55 +324,6 @@ export function recordPublishedReaders(
     };
   }
   return held;
-}
-
-/** The parts of a PDF's page that are missing, from its record (ADR-027). */
-function incompletePdf(record: SyncedDocumentRecord): IncompleteDocument[] {
-  if (record.exportMode !== 'pdf') {
-    return [];
-  }
-  if (record.warnings.includes('pdf:too_large_to_read')) {
-    return [{ reason: 'pdf-too-large', record }];
-  }
-  const missing: IncompleteDocument[] = [];
-  if (record.warnings.includes('pdf:not_on_site')) {
-    missing.push({ reason: 'pdf-over-site-limit', record });
-  }
-  const noText = record.warnings.find(
-    (warning) => warning in PDF_TEXT_WARNINGS,
-  );
-  if (noText) {
-    const detail = PDF_TEXT_WARNINGS[noText];
-    missing.push({
-      reason: 'pdf-no-text',
-      ...(detail ? { detail } : {}),
-      record,
-    });
-  }
-  return missing;
-}
-
-/** The parts of a spreadsheet's page that are missing (ADR-046). */
-function incompleteSheet(record: SyncedDocumentRecord): IncompleteDocument[] {
-  if (record.exportMode !== 'sheet') {
-    return [];
-  }
-  const missing: IncompleteDocument[] = [];
-  if (record.warnings.includes('sheet:truncated')) {
-    missing.push({ reason: 'sheet-truncated', record });
-  }
-  const notShown = [
-    ...(record.warnings.includes('sheet:charts') ? ['charts'] : []),
-    ...(record.warnings.includes('sheet:images') ? ['images'] : []),
-  ];
-  if (notShown.length > 0) {
-    missing.push({
-      reason: 'sheet-not-shown',
-      detail: `It has ${notShown.join(' and ')}.`,
-      record,
-    });
-  }
-  return missing;
 }
 
 function generatedMarkdownPath(fileId: string): string {
@@ -1401,8 +1345,7 @@ async function synchronize(
   const incomplete = new Map(
     Object.values(candidateManifest.documents).flatMap((record) => {
       const missing: IncompleteDocument[] = [
-        ...incompletePdf(record),
-        ...incompleteSheet(record),
+        ...incompleteParts(record),
         ...(widened.has(record.googleFileId)
           ? [{ reason: 'readers-widened' as const, record }]
           : []),

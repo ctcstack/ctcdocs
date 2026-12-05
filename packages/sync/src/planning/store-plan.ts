@@ -125,6 +125,11 @@ export interface StorePlanInput extends Omit<
   'existing' | 'manifest' | 'outdatedFacts'
 > {
   readonly manifest: PublishedManifest;
+  /**
+   * Documents whose title facts the store's title report holds in an
+   * earlier shape, exported again once (ADR-034); none when omitted.
+   */
+  readonly outdatedFacts?: ReadonlySet<string>;
   /** Content objects the store check found missing (`checkStore`). */
   readonly missing: readonly string[];
   readonly selection: InventorySelection;
@@ -136,14 +141,13 @@ export type StorePlan = ReturnType<typeof planFromStore>;
 
 /** The plan of a publish over the store's current manifest. */
 export function planFromStore(input: StorePlanInput) {
-  const { manifest, missing, ...rest } = input;
+  const { manifest, missing, outdatedFacts, ...rest } = input;
   const view = planManifestOf(manifest);
   const absent = new Set(missing);
   return planRun({
     ...rest,
     manifest: view,
-    // The title report's facts are not kept in the store yet (slice 5).
-    outdatedFacts: new Set(),
+    outdatedFacts: outdatedFacts ?? new Set(),
     existing: (fileId) => {
       const record = Object.hasOwn(view.documents, fileId)
         ? view.documents[fileId]

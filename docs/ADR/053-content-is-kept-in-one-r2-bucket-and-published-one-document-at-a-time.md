@@ -83,7 +83,11 @@
   publish record expires its own old rows; the probe's age is read through
   a service binding from the publisher, by an admin and by a machine key;
   and content health and the access review are rendered by functions the
-  build and the publisher share.
+  build and the publisher share. Revised again 2026-12-05, as the reports
+  began: after every run the publisher writes the title report and the
+  sync report in the shapes a Git sync writes them, the access review is
+  derived from the manifest when its page is rendered, and the reports
+  land in two pull requests, notes second.
 - Date: 2026-12-05
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -239,7 +243,7 @@ the Workers' names are. The bucket holds:
 | `state/map-<hash>.json`        | The access map the site Worker reads                            |
 | `state/current.json`           | The pointer to the current and the previous manifest and map    |
 | `runs/<run ID>/<name>`         | A run's working files                                           |
-| `reports/…`                    | Content health and the latest publish report                    |
+| `reports/<name>.json`          | The title report and the sync report content health reads       |
 
 - **`text/` is the canonical text,** without front matter: the facts front
   matter held live in the manifest. Links to other documents are stored as
@@ -462,6 +466,21 @@ two.
    and deletes the rows past 90 days, so the record keeps itself without a
    schedule. A failure is logged by its kind and dropped: the content is
    out, and the record never fails the run.
+8. **Report**, after every run, whether its write committed or not, so
+   content health is as fresh as the last run, the daily one included:
+   `reports/title-report.json` and `reports/sync-report.json`, in the
+   shapes a Git sync writes to `data/`, made by the same functions, so
+   content health reads in both modes what it reads in Git. They come
+   from the run's listing, its plan and the manifest current after its
+   write; the title facts of a document this run converted come from its
+   step's facts, kept with them, and any other keeps what the report
+   before recorded, so the step runs before the run's files are removed.
+   A document whose facts an earlier shape recorded is converted again
+   once, as the sync does (ADR-034): the plan step reads the report and
+   records which. A failure is logged by its kind and dropped, as the
+   record's is. The access review needs nothing kept: the manifest holds
+   every folder, document and readers' history it reads, so it is
+   derived when its page is rendered.
 
 A document that fails for a reason of its own keeps its previous version;
 any other failure stops the run, which then opens nothing. The probe
@@ -1254,8 +1273,11 @@ For a project in the store mode; a Git project keeps what it has.
      in D1 (its step 7), in three pull requests:
      1. the publish record and the probe's age, read by the site Worker
         through the publisher's service binding;
-     2. the reports: the publisher computes content health and the access
-        review into `reports/` after each publish and daily;
+     2. the reports: the publisher writes the title report and the sync
+        report into `reports/` after every run (step 8), in two pull
+        requests: first the step, the title report and the sync report's
+        summary, unpublished list and ignored folders; then its notes,
+        which need each page's body;
      3. the pages: their bodies become functions the build and the
         publisher share, so the Git page stays as it is and the publisher
         writes the same HTML to `reports/`, which the site Worker places

@@ -52,6 +52,12 @@ import {
   type StorePointer,
 } from '../store/state.js';
 import { runKey, runPrefix } from '../store/layout.js';
+import { serializeSyncReport } from '../generation/sync-report.js';
+import {
+  outdatedTitleFacts,
+  recordedTitleFacts,
+  serializeTitleReport,
+} from '../titles/title-report.js';
 import {
   assemblePublish,
   type PartsRenderer,
@@ -62,6 +68,13 @@ import {
   storeDocument,
   type StoredDocument,
 } from './document.js';
+import {
+  type ExportedTitle,
+  storeSyncReport,
+  storeTitleReport,
+  SYNC_REPORT_KEY,
+  TITLE_REPORT_KEY,
+} from './report.js';
 import type { DocumentScanInput, PublisherScan } from './scan.js';
 
 /** What a publish reads of the project and its Drive. */
@@ -114,6 +127,11 @@ const runStateSchema = z
     extraMd: z.array(z.string()),
     /** The scan's setup the run planned with (ADR-056). */
     scanSetup: z.string(),
+    /**
+     * Documents whose title facts the title report holds in an earlier
+     * shape, exported again once (ADR-034).
+     */
+    outdatedFacts: z.array(z.string()).default([]),
   })
   .strict();
 type RunState = z.infer<typeof runStateSchema>;
@@ -124,6 +142,20 @@ const factsFileSchema = z
     targets: z.string(),
     modifiedTime: z.string(),
     facts: z.record(z.string(), z.unknown()),
+    /**
+     * What its conversion found of its title, for the title report; absent
+     * from facts an earlier version wrote, whose document then keeps what
+     * the report before recorded.
+     */
+    titles: z
+      .object({
+        source: z.custom<ExportedTitle['source']>(
+          (value) => typeof value === 'object',
+        ),
+        removedTitleHeading: z.boolean(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -161,6 +193,14 @@ async function readJson(
     return undefined;
   }
   return JSON.parse(new TextDecoder().decode(object.bytes)) as unknown;
+}
+
+/** The title facts the store's title report recorded, by document. */
+async function recordedTitles(bucket: StoreBucket) {
+  const object = await bucket.get(TITLE_REPORT_KEY);
+  return recordedTitleFacts(
+    object ? new TextDecoder().decode(object.bytes) : undefined,
+  );
 }
 
 /** The selection the sync would make of `items`, and the holds it starts with. */
@@ -266,6 +306,7 @@ function planOf(
     selection: context.listed,
     heldBefore: new Map([...context.nameHolds, ...holds]),
     scanSetup: context.state.scanSetup,
+    outdatedFacts: new Set(context.state.outdatedFacts),
     options: {},
     navigation: settings.navigation,
     runTimestamp: context.state.runTimestamp,
@@ -355,6 +396,7 @@ async function recordPlanInputs(
   const check = await checkStore(bucket, previous.store);
   const items = await drive.listItems();
   selectionOf(items, settings);
+  const outdated = outdatedTitleFacts(await recordedTitles(bucket));
   const state: RunState = {
     runTimestamp: run.now.toISOString(),
     from: found ? { pointer: found.pointer, etag: found.etag } : null,
@@ -362,6 +404,7 @@ async function recordPlanInputs(
     staleMd: check.staleMd,
     extraMd: check.extraMd,
     scanSetup: run.scanSetup,
+    outdatedFacts: [...outdated].sort(),
   };
   await bucket.put(runKey(runId, LISTING), json(items), {
     contentType: 'application/json',
@@ -442,7 +485,15 @@ export async function publishDocument(input: {
     });
     await bucket.put(
       key,
-      json({ targets, modifiedTime: item.modifiedTime, facts: stored.facts }),
+      json({
+        targets,
+        modifiedTime: item.modifiedTime,
+        facts: stored.facts,
+        titles: {
+          source: stored.titleFacts,
+          removedTitleHeading: stored.removedTitleHeading,
+        },
+      }),
       { contentType: 'application/json' },
     );
     return {};
@@ -695,7 +746,8 @@ export const MAX_ROUNDS = 3;
 /**
  * A whole publish: plan, then rounds of document steps, one step per
  * document and all of a round at once, each round confirmed against Drive;
- * then write, start the index's sync when the run committed, and finish.
+ * then write, start the index's sync and record the edits when the run
+ * committed, write the reports, and finish.
  * Each step is named by what it does and the short ID it does it to, never
  * by a title.
  */
@@ -723,6 +775,7 @@ export async function runPublish(
   widened: number;
   index: IndexOutcome;
   recorded: RecordOutcome;
+  reported: ReportOutcome;
   deleted: number;
 }> {
   const { bucket, drive, settings, runId, scan, now } = input;
@@ -784,6 +837,9 @@ export async function runPublish(
     input.records,
     written.committed,
   );
+  const reported = await steps.do('report', () =>
+    reportPublish({ bucket, settings, runId, holds }),
+  );
   const finished = await steps.do('finish', () =>
     finishPublish({ bucket, runId, now: now() }),
   );
@@ -794,8 +850,91 @@ export async function runPublish(
     held: Object.keys(holds).length,
     index,
     recorded,
+    reported,
     deleted: finished.deleted,
   };
+}
+
+/**
+ * What a run did about its reports: wrote both, dropped them because a read
+ * or a write failed, or found nothing ever published to report on.
+ */
+export type ReportOutcome = 'written' | 'dropped' | 'empty';
+
+/**
+ * After the write, whether or not it committed, a step that writes the
+ * title report and the sync report to `reports/` (ADR-053), so content
+ * health is as fresh as the last run, the daily one included. It reads the
+ * run's facts, so it runs before `finishPublish` removes them. The reports
+ * are not the publish: a failure is logged by its kind and dropped, and
+ * never fails the run.
+ */
+async function reportPublish(input: {
+  readonly bucket: StoreBucket;
+  readonly settings: PublisherSettings;
+  readonly runId: string;
+  readonly holds: Holds;
+}): Promise<ReportOutcome> {
+  const { bucket, settings, runId } = input;
+  try {
+    const found = await readPointer(bucket);
+    if (!found) {
+      // Nothing was ever published, so there is nothing to report on.
+      return 'empty';
+    }
+    const manifest = parsePublishedManifest(
+      (await readManifest(bucket, found.pointer.current.manifest)).manifest,
+    );
+    const context = await runContext(bucket, runId, settings);
+    const plan = planOf(context, settings, holdsMap(input.holds));
+    const exported = new Map<string, ExportedTitle>();
+    let converted = 0;
+    for (const { fileId } of exportsOf(plan)) {
+      const done = factsFileSchema.safeParse(
+        await readJson(bucket, runKey(runId, factsName(fileId))),
+      );
+      if (done.success) {
+        converted += 1;
+        if (done.data.titles) {
+          exported.set(fileId, done.data.titles);
+        }
+      }
+    }
+    const titleReport = storeTitleReport({
+      manifest,
+      listed: context.listed,
+      exported,
+      recorded: await recordedTitles(bucket),
+    });
+    const syncReport = storeSyncReport({
+      generatedAt: context.state.runTimestamp,
+      previous: context.previous,
+      manifest,
+      listed: context.listed,
+      plan,
+      exported: converted,
+    });
+    const encoder = new TextEncoder();
+    await bucket.put(
+      TITLE_REPORT_KEY,
+      encoder.encode(serializeTitleReport(titleReport)),
+      { contentType: 'application/json' },
+    );
+    await bucket.put(
+      SYNC_REPORT_KEY,
+      encoder.encode(serializeSyncReport(syncReport)),
+      { contentType: 'application/json' },
+    );
+    return 'written';
+  } catch (error: unknown) {
+    console.error(
+      JSON.stringify({
+        event: 'publish-report-dropped',
+        error: error instanceof Error ? error.name : 'unknown',
+      }),
+    );
+    return 'dropped';
+  }
 }
 
 /**
