@@ -20,6 +20,12 @@ export const STORE_PREFIXES = Object.freeze([
 /** The pointer to the current and the previous manifest and map. */
 export const POINTER_KEY = 'state/current.json';
 
+/**
+ * The Git manifest a project's move seeds the store from (ADR-053): read by
+ * a publish only while the bucket has no pointer.
+ */
+export const SEED_KEY = 'state/seed.json';
+
 /** A SHA-256 in lowercase hexadecimal, as every hashed name holds it. */
 export const HASH = /^[0-9a-f]{64}$/u;
 /** A document's short ID (ADR-022). */
@@ -37,7 +43,7 @@ const KEY_PATTERNS: readonly RegExp[] = [
   /^md\/[0-9a-z]{1,32}\.md$/u,
   /^html\/[0-9a-z]{1,32}\/[0-9a-f]{64}\.html$/u,
   /^files\/[\w-]{1,128}\/[0-9a-f]{64}\.[0-9a-z]{1,10}$/u,
-  /^state\/(?:current|(?:manifest|map)-[0-9a-f]{64})\.json$/u,
+  /^state\/(?:current|seed|(?:manifest|map)-[0-9a-f]{64})\.json$/u,
   /^runs\/[\w-]{1,64}\/[\w-][\w.-]{0,127}$/u,
   /^reports\/[\w-][\w.-]{0,127}$/u,
 ];

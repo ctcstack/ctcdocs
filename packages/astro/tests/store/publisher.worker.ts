@@ -3,15 +3,17 @@
  * store suite: it publishes the fixture corpus into the local bucket the
  * site Worker then serves. Only the Drive and the AI Search instance are
  * made up; the planner, the conversion, the secret scan, the renderer and
- * the store's writes are the publisher's own. `GET /map` answers the map
- * the publish made current, so the suite knows every page and file there is
- * and whose each one is.
+ * the store's writes are the publisher's own. `PUT /seed` seeds the empty
+ * bucket with the fixture's Git manifest, as a project's move does, and
+ * `GET /map` answers the map the publish made current, so the suite knows
+ * every page and file there is and whose each one is.
  */
 import { fingerprintInventory } from '@ctcstack/ctcdocs-sync/probe';
 import {
   r2StoreBucket,
   readPointer,
   type R2BucketLike,
+  SEED_KEY,
 } from '@ctcstack/ctcdocs-sync/store';
 
 import {
@@ -71,9 +73,18 @@ async function currentMap(binding: R2BucketLike): Promise<Response> {
 }
 
 export default {
-  fetch(request: Request, env: PublisherEnv) {
-    if (new URL(request.url).pathname === '/map' && env.CONTENT) {
+  async fetch(request: Request, env: PublisherEnv) {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/map' && env.CONTENT) {
       return currentMap(env.CONTENT);
+    }
+    if (pathname === '/seed' && request.method === 'PUT' && env.CONTENT) {
+      await r2StoreBucket(env.CONTENT).put(
+        SEED_KEY,
+        new Uint8Array(await request.arrayBuffer()),
+        { contentType: 'application/json' },
+      );
+      return new Response(null, { status: 204 });
     }
     return worker.handler.fetch(request, env);
   },

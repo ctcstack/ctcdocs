@@ -43,6 +43,7 @@ export {
   POINTER_KEY,
   reportKey,
   runKey,
+  SEED_KEY,
   shortIdOfMdKey,
   STORE_PREFIXES,
   StoreKeyError,

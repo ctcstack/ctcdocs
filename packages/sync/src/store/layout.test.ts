@@ -14,6 +14,7 @@ import {
   POINTER_KEY,
   reportKey,
   runKey,
+  SEED_KEY,
   shortIdOfMdKey,
   STORE_PREFIXES,
   StoreKeyError,
@@ -32,6 +33,7 @@ describe('the store layout', () => {
       manifestKey(hash),
       mapKey(hash),
       POINTER_KEY,
+      SEED_KEY,
       runKey('run-1', 'plan.json'),
       reportKey('content-health.json'),
     ];

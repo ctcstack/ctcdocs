@@ -2,6 +2,21 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Added
+
+- **A project's move to the store starts from its Git manifest (ADR-053).**
+  The repository's `data/sync-manifest.json`, written to the empty content
+  bucket as `state/seed.json`, is what the first publish plans from: every
+  document keeps its address and short ID, every redirect stays, and a move
+  that waits for a rule in Git waits in the store. Every document is
+  exported again; one the run cannot publish stops it with `seed-held`, and
+  a publish that lost an identity of the seed stops with `seed-mismatch`
+  before it writes anything. A seed is read only while the bucket has no
+  pointer. The store suite now publishes the fixture from its Git manifest
+  and asserts its addresses, short IDs and redirects.
+
 ## 0.33.0
 
 ### Added
