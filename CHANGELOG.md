@@ -290,6 +290,12 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **The access review page's body is a pure function** (ADR-053):
+  `accessReviewBody` draws it from the review, as `contentHealthBody`
+  draws content health, and the route keeps the page's script and styles.
+  Its built markup matches the previous build's, element for element, but
+  for each icon's class and size variable. Both bodies build their trees
+  with `lib/html-tree.ts`.
 - **The content health page's body is a pure function** (ADR-053):
   `contentHealthBody` draws it from the two reports, with `hastscript`, so
   a store project's publisher can draw the same page. The Git page is
