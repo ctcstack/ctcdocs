@@ -338,11 +338,91 @@ export interface HeldDocument {
   detail?: string;
 }
 
-/** A published document with part of it missing, and the record behind it. */
+/**
+ * The version of a document the site shows, as a Git record or a store
+ * manifest names it: where its page is, and the Drive version it holds.
+ */
+export type PublishedVersion = Pick<
+  SyncedDocumentRecord,
+  'stableSlug' | 'googleModifiedTime'
+>;
+
+/** A published document with part of it missing, and the version behind it. */
 export interface IncompleteDocument {
   reason: UnpublishedReasonCode;
   detail?: string;
-  record: SyncedDocumentRecord;
+  record: PublishedVersion;
+}
+
+/** A published page, with what its conversion found it could not show. */
+export interface PublishedPage extends PublishedVersion {
+  readonly exportMode: string;
+  readonly warnings: readonly string[];
+}
+
+/** What a PDF's page cannot show, by the warning its record carries. */
+const PDF_TEXT_WARNINGS: Readonly<Record<string, string | undefined>> = {
+  'pdf:no_text': undefined,
+  'pdf:password': 'It is protected with a password.',
+  'pdf:damaged': 'It is damaged.',
+  'pdf:unreadable': 'It could not be read.',
+};
+
+/** The parts of a PDF's page that are missing, from its record (ADR-027). */
+function incompletePdf(record: PublishedPage): IncompleteDocument[] {
+  if (record.exportMode !== 'pdf') {
+    return [];
+  }
+  if (record.warnings.includes('pdf:too_large_to_read')) {
+    return [{ reason: 'pdf-too-large', record }];
+  }
+  const missing: IncompleteDocument[] = [];
+  if (record.warnings.includes('pdf:not_on_site')) {
+    missing.push({ reason: 'pdf-over-site-limit', record });
+  }
+  const noText = record.warnings.find(
+    (warning) => warning in PDF_TEXT_WARNINGS,
+  );
+  if (noText) {
+    const detail = PDF_TEXT_WARNINGS[noText];
+    missing.push({
+      reason: 'pdf-no-text',
+      ...(detail ? { detail } : {}),
+      record,
+    });
+  }
+  return missing;
+}
+
+/** The parts of a spreadsheet's page that are missing (ADR-046). */
+function incompleteSheet(record: PublishedPage): IncompleteDocument[] {
+  if (record.exportMode !== 'sheet') {
+    return [];
+  }
+  const missing: IncompleteDocument[] = [];
+  if (record.warnings.includes('sheet:truncated')) {
+    missing.push({ reason: 'sheet-truncated', record });
+  }
+  const notShown = [
+    ...(record.warnings.includes('sheet:charts') ? ['charts'] : []),
+    ...(record.warnings.includes('sheet:images') ? ['images'] : []),
+  ];
+  if (notShown.length > 0) {
+    missing.push({
+      reason: 'sheet-not-shown',
+      detail: `It has ${notShown.join(' and ')}.`,
+      record,
+    });
+  }
+  return missing;
+}
+
+/**
+ * The parts of a published page it could not show: a PDF's or a
+ * spreadsheet's, from the warnings its conversion recorded.
+ */
+export function incompleteParts(record: PublishedPage): IncompleteDocument[] {
+  return [...incompletePdf(record), ...incompleteSheet(record)];
 }
 
 const GOOGLE_TYPES: Readonly<Record<string, string>> = {
@@ -472,7 +552,7 @@ function entryFor(
   status: UnpublishedStatus,
   reason: UnpublishedReasonCode,
   detail?: string,
-  published?: SyncedDocumentRecord,
+  published?: PublishedVersion,
 ): UnpublishedItem {
   const { item } = selected;
   return {
@@ -506,7 +586,7 @@ function entryFor(
 export function createUnpublishedItems(
   selection: InventorySelection,
   held: ReadonlyMap<string, HeldDocument>,
-  kept: ReadonlyMap<string, SyncedDocumentRecord>,
+  kept: ReadonlyMap<string, PublishedVersion>,
   incomplete: ReadonlyMap<string, readonly IncompleteDocument[]> = new Map(),
   linked: ReadonlySet<string> = new Set(),
 ): UnpublishedItem[] {

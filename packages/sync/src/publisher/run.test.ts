@@ -16,6 +16,11 @@ import { checkStore } from '../store/maintain.js';
 import { parsePublishedManifest } from '../store/manifest.js';
 import { parseStoreMap } from '../store/map.js';
 import { readManifest, readPointer } from '../store/state.js';
+import { runKey } from '../store/layout.js';
+import { syncReportSchema } from '../generation/sync-report.js';
+import { readSourceTitle } from '../titles/source-title.js';
+import { titleReportSchema } from '../titles/title-report.js';
+import { SYNC_REPORT_KEY, TITLE_REPORT_KEY } from './report.js';
 import {
   confirmPublish,
   planPublish,
@@ -90,7 +95,7 @@ describe('a publish run', () => {
     expect(steps.filter((name) => name.startsWith('document '))).toHaveLength(
       3,
     );
-    expect(steps.slice(-3)).toEqual(['confirm 1', 'write', 'finish']);
+    expect(steps.slice(-3)).toEqual(['write', 'report', 'finish']);
     // Steps are named by short ID, never by a title.
     expect(steps.join(' ')).not.toMatch(/Alpha|Beta|Gamma/u);
 
@@ -118,7 +123,7 @@ describe('a publish run', () => {
     const { result, steps, exported } = await run(bucket, BASE_CASE, 'run-2');
 
     expect(exported).toEqual([]);
-    expect(steps).toEqual(['plan', 'confirm 1', 'write', 'finish']);
+    expect(steps).toEqual(['plan', 'confirm 1', 'write', 'report', 'finish']);
     expect(result.documents).toBe(3);
     expect((await published(bucket)).key).toBe(before.key);
   });
@@ -234,6 +239,44 @@ describe('a publish run', () => {
 
     expect((await published(bucket)).key).toBe(first.key);
   });
+
+  it('writes facts an earlier version wrote, without their titles', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const drive = caseDrive(BASE_CASE);
+    const common = { bucket, settings: SETTINGS, runId: 'run-1' };
+    const { exports } = await planPublish({
+      ...common,
+      drive,
+      scan: SCAN,
+      now: NOW,
+    });
+    for (const { fileId } of exports) {
+      await publishDocument({
+        ...common,
+        drive,
+        fileId,
+        holds: {},
+        scan: SCAN,
+      });
+      // As a document step of the version before the reports wrote it.
+      const key = runKey('run-1', `facts-${fileId}.json`);
+      const facts = JSON.parse(
+        new TextDecoder().decode((await bucket.get(key))?.bytes),
+      ) as Record<string, unknown>;
+      delete facts.titles;
+      await bucket.put(key, new TextEncoder().encode(JSON.stringify(facts)), {
+        contentType: 'application/json',
+      });
+    }
+
+    const { committed } = await writePublish({
+      ...common,
+      holds: {},
+      now: NOW,
+    });
+
+    expect(committed).toBe(true);
+  });
 });
 
 describe('the index sync in a publish run', () => {
@@ -268,7 +311,7 @@ describe('the index sync in a publish run', () => {
     const { result, steps } = await indexed(bucket, index, 'run-1');
 
     expect(result).toMatchObject({ committed: true, index: 'started' });
-    expect(steps.slice(-2)).toEqual(['index', 'finish']);
+    expect(steps.slice(-3)).toEqual(['index', 'report', 'finish']);
     expect(syncs).toBe(1);
 
     // Nothing written, nothing to index.
@@ -355,7 +398,7 @@ describe('the publish record in a publish run', () => {
       committed: true,
       recorded: 'unchanged',
     });
-    expect(first.steps.slice(-2)).toEqual(['record', 'finish']);
+    expect(first.steps.slice(-3)).toEqual(['record', 'report', 'finish']);
     expect(written).toHaveLength(0);
     const { manifest } = await published(bucket);
 
@@ -375,7 +418,7 @@ describe('the publish record in a publish run', () => {
       'run-3',
     );
     expect(third.result).toMatchObject({ recorded: 'written' });
-    expect(third.steps.slice(-2)).toEqual(['record', 'finish']);
+    expect(third.steps.slice(-3)).toEqual(['record', 'report', 'finish']);
     expect(written).toHaveLength(1);
     expect(written[0]?.publishedAt).toBe(NOW.toISOString());
     expect(written[0]?.edits).toEqual([
@@ -419,6 +462,235 @@ describe('the publish record in a publish run', () => {
 
     expect(result).toMatchObject({ committed: true, recorded: 'off' });
     expect(steps).not.toContain('record');
+  });
+});
+
+describe('the reports of a publish run', () => {
+  const heading = (text: string) => ({
+    paragraph: {
+      paragraphStyle: { namedStyleType: 'HEADING_1' },
+      elements: [{ textRun: { content: `${text}\n` } }],
+    },
+  });
+
+  /** Drive as the case answers it, with Alpha's title read from Docs. */
+  function titledDrive(input: PublishCase) {
+    const drive = caseDrive(input);
+    return {
+      ...drive,
+      sources: {
+        ...drive.sources,
+        inspector: {
+          inspectDocument: async (fileId: string) => ({
+            ...(await drive.sources.inspector.inspectDocument(fileId)),
+            ...(fileId === 'doc-a'
+              ? { titleFacts: readSourceTitle([heading('Alpha')]) }
+              : {}),
+          }),
+        },
+      },
+    };
+  }
+
+  async function reported(
+    bucket: StoreBucket,
+    drive: ReturnType<typeof caseDrive>,
+    runId: string,
+  ) {
+    const steps = directSteps();
+    const result = await runPublish(steps, {
+      bucket,
+      drive,
+      settings: SETTINGS,
+      runId,
+      scan: SCAN,
+      now: () => NOW,
+    });
+    const read = async (key: string) => {
+      const object = await bucket.get(key);
+      return object
+        ? (JSON.parse(new TextDecoder().decode(object.bytes)) as unknown)
+        : undefined;
+    };
+    return {
+      result,
+      steps: steps.names,
+      exported: drive.exported,
+      titles: titleReportSchema.parse(await read(TITLE_REPORT_KEY)),
+      sync: syncReportSchema.parse(await read(SYNC_REPORT_KEY)),
+    };
+  }
+
+  const edited = (fileId: string, modifiedTime: string) =>
+    BASE.map((entry) =>
+      entry.id === fileId
+        ? {
+            ...entry,
+            modifiedTime,
+            lastModifyingUser: { displayName: 'Editor One' },
+          }
+        : entry,
+    );
+
+  it('writes the title and sync reports after every run, the unchanged one too', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+
+    const first = await reported(bucket, titledDrive(BASE_CASE), 'run-1');
+    expect(first.result).toMatchObject({ reported: 'written' });
+    expect(first.steps.slice(-2)).toEqual(['report', 'finish']);
+    const { manifest } = await published(bucket);
+    expect(
+      first.titles.documents.map((document) => document.id).sort(),
+    ).toEqual(['doc-a', 'doc-b', 'doc-c']);
+    const alpha = first.titles.documents.find(
+      (document) => document.id === 'doc-a',
+    );
+    expect(alpha?.slug).toBe(manifest.documents['doc-a']?.address);
+    expect(alpha?.source?.candidate?.text).toBe('Alpha');
+    expect(first.sync).toMatchObject({
+      generatedAt: NOW.toISOString(),
+      dryRun: false,
+      unpublished: [],
+      notes: [],
+    });
+    expect(first.sync.summary).toMatchObject({
+      exported: 3,
+      added: 3,
+      changed: 0,
+      unchanged: 0,
+      removed: 0,
+      published: { googleDocs: 3, pdfs: 0, sheets: 0, media: 0 },
+    });
+
+    // Nothing changed in Drive: nothing exported, Alpha's facts carried over.
+    const second = await reported(bucket, caseDrive(BASE_CASE), 'run-2');
+    expect(second.result).toMatchObject({
+      committed: false,
+      reported: 'written',
+    });
+    expect(second.exported).toEqual([]);
+    expect(
+      second.titles.documents.find((document) => document.id === 'doc-a')
+        ?.source,
+    ).toEqual(alpha?.source);
+    expect(second.sync.summary).toMatchObject({
+      exported: 0,
+      added: 0,
+      changed: 0,
+      unchanged: 3,
+    });
+
+    // An edit names its editor, from the run's listing.
+    const third = await reported(
+      bucket,
+      caseDrive({
+        ...BASE_CASE,
+        listings: [edited('doc-b', '2026-12-03T09:00:00.000Z')],
+        texts: { ...TEXTS, 'doc-b': '# Beta\n\nFor the whole team.\n' },
+      }),
+      'run-3',
+    );
+    expect(third.sync.summary).toMatchObject({ exported: 1, changed: 1 });
+    expect(
+      third.titles.documents.find((document) => document.id === 'doc-b')
+        ?.lastEditedBy,
+    ).toBe('Editor One');
+  });
+
+  it('lists a document held back as out of date, at the version the site keeps', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    await reported(bucket, caseDrive(BASE_CASE), 'run-1');
+    const before = (await published(bucket)).manifest.documents['doc-b'];
+
+    const { sync } = await reported(
+      bucket,
+      caseDrive({
+        ...BASE_CASE,
+        listings: [edited('doc-b', '2026-12-03T09:00:00.000Z')],
+        tooLarge: ['doc-b'],
+      }),
+      'run-2',
+    );
+
+    expect(sync.summary).toMatchObject({ outOfDate: 1, notPublished: 0 });
+    expect(sync.unpublished).toEqual([
+      expect.objectContaining({
+        id: 'doc-b',
+        status: 'out-of-date',
+        reason: 'export-too-large',
+        lastEditedBy: 'Editor One',
+        slug: before?.address,
+        publishedVersion: before?.googleModifiedTime,
+      }),
+    ]);
+  });
+
+  it('exports again a document whose title facts an earlier shape recorded', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const { titles } = await reported(bucket, titledDrive(BASE_CASE), 'run-1');
+    const older = {
+      ...titles,
+      documents: titles.documents.map((document) =>
+        document.id === 'doc-a' && document.source
+          ? {
+              ...document,
+              source: {
+                ...document.source,
+                version: document.source.version - 1,
+              },
+            }
+          : document,
+      ),
+    };
+    await bucket.put(
+      TITLE_REPORT_KEY,
+      new TextEncoder().encode(JSON.stringify(older)),
+      { contentType: 'application/json' },
+    );
+
+    const again = await reported(bucket, titledDrive(BASE_CASE), 'run-2');
+
+    expect(again.exported).toEqual(['doc-a']);
+    expect(
+      again.titles.documents.find((document) => document.id === 'doc-a')
+        ?.source,
+    ).toEqual(
+      titles.documents.find((document) => document.id === 'doc-a')?.source,
+    );
+  });
+
+  it('drops reports the bucket refuses, and still finishes the run', async () => {
+    const memory = memoryStoreBucket(() => NOW);
+    const bucket: StoreBucket = {
+      ...memory,
+      get: (key) => memory.get(key),
+      list: (prefix) => memory.list(prefix),
+      delete: (keys) => memory.delete(keys),
+      put: (key, bytes, options) =>
+        key.startsWith('reports/')
+          ? Promise.reject(new TypeError('refused'))
+          : memory.put(key, bytes, options),
+    };
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    const steps = directSteps();
+    const result = await runPublish(steps, {
+      bucket,
+      drive: caseDrive(BASE_CASE),
+      settings: SETTINGS,
+      runId: 'run-1',
+      scan: SCAN,
+      now: () => NOW,
+    });
+
+    expect(result).toMatchObject({ committed: true, reported: 'dropped' });
+    expect(steps.names.at(-1)).toBe('finish');
+    expect(errors).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'publish-report-dropped', error: 'TypeError' }),
+    );
+    errors.mockRestore();
   });
 });
 

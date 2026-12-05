@@ -6,6 +6,14 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **A store project's reports (ADR-053).** After every run, whether it
+  committed or not, the publisher writes `reports/title-report.json` and
+  `reports/sync-report.json` to the content bucket, in the shapes a Git
+  sync writes to `data/` and made by the same functions. A document the
+  run did not convert keeps the title facts the report before recorded,
+  and one whose facts an earlier shape recorded is converted again once.
+  The sync report lists no notes yet. A failed write is logged and dropped
+  without failing the run.
 - **The publish record and the probe's age (ADR-053).** After a committed
   publish, the publisher's Workflow records one row per document it
   edited in the `publish_records` table of `KB_STATE_DB` (migration
