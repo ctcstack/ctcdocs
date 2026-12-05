@@ -10,4 +10,7 @@ export const STATE_DIRECTORY = fileURLToPath(
 /** The map the publish made current. */
 export const MAP_FILE = join(STATE_DIRECTORY, 'map.json');
 
+/** How the store differs from the Git corpus, as `ctcdocs-compare-store` finds it. */
+export const COMPARISON_FILE = join(STATE_DIRECTORY, 'comparison.json');
+
 export const PORT = 4325;

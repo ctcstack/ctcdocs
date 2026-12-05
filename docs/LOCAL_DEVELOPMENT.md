@@ -64,6 +64,7 @@ the ones the reusable workflows call.
 | `ctcdocs-verify-search`                            | Exercise the built Pagefind index, one bundle per access class                                                     |
 | `ctcdocs-verify-gate`                              | Ask the platform's gate for every built file as different readers, offline                                         |
 | `ctcdocs-store-dev --env production`               | A store project's site, built once and served locally over the environment's bucket                                |
+| `ctcdocs-compare-store --bucket <name>`            | During a move to the store, what the Git pipeline and a content bucket publish, compared item by item              |
 | `ctcdocs-access-smoke --preflight`                 | Prove the boundary before deploying                                                                                |
 | `ctcdocs-access-smoke --post-deploy`               | Prove the deployed surface answers as its visibility declares                                                      |
 | `ctcdocs-access-smoke --anonymous`                 | Prove only that anonymous requests are refused                                                                     |
@@ -155,6 +156,27 @@ server's OAuth state stays local. Wrangler serves HTTPS with a certificate
 of its own, which the browser asks you to accept once. The generated
 configuration, the map's copy and the local state are kept in
 `.ctcdocs/store-dev/`, which Git ignores with the rest of `.ctcdocs/`.
+
+### Comparing the two pipelines during a move
+
+While a project moves to the store (ADR-053), its Git pipeline and its
+publisher run side by side. `ctcdocs-compare-store` compares the
+repository's Git manifest and pages with a content bucket's current state,
+read through a remote binding with your own Cloudflare login, or
+`CLOUDFLARE_API_TOKEN`:
+
+```bash
+pnpm exec ctcdocs-compare-store --bucket <bucket>
+```
+
+For each document it compares the short ID, the address, the title, the
+format, the readers and the text, then each folder and each redirect. It
+prints each difference as a code and a Drive ID, or a redirect's old
+address, never a title or a line of text, and exits 1 when there is one.
+The two pipelines agree only over the same Drive, so a document edited
+between their runs shows until both have published it. `--local <directory>`
+reads a bucket Wrangler keeps on this machine instead, as CI does over the
+fixture.
 
 Deployment, which Wrangler reads from its own `.env` in the directory holding
 `wrangler.jsonc`:

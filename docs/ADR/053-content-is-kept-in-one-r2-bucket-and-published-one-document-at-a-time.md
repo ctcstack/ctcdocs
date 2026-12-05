@@ -91,7 +91,9 @@
   the move began: the Git manifest reaches the bucket as one object the
   first publish reads, which exports every document again, stops for one
   it cannot publish, and checks what it kept before it writes; the move
-  lands in parts, the seed first.
+  lands in parts, the seed first. Revised again 2026-12-05, as the
+  comparison landed: a command reads both sides, the bucket through a
+  remote binding, and names each difference by code and Drive ID.
 - Date: 2026-12-05
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -1002,6 +1004,18 @@ CI publishes the fixture corpus from the fixture's Git manifest, so the
 store suite asserts that every document keeps its address and short ID,
 and every redirect answers, as the Git corpus has them.
 
+**`ctcdocs-compare-store` compares the two pipelines** while they run side
+by side: the repository's Git manifest and pages against a bucket's current
+state, read through a remote binding with the operator's Cloudflare login,
+so it needs no credential of its own. For each document it compares the
+short ID, the address, the title, the format, the readers and the text;
+then each folder and each redirect. Two texts are the same when both
+manifests record one content hash, which they do for a document without
+images; one with images is parsed on both sides, each image known by its
+bytes' hash. A difference is a code and a Drive ID, never a title or text.
+CI runs it over the fixture after the store suite's seeded publish, from
+the Drive the Git corpus's last run read, and expects no difference.
+
 ### Kept from the previous revision
 
 These decisions, already built and cited as ADR-053 in code and runbooks,
@@ -1359,9 +1373,9 @@ For a project in the store mode; a Git project keeps what it has.
      parts:
      1. the manifest seeded from Git and checked, with the store suite
         publishing the fixture from its Git manifest, which is in;
-     2. both pipelines side by side and compared: what each publishes,
-        document by document, its address, short ID, readers and
-        Markdown;
+     2. the comparison of what both pipelines publish while they run side
+        by side, `ctcdocs-compare-store`, which CI runs over the fixture,
+        which is in;
      3. the publisher's probe starting the GitHub sync beside its
         Workflow meanwhile;
      4. the switch, then a repository without content or its history, and

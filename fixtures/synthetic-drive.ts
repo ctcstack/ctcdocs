@@ -890,3 +890,12 @@ export const syntheticSources = {
       }),
   },
 };
+
+/**
+ * The Drive as the corpus's last run reads it: one document renamed, whose
+ * address that run reseeds. The store suite publishes from it, so the two
+ * pipelines read the same Drive.
+ */
+export const renamedItems: DriveItem[] = items.map((item) =>
+  item.id === 'doc-getting-started' ? { ...item, name: 'Start here' } : item,
+);

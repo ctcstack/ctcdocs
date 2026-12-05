@@ -39,6 +39,7 @@
   },
   "bin": {
     "ctcdocs-access-smoke": "./bin/access-smoke.mjs",
+    "ctcdocs-compare-store": "./bin/compare-store.mjs",
     "ctcdocs-eval-search": "./bin/eval-search.mjs",
     "ctcdocs-insights": "./bin/insights.mjs",
     "ctcdocs-machine-key": "./bin/machine-key.mjs",
