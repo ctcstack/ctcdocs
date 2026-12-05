@@ -1,4 +1,8 @@
 import { MCP_DEFAULTS } from '@ctcstack/ctcdocs-core';
+import {
+  ACCESS_REVIEW_PAGE_KEY,
+  CONTENT_HEALTH_PAGE_KEY,
+} from '@ctcstack/ctcdocs-sync/publisher';
 import type { MapDocument } from '@ctcstack/ctcdocs-sync/store';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -10,7 +14,11 @@ import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
 import { GoogleKeys } from '../oidc.js';
 import { seal, sealKeys } from '../seal.js';
 import type { DirectorySnapshot } from '../snapshot.js';
-import { storeContent, type StoreContentOptions } from './serve.js';
+import {
+  reportPageKey,
+  storeContent,
+  type StoreContentOptions,
+} from './serve.js';
 import type { StoreCache } from './state.js';
 import {
   ACCESS,
@@ -548,6 +556,60 @@ describe('a store project behind the gate', () => {
       expect(head.status).toBe(200);
       expect(await head.text()).toBe('');
     }
+  });
+
+  it('places the report pages the publisher drew for the readers their shells name', async () => {
+    const withReports: AccessMapFile = {
+      ...map,
+      files: { ...map.files, '/_shell/content-health/': 'admins' },
+    };
+    const reports = new Map(objects);
+    reports.set(reportPageKey('content-health'), {
+      bytes: text('<content-health>Drawn</content-health>'),
+      etag: 'r',
+    });
+    const context = (content = reports) =>
+      gate({ map: withReports }, undefined, {
+        map: withReports,
+        content: memoryContent(content).content,
+      });
+
+    const admin = await get('/content-health/', 'user-admin', context());
+    expect(admin.status).toBe(200);
+    expect(admin.headers.get('Cache-Control')).toBe('no-store');
+    const page = await admin.text();
+    expect(page).toContain('<title>content-health | Site</title>');
+    expect(page).toContain(
+      '<main><content-health>Drawn</content-health></main>',
+    );
+    expect(page).toContain('Handbook');
+    expect(page).not.toContain('ctcdocs-');
+
+    expect(
+      await (await get('/content-health/', 'user-member', context())).text(),
+    ).toBe(NOT_FOUND);
+    const bare = await get('/content-health', 'user-admin', context());
+    expect(bare.status).toBe(308);
+    expect(bare.headers.get('Location')).toBe('/content-health/');
+    // Without access rules the build writes no access review's shell.
+    expect(
+      await (await get('/access-review/', 'user-admin', context())).text(),
+    ).toBe(NOT_FOUND);
+
+    const before = await (
+      await get('/content-health/', 'user-admin', context(objects))
+    ).text();
+    expect(before).toContain(
+      '<main><p>The next publish draws this page.</p></main>',
+    );
+    const head = await get('/content-health/', 'user-admin', context(), 'HEAD');
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+  });
+
+  it('reads the report pages where the publisher writes them', () => {
+    expect(reportPageKey('content-health')).toBe(CONTENT_HEALTH_PAGE_KEY);
+    expect(reportPageKey('access-review')).toBe(ACCESS_REVIEW_PAGE_KEY);
   });
 
   it('lists on the home page and the full index only what every member reads while the directory is stale', async () => {

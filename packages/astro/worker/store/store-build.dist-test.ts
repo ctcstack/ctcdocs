@@ -11,8 +11,17 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { siteShellPath, type SiteShellKind } from '../../lib/page-shell.js';
-import { MEMBERS_CLASS, type AccessMapFile } from '../access-map.js';
+import {
+  REPORT_SHELL_KINDS,
+  SITE_SHELL_ADDRESSES,
+  siteShellPath,
+  type SiteShellKind,
+} from '../../lib/page-shell.js';
+import {
+  ADMINS_CLASS,
+  MEMBERS_CLASS,
+  type AccessMapFile,
+} from '../access-map.js';
 import { readerCorpus } from './corpus.js';
 import {
   corpusTemplates,
@@ -129,5 +138,36 @@ describe('a store build', () => {
     expect(page).not.toContain('/_shell/');
     expect(page).toContain(`<link rel="canonical" href="${origin}/documents/"`);
     expect(page).toContain('href="/guides/talk/"');
+  });
+
+  it("gives the report pages' shells, for admins, the Worker fills with the publisher's bodies", () => {
+    const navigation = map.shell?.navigation;
+    expect(navigation).toBeDefined();
+    if (navigation === undefined) {
+      return;
+    }
+    for (const kind of REPORT_SHELL_KINDS) {
+      const address = SITE_SHELL_ADDRESSES[kind];
+      // The build has the shell, not the page: the Worker serves it.
+      expect(Object.hasOwn(map.files, address)).toBe(false);
+      expect(map.files[siteShellPath(kind)]).toBe(ADMINS_CLASS);
+      const tree = drawNavigation(
+        navigationTemplates(navigation),
+        readerNavigation(view, member),
+        address,
+      );
+      const page = siteFilled(
+        shell(kind),
+        { main: `<${kind}>Drawn</${kind}>`, navigation: tree.tree },
+        { 'navigation-hash': tree.hash },
+      );
+      expect(page).not.toMatch(/ctcdocs-(?:sample|nav|slot|value)/u);
+      expect(page).not.toContain('/_shell/');
+      expect(page).toContain(
+        `<link rel="canonical" href="${origin}${address}"`,
+      );
+      expect(page).toContain(`<${kind}>Drawn</${kind}>`);
+      expect(page).toContain('href="/guides/talk/"');
+    }
   });
 });

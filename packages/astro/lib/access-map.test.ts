@@ -160,6 +160,23 @@ describe('buildAccessMap', () => {
     expect(open.files['/access-review/']).toBe(ADMINS_CLASS);
   });
 
+  it('classes a store project’s report shells as the pages they are drawn into', () => {
+    const shells = [
+      page({ path: '/_shell/content-health/' }),
+      page({ path: '/_shell/access-review/' }),
+    ];
+    const closed = buildAccessMap({ ...input, pages: shells });
+    expect(closed.files['/_shell/content-health/']).toBe(ADMINS_CLASS);
+    expect(closed.files['/_shell/access-review/']).toBe(ADMINS_CLASS);
+    const open = buildAccessMap({
+      ...input,
+      pages: shells,
+      model: computeAccessModel(undefined, corpus),
+    });
+    expect(open.files['/_shell/content-health/']).toBe(MEMBERS_CLASS);
+    expect(open.files['/_shell/access-review/']).toBe(ADMINS_CLASS);
+  });
+
   it('finds a listing that shows a restricted document’s image', () => {
     const map = buildAccessMap({
       ...input,

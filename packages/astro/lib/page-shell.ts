@@ -225,15 +225,42 @@ export interface ShellListing {
 }
 
 /**
- * The pages of a store project that list the whole corpus (ADR-053): the
- * home page and the full index (ADR-017). The build makes each with the
- * platform's own components over a sample corpus, and the site Worker draws
- * them for each reader. They are not a document's shell: their head is the
- * page's own, so no component draws a document's slots in them.
+ * The pages of a store project the site Worker draws without a document
+ * (ADR-053): the home page and the full index (ADR-017), which the build
+ * makes with the platform's own components over a sample corpus and the
+ * Worker draws for each reader; and the report pages, content health and
+ * the access review, whose bodies the publisher draws into the bucket and
+ * the Worker places for the admins. They are not a document's shell: their
+ * head is the page's own, so no component draws a document's slots in them.
  */
-export const SITE_SHELL_KINDS = ['home', 'documents'] as const;
+export const SITE_SHELL_KINDS = [
+  'home',
+  'documents',
+  'content-health',
+  'access-review',
+] as const;
 
 export type SiteShellKind = (typeof SITE_SHELL_KINDS)[number];
+
+/** Whether `kind` is a site shell's rather than a document's. */
+export function isSiteShellKind(
+  kind: PageShellKind | SiteShellKind,
+): kind is SiteShellKind {
+  return (SITE_SHELL_KINDS as readonly string[]).includes(kind);
+}
+
+/** The report pages' shells, each filled with the body the publisher drew. */
+export const REPORT_SHELL_KINDS = ['content-health', 'access-review'] as const;
+
+export type ReportShellKind = (typeof REPORT_SHELL_KINDS)[number];
+
+/**
+ * The site shells a build may leave out: the access review, which a
+ * project without access rules does not have (ADR-045).
+ */
+export const OPTIONAL_SITE_SHELL_KINDS: ReadonlySet<SiteShellKind> = new Set([
+  'access-review',
+]);
 
 /** Where the build writes the site shell of `kind`. */
 export function siteShellPath(kind: SiteShellKind): string {
@@ -244,6 +271,8 @@ export function siteShellPath(kind: SiteShellKind): string {
 export const SITE_SHELL_ADDRESSES: Readonly<Record<SiteShellKind, string>> = {
   home: '/',
   documents: PLATFORM_ROUTE_HREFS.fullIndex,
+  'content-health': PLATFORM_ROUTE_HREFS.contentHealth,
+  'access-review': PLATFORM_ROUTE_HREFS.accessReview,
 };
 
 /** The kind of site shell the page being built is, if it is one. */
@@ -275,9 +304,9 @@ export const SITE_SHELL_MARKERS = [
   'index',
   /** The address of a document's Markdown version, as an example. */
   'example',
-  /** The full index's page: its index. */
+  /** The full index's page: its index; a report page: its body. */
   'main',
-  /** The full index's page: the reader's navigation. */
+  /** The full index's and a report page's: the reader's navigation. */
   'navigation',
 ] as const;
 
@@ -289,12 +318,19 @@ export const SITE_SHELL_KIND_MARKERS: Readonly<
 > = {
   home: ['stat', 'start', 'categories', 'recent', 'index', 'example'],
   documents: ['main', 'navigation'],
+  'content-health': ['main', 'navigation'],
+  'access-review': ['main', 'navigation'],
 };
 
 /** The values each site shell holds. */
 export const SITE_SHELL_KIND_VALUES: Readonly<
   Record<SiteShellKind, readonly PageShellValue[]>
-> = { home: [], documents: ['navigation-hash'] };
+> = {
+  home: [],
+  documents: ['navigation-hash'],
+  'content-health': ['navigation-hash'],
+  'access-review': ['navigation-hash'],
+};
 
 /** The marker of a site shell's `slot`, written as a page shell's is. */
 export function siteShellMarker(slot: SiteShellMarker): string {

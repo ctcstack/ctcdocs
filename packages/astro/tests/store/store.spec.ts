@@ -197,6 +197,26 @@ test('the publish made documents of every kind and class current', () => {
   }
 });
 
+test("the report pages show the publisher's bodies to admins alone", async ({
+  baseURL,
+}) => {
+  for (const name of Object.keys(READERS) as ReaderName[]) {
+    const context = await signedIn(baseURL, READERS[name]);
+    for (const [path, element] of [
+      ['/content-health/', '<content-health'],
+      ['/access-review/', '<access-review'],
+    ] as const) {
+      const response = await context.get(path, { maxRedirects: 0 });
+      expect(response.status(), `${name} ${path}`).toBe(
+        name === 'admin' ? 200 : 404,
+      );
+      expect((await response.text()).includes(element), `${name} ${path}`).toBe(
+        name === 'admin',
+      );
+    }
+  }
+});
+
 test('anonymous traffic reads nothing', async ({ request }) => {
   const { documents } = current();
   for (const document of documents) {
@@ -352,6 +372,8 @@ test.describe('each kind of page, as an admin sees it', () => {
     video: () => first('video'),
     audio: () => first('audio'),
     'full index': () => '/documents/',
+    'content health': () => '/content-health/',
+    'access review': () => '/access-review/',
   };
   for (const [kind, pathOf] of Object.entries(pages)) {
     test(`the ${kind} page is accessible`, async ({ page }) => {

@@ -11,6 +11,7 @@ import {
   navigationToken,
   pageShellMarker,
   pageShellValue,
+  isSiteShellKind,
   siteShellMarker,
   type PageShellKind,
   type ShellCorpus,
@@ -106,7 +107,7 @@ const FRAMES: Readonly<Record<PageShellKind, string>> = {
 
 /** A shell of `kind` with every slot, as the build places them. */
 export function testShell(kind: PageShellKind | SiteShellKind): string {
-  if (kind === 'home' || kind === 'documents') {
+  if (isSiteShellKind(kind)) {
     return testSiteShell(kind);
   }
   if (kind === 'folder') {
@@ -158,7 +159,7 @@ export function testSiteShell(kind: SiteShellKind): string {
         '</body></html>',
       ].join('')
     : [
-        '<html><head><title>All documents | Site</title></head><body>',
+        `<html><head><title>${kind === 'documents' ? 'All documents' : kind} | Site</title></head><body>`,
         `<nav data-hash="${pageShellValue('navigation-hash')}"><ul class="top-level"><li>Documentation</li>${siteShellMarker('navigation')}</ul></nav>`,
         `<main>${siteShellMarker('main')}</main>`,
         '</body></html>',

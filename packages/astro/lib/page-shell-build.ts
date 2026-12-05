@@ -34,7 +34,9 @@ import {
   pageShellMarker,
   pageShellPath,
   pageShellValue,
+  OPTIONAL_SITE_SHELL_KINDS,
   SITE_SHELL_KINDS,
+  siteShellMarker,
   siteShellPath,
   type PageShellKind,
   type ShellCorpus,
@@ -370,13 +372,17 @@ export async function placeShellSlots(
       return { kind, path, html: await readIfThere(path) };
     }),
   );
-  const built = [...pages, ...sites].filter((page) => page.html !== undefined);
+  const required = [
+    ...pages,
+    ...sites.filter(({ kind }) => !OPTIONAL_SITE_SHELL_KINDS.has(kind)),
+  ];
+  const built = required.filter((page) => page.html !== undefined);
   if (built.length === 0) {
     return undefined;
   }
-  if (built.length !== pages.length + sites.length) {
+  if (built.length !== required.length) {
     throw new Error(
-      `The build wrote ${built.length} of the ${pages.length + sites.length} page shells.`,
+      `The build wrote ${built.length} of the ${required.length} page shells.`,
     );
   }
   /*
@@ -404,18 +410,32 @@ export async function placeShellSlots(
   let home: ShellHome | undefined;
   let documents: ShellCorpus | undefined;
   for (const { kind, path, html } of sites) {
+    if (html === undefined) {
+      // A shell the build may leave out, and did.
+      continue;
+    }
     if (kind === 'home') {
       const placed = withHomeSlots(html ?? '');
       home = placed.home;
       writes.push({ path, html: placed.html });
     } else {
-      const tree = withNavigationSlots(html ?? '', { pagination: false });
+      const tree = withNavigationSlots(html, { pagination: false });
       if (treeOf(tree.navigation) !== treeOf(navigation)) {
         throw new Error('The page shells draw the navigation differently.');
       }
-      const placed = withDocumentsSlots(tree.html);
-      documents = placed.corpus;
-      writes.push({ path, html: placed.html });
+      if (kind === 'documents') {
+        const placed = withDocumentsSlots(tree.html);
+        documents = placed.corpus;
+        writes.push({ path, html: placed.html });
+      } else {
+        // A report page's route drew its main slot itself.
+        if (tree.html.split(siteShellMarker('main')).length !== 2) {
+          throw new Error(
+            `The ${kind} shell does not hold its body's slot once.`,
+          );
+        }
+        writes.push({ path, html: tree.html });
+      }
     }
   }
   if (home === undefined || documents === undefined) {

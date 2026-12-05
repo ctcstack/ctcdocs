@@ -14,15 +14,16 @@
 import { PLATFORM_ROUTES } from '@ctcstack/ctcdocs-core';
 import type { AstroIntegration } from 'astro';
 
-import { PAGE_SHELL_PATH } from './lib/page-shell.js';
+import {
+  PAGE_SHELL_PATH,
+  type ReportShellKind,
+  SITE_SHELL_ADDRESSES,
+  siteShellPath,
+} from './lib/page-shell.js';
 
 const ROUTES = [
   // Replaces Starlight's own, which is switched off in the preset.
   { entrypoint: '@ctcstack/ctcdocs/routes/404.astro', pattern: '/404' },
-  {
-    entrypoint: '@ctcstack/ctcdocs/routes/content-health.astro',
-    pattern: `/${PLATFORM_ROUTES.contentHealth}`,
-  },
   {
     entrypoint: '@ctcstack/ctcdocs/routes/[...slug]/index.md.ts',
     pattern: '/[...slug]/index.md',
@@ -56,14 +57,30 @@ const CORPUS_PAGES = [
 const NAVIGATION_MODULE = 'virtual:ctcdocs/navigation';
 const RESOLVED_NAVIGATION_MODULE = `\0${NAVIGATION_MODULE}`;
 
+const CONTENT_HEALTH = '@ctcstack/ctcdocs/routes/content-health.astro';
 /**
  * Who may read each folder (ADR-045). Without access rules there is nothing to
  * review, and the address is not served.
  */
-const ACCESS_REVIEW = {
-  entrypoint: '@ctcstack/ctcdocs/routes/access-review.astro',
-  pattern: `/${PLATFORM_ROUTES.accessReview}`,
-} as const;
+const ACCESS_REVIEW = '@ctcstack/ctcdocs/routes/access-review.astro';
+
+/**
+ * The report pages: a Git project builds them at their addresses; a store
+ * project builds their shells, which the site Worker fills with the bodies
+ * the publisher draws (ADR-053).
+ */
+function reportRoutes(store: boolean, accessRules: boolean) {
+  const at = (kind: ReportShellKind) =>
+    store
+      ? siteShellPath(kind).slice(0, -1)
+      : SITE_SHELL_ADDRESSES[kind].slice(0, -1);
+  return [
+    { entrypoint: CONTENT_HEALTH, pattern: at('content-health') },
+    ...(accessRules
+      ? [{ entrypoint: ACCESS_REVIEW, pattern: at('access-review') }]
+      : []),
+  ];
+}
 
 /**
  * The pages a store project's Worker places each document in (ADR-053),
@@ -130,7 +147,7 @@ export function ctcdocsRoutes({
         for (const route of [
           ...ROUTES,
           ...(store ? PAGE_SHELLS : CORPUS_PAGES),
-          ...(accessRules ? [ACCESS_REVIEW] : []),
+          ...reportRoutes(store, accessRules),
         ]) {
           injectRoute({
             entrypoint: route.entrypoint,

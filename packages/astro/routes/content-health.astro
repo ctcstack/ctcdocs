@@ -5,7 +5,8 @@
  *
  * The body is `contentHealthBody`, a pure function of the reports that a
  * store project's publisher draws too (ADR-053); this route gives it the
- * page, its script and its styles.
+ * page, its script and its styles, and in a store project is built as the
+ * shell the site Worker places that body in.
  *
  * Filters by section and by last editor narrow every task list and count in
  * the browser, and the address keeps them, so a filtered view can be sent to
@@ -16,24 +17,45 @@
  * sent to, not part of the documentation.
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import type { StarlightUserConfig } from '@astrojs/starlight/types';
+import { sidebar } from 'virtual:ctcdocs/navigation';
 
 import InsightsReport from '../components/InsightsReport.astro';
 import { folderAccessFindings, rootFolderId } from '../lib/access-source';
 import { loadHealthReport, loadSyncState } from '../lib/content-health';
 import { contentHealthBody } from '../lib/content-health-page';
+import {
+  navigationSampleTree,
+  siteShellAddress,
+  siteShellMarker,
+} from '../lib/page-shell';
 import { siteConfiguration } from '../lib/project';
 
 /** The section on what people could not find is built only with insights on. */
 const insights =
   siteConfiguration.mcp?.enabled === true &&
   siteConfiguration.insights?.enabled === true;
-const body = contentHealthBody({
-  report: loadHealthReport(),
-  state: loadSyncState(),
-  insights,
-  accessFindings: folderAccessFindings,
-  rootFolderId,
-});
+/*
+ * A store project builds this page as a shell (ADR-053): the publisher
+ * draws the body into the bucket, and the site Worker places it at the
+ * marker and the admin's navigation after the sidebar's own groups.
+ */
+const shell = siteShellAddress(Astro.url) !== undefined;
+const body = shell
+  ? siteShellMarker('main')
+  : contentHealthBody({
+      report: loadHealthReport(),
+      state: loadSyncState(),
+      insights,
+      accessFindings: folderAccessFindings,
+      rootFolderId,
+    });
+const shellSidebar = shell
+  ? [
+      ...(sidebar as NonNullable<StarlightUserConfig['sidebar']>),
+      navigationSampleTree().tree,
+    ]
+  : undefined;
 ---
 
 <StarlightPage
@@ -46,6 +68,7 @@ const body = contentHealthBody({
     prev: false,
     next: false,
   }}
+  {...shellSidebar ? { sidebar: shellSidebar } : {}}
 >
   <Fragment set:html={body} />
   {insights && <InsightsReport />}

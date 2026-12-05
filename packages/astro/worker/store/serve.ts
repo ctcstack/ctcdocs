@@ -15,9 +15,16 @@
  * the documents below it. A file is sent by the one byte range a request
  * asks for. Web-standard only.
  */
-import { htmlKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
+import { htmlKey, reportKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
 
-import type { PageShellKind, SiteShellKind } from '../../lib/page-shell.js';
+import {
+  type PageShellKind,
+  REPORT_SHELL_KINDS,
+  type ReportShellKind,
+  SITE_SHELL_ADDRESSES,
+  type SiteShellKind,
+  siteShellPath,
+} from '../../lib/page-shell.js';
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead } from '../decide.js';
 import type { StoreContent, StoreRequest } from '../handler.js';
@@ -84,6 +91,18 @@ export interface StoreContentOptions {
 }
 
 const UNAVAILABLE = 'The documents cannot be read right now. Try again soon.';
+
+/** A report page's body before the publisher first draws it. */
+const REPORT_NOT_YET = '<p>The next publish draws this page.</p>';
+
+/** Where the publisher writes the body of the report page of `kind`. */
+export const reportPageKey = (kind: ReportShellKind) =>
+  reportKey(`${kind}.html`);
+
+/** The report page whose address is `path`, if it is one. */
+function reportAt(path: string): ReportShellKind | undefined {
+  return REPORT_SHELL_KINDS.find((kind) => SITE_SHELL_ADDRESSES[kind] === path);
+}
 
 /** The build's map with the store's classes, for `mayRead`. */
 const decisionMaps = new WeakMap<StoreView, AccessMapFile>();
@@ -544,6 +563,68 @@ export function storeContent(options: StoreContentOptions): StoreContent {
     }
   }
 
+  /**
+   * A report page (ADR-053): its shell, classed by the build as a Git
+   * project's page is, with the body the publisher drew and the reader's
+   * navigation. The build writes no access review without access rules, so
+   * there is then no such page. The body is read on every request: only
+   * admins read it, and seldom.
+   */
+  async function reportPage(
+    { request, url, path, reader, stale, notFound }: StoreRequest,
+    kind: ReportShellKind,
+    view: StoreView,
+    decisions: AccessMapFile,
+  ): Promise<Response> {
+    const cls = map.files[siteShellPath(kind)];
+    if (cls === undefined) {
+      return notFound();
+    }
+    if (!mayRead(decisions, reader, cls, stale)) {
+      log({ event: 'refused', reader: reader.kind, stale });
+      return notFound();
+    }
+    if (!path.endsWith('/')) {
+      return noStore(path, redirect(`${sitePath(path)}/${url.search}`, 308));
+    }
+    // A HEAD answers with the headers alone: no body is read for it.
+    const head = request.method === 'HEAD';
+    const [built, object] = await Promise.all([
+      siteFrame(kind),
+      head ? undefined : content.read(reportPageKey(kind)),
+    ]);
+    const found = object === 'unchanged' ? undefined : object;
+    const drawing = templatesOf();
+    if (built === undefined || drawing === undefined) {
+      void found?.body.cancel();
+      return unavailable(path);
+    }
+    const headers = { 'Content-Type': 'text/html; charset=utf-8' };
+    if (head) {
+      return noStore(path, new Response(null, { headers }));
+    }
+    const body =
+      found === undefined
+        ? REPORT_NOT_YET
+        : await new Response(found.body).text();
+    const navigation = drawNavigation(
+      drawing.navigation,
+      readerNavigation(view, (c) => mayRead(decisions, reader, c, stale)),
+      path,
+    );
+    return noStore(
+      path,
+      new Response(
+        siteFilled(
+          built,
+          { main: body, navigation: navigation.tree },
+          { 'navigation-hash': navigation.hash },
+        ),
+        { headers },
+      ),
+    );
+  }
+
   return {
     async agentDocuments() {
       const view = await options.view();
@@ -562,6 +643,10 @@ export function storeContent(options: StoreContentOptions): StoreContent {
         return unavailable(path);
       }
       const decisions = decisionMap(map, view);
+      const report = reportAt(path) ?? reportAt(`${path}/`);
+      if (report !== undefined) {
+        return reportPage(request, report, view, decisions);
+      }
       const entry = view.entries.get(path);
       if (entry === undefined && !path.endsWith('/')) {
         const directory = view.entries.get(`${path}/`);

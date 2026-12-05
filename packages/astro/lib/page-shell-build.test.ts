@@ -18,6 +18,8 @@ import {
   pageShellPath,
   pageShellValue,
   type PageShellKind,
+  type ReportShellKind,
+  siteShellMarker,
   siteShellPath,
 } from './page-shell.js';
 import { withDocumentsSlots, withHomeSlots } from './home-shell-build.js';
@@ -264,7 +266,17 @@ describe('placeShellSlots', () => {
     `<main>${corpusMarkup(false)}${emptyMarkup(false)}</main>`,
   );
 
-  const writeShells = async (kinds: readonly PageShellKind[], sites = true) => {
+  /** A report page, its body's slot drawn by its route. */
+  const REPORT_SHELL = STARLIGHT_NAVIGATION.replace(
+    /<footer>.*<\/footer>/su,
+    `<main>${siteShellMarker('main')}</main>`,
+  );
+
+  const writeShells = async (
+    kinds: readonly PageShellKind[],
+    sites = true,
+    reports: readonly ReportShellKind[] = ['content-health'],
+  ) => {
     for (const kind of kinds) {
       const folder = join(root ?? '', pageShellPath(kind));
       await mkdir(folder, { recursive: true });
@@ -277,6 +289,7 @@ describe('placeShellSlots', () => {
       for (const [kind, html] of [
         ['home', HOME_SHELL],
         ['documents', DOCUMENTS_SHELL],
+        ...reports.map((report) => [report, REPORT_SHELL] as const),
       ] as const) {
         const folder = join(root ?? '', siteShellPath(kind));
         await mkdir(folder, { recursive: true });
@@ -320,6 +333,14 @@ describe('placeShellSlots', () => {
         await readFile(join(root, pageShellPath(kind), 'index.html'), 'utf8'),
       ).toBe(kind === 'folder' ? folder.html : placed.html);
     }
+    // A report page's shell has its navigation cut; the access review,
+    // which a project without rules does not build, may be missing.
+    expect(
+      await readFile(
+        join(root, siteShellPath('content-health'), 'index.html'),
+        'utf8',
+      ),
+    ).toBe(withNavigationSlots(REPORT_SHELL, { pagination: false }).html);
     const sitemap = await readFile(join(root, 'sitemap-0.xml'), 'utf8');
     expect(sitemap).toBe(withoutShells(SITEMAP, SITE));
     expect(sitemap).toContain('<loc>https://docs.example.com/</loc>');
@@ -330,13 +351,39 @@ describe('placeShellSlots', () => {
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeShells(['document', 'pdf']);
     await expect(placeShellSlots(root, SITE)).rejects.toThrow(
-      /wrote 4 of the 10 page shells/u,
+      /wrote 5 of the 11 page shells/u,
     );
     await rm(root, { recursive: true, force: true });
     root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
     await writeShells(PAGE_SHELL_KINDS, false);
     await expect(placeShellSlots(root, SITE)).rejects.toThrow(
-      /wrote 8 of the 10 page shells/u,
+      /wrote 8 of the 11 page shells/u,
+    );
+  });
+
+  it('cuts the access review when the build wrote it, and refuses a report shell without its slot', async () => {
+    root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
+    await writeShells(PAGE_SHELL_KINDS, true, [
+      'content-health',
+      'access-review',
+    ]);
+    await placeShellSlots(root, SITE);
+    expect(
+      await readFile(
+        join(root, siteShellPath('access-review'), 'index.html'),
+        'utf8',
+      ),
+    ).toBe(withNavigationSlots(REPORT_SHELL, { pagination: false }).html);
+
+    await rm(root, { recursive: true, force: true });
+    root = await mkdtemp(join(tmpdir(), 'ctcdocs-shell-'));
+    await writeShells(PAGE_SHELL_KINDS);
+    await writeFile(
+      join(root, siteShellPath('content-health'), 'index.html'),
+      REPORT_SHELL.replace(siteShellMarker('main'), ''),
+    );
+    await expect(placeShellSlots(root, SITE)).rejects.toThrow(
+      /content-health shell does not hold its body's slot once/u,
     );
   });
 
