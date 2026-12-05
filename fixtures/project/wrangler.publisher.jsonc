@@ -63,6 +63,16 @@
       "durable_objects": {
         "bindings": [{ "name": "PROBE", "class_name": "PublisherProbe" }],
       },
+      // The site's database of operational state (ADR-050), where each
+      // publish records the documents it changed, kept 90 days (ADR-053).
+      // The site Worker's configuration applies its migrations.
+      "d1_databases": [
+        {
+          "binding": "KB_STATE_DB",
+          "database_name": "example-docs-state",
+          "database_id": "22222222-2222-2222-2222-222222222222",
+        },
+      ],
       // The probe starts a run at the first tick of a new version.
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "vars": {

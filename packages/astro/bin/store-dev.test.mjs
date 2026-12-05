@@ -41,6 +41,9 @@ const CONFIG = {
     },
   ],
   d1_databases: [{ binding: 'KB_STATE_DB', database_id: 'x' }],
+  services: [
+    { binding: 'PUBLISHER', service: 'example-docs-publisher-production' },
+  ],
   routes: [{ pattern: 'docs.example.com', custom_domain: true }],
   triggers: { crons: ['*/5 * * * *'] },
   vars: { GOOGLE_CLIENT_ID: 'deployment-client', SITE_NOTE: 'kept' },
@@ -145,8 +148,9 @@ test('the local configuration reads the environment remotely and writes nothing 
   assert.deepEqual(local.ratelimits, CONFIG.ratelimits);
   // The deployment's client gives way to the development client.
   assert.deepEqual(local.vars, { SITE_NOTE: 'kept' });
-  // No records of use, no address and no schedule of the deployment's.
-  for (const field of ['d1_databases', 'routes', 'triggers']) {
+  // No records of use, no publisher, no address and no schedule of the
+  // deployment's.
+  for (const field of ['d1_databases', 'services', 'routes', 'triggers']) {
     assert.equal(local[field], undefined, field);
   }
   assert.equal(local.workers_dev, false);

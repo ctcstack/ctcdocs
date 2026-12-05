@@ -140,8 +140,8 @@ export function localAccessMap(map, { env, port }) {
  * The Wrangler configuration the local site runs under, made from the
  * project's own, as Wrangler read it for the environment. The bucket, the
  * index and the snapshot's namespace are read remotely; the OAuth library's
- * namespace and the rate limit stay local; the database, the routes and the
- * schedule are left out. The secrets are named, never given.
+ * namespace and the rate limit stay local; the database, the publisher,
+ * the routes and the schedule are left out. The secrets are named, never given.
  */
 export function localWranglerConfig(config, { projectRoot, mapFile }) {
   const fromProject = (path) => resolve(projectRoot, path);

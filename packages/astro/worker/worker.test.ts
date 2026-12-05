@@ -15,6 +15,7 @@ import {
   CLASSES_ROUTE,
   MEMBERS_CLASS,
   PERMANENT_LINK_PREFIX,
+  PUBLISHER_STATUS_ROUTE,
   READER_ROUTE,
   type AccessMapFile,
 } from './access-map.js';
@@ -794,6 +795,76 @@ describe('the gate', () => {
     ]);
     expect(body).not.toContain(hash);
     expect(body).not.toMatch(/user-/u);
+  });
+
+  it("reports a store project's publisher to an admin and a machine key, never a member", async () => {
+    const key = `${MACHINE_KEY_PREFIX}${'C'.repeat(43)}`;
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(key),
+    );
+    const hash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    const records = [
+      {
+        name: 'monitor',
+        owner: 'ops@example.com',
+        hash,
+        groups: ['team@example.com'],
+        expires: new Date(NOW + 24 * 60 * 60 * 1000).toISOString(),
+      },
+    ];
+    const publisher = {
+      checkedAt: '2026-10-12T09:55:00.000Z',
+      checkedSecondsAgo: 300,
+      publishedAt: '2026-10-12T09:40:00.000Z',
+      publishedSecondsAgo: 1200,
+      failures: 0,
+      running: false,
+    };
+    const gate = context({
+      machineKeys: async () => records,
+      publisherStatus: async () => publisher,
+    });
+    const admin = await sessionCookie('user-admin');
+    const member = await sessionCookie('user-member');
+
+    const machine = await handle(
+      get(PUBLISHER_STATUS_ROUTE, { Authorization: `Bearer ${key}` }),
+      gate,
+    );
+    expect(machine.status).toBe(200);
+    expect(await machine.json()).toEqual(publisher);
+    expect(machine.headers.get('Cache-Control')).toBe('no-store');
+    const own = await handle(
+      get(PUBLISHER_STATUS_ROUTE, { Cookie: admin }),
+      gate,
+    );
+    expect(await own.json()).toEqual(publisher);
+    expect(
+      (await handle(get(PUBLISHER_STATUS_ROUTE, { Cookie: member }), gate))
+        .status,
+    ).toBe(403);
+    expect((await handle(get(PUBLISHER_STATUS_ROUTE), gate)).status).not.toBe(
+      200,
+    );
+    // The admin's whole status carries it too.
+    const status = await handle(get('/_kb/status', { Cookie: admin }), gate);
+    expect((await status.json()).publisher).toEqual(publisher);
+
+    // A Git project binds no publisher: neither route says anything of one.
+    const git = context({ machineKeys: async () => records });
+    expect(
+      (
+        await handle(
+          get(PUBLISHER_STATUS_ROUTE, { Authorization: `Bearer ${key}` }),
+          git,
+        )
+      ).status,
+    ).not.toBe(200);
+    const plain = await handle(get('/_kb/status', { Cookie: admin }), git);
+    expect(await plain.json()).not.toHaveProperty('publisher');
   });
 
   it('refuses spellings that could slip past the map', async () => {

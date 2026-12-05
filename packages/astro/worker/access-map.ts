@@ -28,6 +28,12 @@ export const CLASSES_ROUTE = '/_kb/classes';
 export const READER_ROUTE = '/_kb/reader';
 /** Where an admin reads the snapshot's age and counts. */
 export const STATUS_ROUTE = '/_kb/status';
+/**
+ * A store project's publisher's status alone (ADR-053): the probe's age, in
+ * times and counts, for an admin and for a machine key, so an outside
+ * monitor can watch it.
+ */
+export const PUBLISHER_STATUS_ROUTE = '/_kb/status/publisher';
 /** Where an admin reads the latest weekly insights report (ADR-051). */
 export const INSIGHTS_ROUTE = '/_kb/insights.json';
 /** Where the page reports a settled site search (ADR-051). */

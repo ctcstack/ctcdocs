@@ -78,7 +78,12 @@
   2026-12-05, as the local site landed: it is built once and served by the
   store site Worker at a local address, with a copy of the access map that
   names only that address, a real Google sign-in through a development
-  client of the developer's own, and the database left unbound.
+  client of the developer's own, and the database left unbound. Revised
+  again 2026-12-05, as slice 5 began: it lands in three pull requests; the
+  publish record expires its own old rows; the probe's age is read through
+  a service binding from the publisher, by an admin and by a machine key;
+  and content health and the access review are rendered by functions the
+  build and the publisher share.
 - Date: 2026-12-05
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
@@ -447,7 +452,15 @@ two.
 7. **Record** one row per changed document in D1: its short ID, when it was
    edited in Drive and when it was published. This is a kind of record
    ADR-050 does not list, written after the commit, never in a request's
-   path, holding no text and no reader, and kept 90 days.
+   path, holding no text and no reader, and kept 90 days. A document
+   counts as changed when the new manifest holds it at a Drive version the
+   previous did not; one rendered again or moved was not edited. The step
+   reads both manifests by the pointer, whose commit time it records, so
+   what a Workflow keeps of it stays a word, whatever the corpus's size. It
+   writes in one transaction, keeps the row a replayed step already wrote,
+   and deletes the rows past 90 days, so the record keeps itself without a
+   schedule. A failure is logged by its kind and dropped: the content is
+   out, and the record never fails the run.
 
 A document that fails for a reason of its own keeps its previous version;
 any other failure stops the run, which then opens nothing. The probe
@@ -592,6 +605,16 @@ runners again. The Git mode is another project's choice, not a fallback.
 **Content health shows the probe's age:** the time of its last tick and of
 the last publish that succeeded, also as a machine-readable status an
 outside monitor can watch, since a probe that is down starts nothing.
+
+The probe's Durable Object answers its state as times, seconds ago, the
+runs that failed in a row and whether one is going, at the publisher's
+`/status`. The site Worker binds the publisher as the `PUBLISHER` service,
+since the publisher has no route, and answers it at
+`/_kb/status/publisher` to an admin and to a machine key, which a monitor
+holds, and inside the admins' `/_kb/status`. It holds no name, path or
+reader, so a key that reads nothing else may watch it. A publisher that
+does not answer within five seconds, or answers what is not a status, is
+reported unavailable, and the route still answers.
 
 ### Serving
 
@@ -1227,7 +1250,15 @@ For a project in the store mode; a Git project keeps what it has.
         environment's bucket through a remote binding. Both are in.
   5. Content health and the reports from the bucket, after each publish and
      daily, with the probe's age, and the Workflow's record of each publish
-     in D1 (its step 7).
+     in D1 (its step 7), in three pull requests:
+     1. the publish record and the probe's age, read by the site Worker
+        through the publisher's service binding;
+     2. the reports: the publisher computes content health and the access
+        review into `reports/` after each publish and daily;
+     3. the pages: their bodies become functions the build and the
+        publisher share, so the Git page stays as it is and the publisher
+        writes the same HTML to `reports/`, which the site Worker places
+        in a shell for admins only; each reads without script.
   6. A project's move to the store, for a project that chooses it: the
      manifest seeded from Git and checked, both pipelines side by side and
      compared, the publisher's probe starting the GitHub sync beside its

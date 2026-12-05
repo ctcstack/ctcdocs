@@ -36,6 +36,10 @@ const call = ({
      top_score, documents, fetched, characters, latency_ms, stale)
    VALUES (${at}, 'search', ${query}, 0, ${classes}, 'Claude', 2, 0.71,
      ${documents}, 'a1b2c3', 1800, 420, 0);`;
+const published = ({ document = "'a1b2c3'", edited = AT } = {}) =>
+  `INSERT INTO publish_records (document, edited_at, published_at)
+   VALUES (${document}, ${edited}, ${AT})
+   ON CONFLICT (document, published_at) DO NOTHING;`;
 const report = (week) =>
   `INSERT INTO reports (week, at, report) VALUES ('${week}', ${AT}, '{}');`;
 
@@ -45,6 +49,10 @@ const KEPT = [
   `INSERT INTO site_searches (at, query, classes, results, opened)
    VALUES (${AT}, 'leave policy', '["members"]', 0, '/handbook/');`,
   report('2026-10-05'),
+  // The publisher's record, written twice as a replayed step writes it.
+  published(),
+  published(),
+  `DELETE FROM publish_records WHERE published_at < '2026-01-01T00:00:00.000Z';`,
   // Retention's statements, as the schedule runs them: a report goes by the
   // Monday of its week, against a cutoff in time.
   `DELETE FROM mcp_calls WHERE at < '2026-01-01T00:00:00.000Z';`,
@@ -62,6 +70,10 @@ const REFUSED = {
   }),
   'a query past 200 characters': call({ query: `'${'q'.repeat(201)}'` }),
   'a week that is not a Monday': report('2026-10-11'),
+  'a title where a short ID belongs': published({ document: "'A title'" }),
+  'an edit time that would not sort as text': published({
+    edited: "'2026-10-12T09:30:00Z'",
+  }),
 };
 
 const run = (args) =>

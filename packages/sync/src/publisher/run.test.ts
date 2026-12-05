@@ -20,7 +20,9 @@ import {
   confirmPublish,
   planPublish,
   publishDocument,
+  type PublishedEdit,
   type PublishIndex,
+  type PublishRecords,
   PublishStepError,
   runPublish,
   writePublish,
@@ -304,6 +306,119 @@ describe('the index sync in a publish run', () => {
 
     expect(result).toMatchObject({ committed: true, index: 'off' });
     expect(steps).not.toContain('index');
+  });
+});
+
+describe('the publish record in a publish run', () => {
+  const EDITED = '2026-12-03T09:00:00.000Z';
+  const edited = BASE.map((entry) =>
+    entry.id === 'doc-b' ? { ...entry, modifiedTime: EDITED } : entry,
+  );
+
+  function recorder() {
+    const written: { edits: PublishedEdit[]; publishedAt: string }[] = [];
+    const records: PublishRecords = {
+      write: (edits, publishedAt) => {
+        written.push({ edits: [...edits], publishedAt });
+        return Promise.resolve();
+      },
+    };
+    return { records, written };
+  }
+
+  async function recorded(
+    bucket: StoreBucket,
+    input: PublishCase,
+    records: PublishRecords | undefined,
+    runId: string,
+  ) {
+    const steps = directSteps();
+    const result = await runPublish(steps, {
+      bucket,
+      drive: caseDrive(input),
+      settings: SETTINGS,
+      runId,
+      scan: SCAN,
+      records,
+      now: () => NOW,
+    });
+    return { result, steps: steps.names };
+  }
+
+  it('records each document a committed run edited, in a step of its own', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const { records, written } = recorder();
+
+    const first = await recorded(bucket, BASE_CASE, records, 'run-1');
+    expect(first.result).toMatchObject({
+      committed: true,
+      recorded: 'written',
+    });
+    expect(first.steps.slice(-2)).toEqual(['record', 'finish']);
+    const { manifest } = await published(bucket);
+    const ids = Object.values(manifest.documents)
+      .map((document) => document.shortId)
+      .sort();
+    expect(written).toHaveLength(1);
+    expect(written[0]?.publishedAt).toBe(NOW.toISOString());
+    expect(written[0]?.edits.map((edit) => edit.shortId)).toEqual(ids);
+
+    // Drive unchanged: nothing written, nothing recorded.
+    const again = await recorded(bucket, BASE_CASE, records, 'run-2');
+    expect(again.result).toMatchObject({
+      committed: false,
+      recorded: 'unchanged',
+    });
+    expect(again.steps).not.toContain('record');
+
+    // One document edited: one row, with Drive's time of the edit.
+    const third = await recorded(
+      bucket,
+      { ...BASE_CASE, listings: [edited] },
+      records,
+      'run-3',
+    );
+    expect(third.result).toMatchObject({ recorded: 'written' });
+    expect(written[1]?.edits).toEqual([
+      { shortId: shortIdOf(manifest, 'doc-b'), editedAt: EDITED },
+    ]);
+    // A record holds short IDs and times, never a title.
+    expect(JSON.stringify(written)).not.toMatch(/Alpha|Beta|Gamma/u);
+  });
+
+  it('drops a record the database refuses, and still finishes the run', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const errors = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    const { result, steps } = await recorded(
+      bucket,
+      BASE_CASE,
+      { write: () => Promise.reject(new TypeError('no such table')) },
+      'run-1',
+    );
+
+    expect(result).toMatchObject({ committed: true, recorded: 'dropped' });
+    expect(steps.at(-1)).toBe('finish');
+    expect(errors).toHaveBeenCalledWith(
+      JSON.stringify({ event: 'publish-record-dropped', error: 'TypeError' }),
+    );
+    errors.mockRestore();
+  });
+
+  it('records nothing without a database', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+
+    const { result, steps } = await recorded(
+      bucket,
+      BASE_CASE,
+      undefined,
+      'run-1',
+    );
+
+    expect(result).toMatchObject({ committed: true, recorded: 'off' });
+    expect(steps).not.toContain('record');
   });
 });
 

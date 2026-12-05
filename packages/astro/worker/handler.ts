@@ -21,6 +21,7 @@ import {
   INSIGHTS_SEARCH_ROUTE,
   READER_ROUTE,
   SITE_SEARCH_ROUTE,
+  PUBLISHER_STATUS_ROUTE,
   STATUS_ROUTE,
   type AccessMapFile,
 } from './access-map.js';
@@ -85,6 +86,7 @@ import {
 import type { StateDatabase } from './state/database.js';
 import type { RecordLimit } from './state/limit.js';
 import { mcpCallRecorder, type McpCallRecorder } from './state/mcp-calls.js';
+import type { PublisherStatusAnswer } from './publisher-status.js';
 import { directoryStatus } from './status.js';
 
 export const SESSION_COOKIE = '__Host-kb-session';
@@ -213,6 +215,11 @@ export interface WorkerContext {
    * index and the per-reader limit bound.
    */
   readonly siteSearch?: SiteSearchContext | undefined;
+  /**
+   * A store project's publisher's status (ADR-053), when the site Worker
+   * binds the publisher: the status route reports the probe's age with it.
+   */
+  readonly publisherStatus?: (() => Promise<PublisherStatusAnswer>) | undefined;
   /**
    * Lets a write finish after the response, as `waitUntil` does. Without
    * it the write runs on, unawaited.
@@ -792,18 +799,28 @@ async function route(
       Response.json({ email: (await sessionEmail(gate, request)) ?? null }),
     );
   }
+  if (url.pathname === PUBLISHER_STATUS_ROUTE && context.publisherStatus) {
+    // Times and counts only: an admin, or a machine key a monitor holds.
+    if (!(reader.kind === 'machine' || isAdmin(map, reader))) {
+      return noStore(new Response('Forbidden', { status: 403 }));
+    }
+    return noStore(Response.json(await context.publisherStatus()));
+  }
   if (url.pathname === STATUS_ROUTE) {
     if (!isAdmin(map, reader)) {
       return noStore(new Response('Forbidden', { status: 403 }));
     }
+    const directory = directoryStatus(
+      map,
+      snapshot,
+      parseMachineKeys(await context.machineKeys()),
+      now,
+    );
     return noStore(
       Response.json(
-        directoryStatus(
-          map,
-          snapshot,
-          parseMachineKeys(await context.machineKeys()),
-          now,
-        ),
+        context.publisherStatus
+          ? { ...directory, publisher: await context.publisherStatus() }
+          : directory,
       ),
     );
   }

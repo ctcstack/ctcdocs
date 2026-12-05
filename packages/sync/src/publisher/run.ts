@@ -538,6 +538,34 @@ function sortedHolds(holds: Record<string, HeldDocument>): Holds {
  * from the assembly, and write them, moving the pointer. The run's files stay
  * until `finishPublish`, so this step can run again after a failure.
  */
+/** A document a publish changed: its short ID, and its edit in Drive. */
+export interface PublishedEdit {
+  readonly shortId: string;
+  /** When Drive says it was last edited, as `toISOString` writes it. */
+  readonly editedAt: string;
+}
+
+/**
+ * The documents the new manifest holds at a Drive version the previous did
+ * not: new ones and edited ones, by short ID. A document rendered again for
+ * a new renderer, or moved, was not edited, so it is not one.
+ */
+export function publishedEdits(
+  previous: PublishedManifest['documents'],
+  next: PublishedManifest['documents'],
+): PublishedEdit[] {
+  return Object.entries(next)
+    .filter(
+      ([fileId, document]) =>
+        previous[fileId]?.googleModifiedTime !== document.googleModifiedTime,
+    )
+    .map(([, document]) => ({
+      shortId: document.shortId,
+      editedAt: new Date(document.googleModifiedTime).toISOString(),
+    }))
+    .sort((a, b) => a.shortId.localeCompare(b.shortId));
+}
+
 export async function writePublish(input: {
   readonly bucket: StoreBucket;
   readonly settings: PublisherSettings;
@@ -685,6 +713,8 @@ export async function runPublish(
     readonly now: () => Date;
     /** Renders each document's parts; without it, no document has parts. */
     readonly parts?: PartsRenderer | undefined;
+    /** Where the publish record is kept, when a database is bound. */
+    readonly records?: PublishRecords | undefined;
   },
 ): Promise<{
   committed: boolean;
@@ -692,6 +722,7 @@ export async function runPublish(
   held: number;
   widened: number;
   index: IndexOutcome;
+  recorded: RecordOutcome;
   deleted: number;
 }> {
   const { bucket, drive, settings, runId, scan, now } = input;
@@ -747,15 +778,101 @@ export async function runPublish(
     }),
   );
   const index = await indexPublish(steps, input.index, written.committed);
+  const recorded = await recordPublish(
+    steps,
+    bucket,
+    input.records,
+    written.committed,
+  );
   const finished = await steps.do('finish', () =>
     finishPublish({ bucket, runId, now: now() }),
   );
   return {
-    ...written,
+    committed: written.committed,
+    documents: written.documents,
+    widened: written.widened,
     held: Object.keys(holds).length,
     index,
+    recorded,
     deleted: finished.deleted,
   };
+}
+
+/**
+ * Where a publish records what it changed (ADR-053, step 7): the database of
+ * operational state, outside the bucket. A write a replayed step repeats
+ * keeps one row per document and commit.
+ */
+export interface PublishRecords {
+  write(edits: readonly PublishedEdit[], publishedAt: string): Promise<void>;
+}
+
+/**
+ * What a run did about its record: wrote it, dropped it because the database
+ * failed, had no edit to record, or has no database bound.
+ */
+export type RecordOutcome = 'written' | 'dropped' | 'unchanged' | 'off';
+
+/**
+ * The edits the committed state carries over the one it replaced, and when
+ * it was committed: both read from the pointer, so a step's output stays
+ * a count whatever the number of documents.
+ */
+async function committedEdits(
+  bucket: StoreBucket,
+): Promise<{ edits: PublishedEdit[]; publishedAt: string } | undefined> {
+  const found = await readPointer(bucket);
+  if (!found) {
+    return undefined;
+  }
+  const { current, previous } = found.pointer;
+  const documentsOf = async (key: string) =>
+    parsePublishedManifest((await readManifest(bucket, key)).manifest)
+      .documents;
+  return {
+    edits: publishedEdits(
+      previous ? await documentsOf(previous.manifest) : {},
+      await documentsOf(current.manifest),
+    ),
+    publishedAt: current.since,
+  };
+}
+
+/**
+ * After a committed write, a step that records each edit it published. The
+ * record is not the publish: a failure is logged by its kind and dropped,
+ * and never fails the run, whose content is already out.
+ */
+async function recordPublish(
+  steps: PublishSteps,
+  bucket: StoreBucket,
+  records: PublishRecords | undefined,
+  committed: boolean,
+): Promise<RecordOutcome> {
+  if (!records) {
+    return 'off';
+  }
+  if (!committed) {
+    return 'unchanged';
+  }
+  return steps.do('record', async () => {
+    try {
+      const committedState = await committedEdits(bucket);
+      if (!committedState || committedState.edits.length === 0) {
+        return 'unchanged';
+      }
+      await records.write(committedState.edits, committedState.publishedAt);
+      return 'written';
+    } catch (error: unknown) {
+      console.error(
+        JSON.stringify({
+          event: 'publish-record-dropped',
+          error: error instanceof Error ? error.name : 'unknown',
+        }),
+      );
+      return 'dropped';
+    }
+  });
 }
 
 /**

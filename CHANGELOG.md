@@ -6,6 +6,16 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **The publish record and the probe's age (ADR-053).** After a committed
+  publish, the publisher's Workflow records one row per document it
+  edited in the `publish_records` table of `KB_STATE_DB` (migration
+  `0002_publish_records.sql`): the short ID, when Drive says it was edited
+  and when the publish committed. Rows expire after 90 days with each
+  write, and a failed write is logged and dropped without failing the run.
+  The publisher answers its probe's age at `/status`, and a store
+  project's site Worker, binding it as the `PUBLISHER` service, answers it
+  at `/_kb/status/publisher` to an admin or a machine key and inside the
+  admins' `/_kb/status`; an unanswering publisher is reported unavailable.
 - **A store project's local site (ADR-053).** `ctcdocs-store-dev --env
 <environment>` builds a store project once and serves it with its store
   site Worker under Wrangler at `https://localhost:4330/`, reading the

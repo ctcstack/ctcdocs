@@ -35,11 +35,14 @@ import { z } from 'zod';
 import {
   type DurableObjectStateLike,
   type IndexLike,
+  publisherStatus,
   publisherTick,
   requestPublish,
   type PublisherProbeState,
   type WorkflowLike,
 } from './probe.js';
+import type { StateDatabase } from '../state/database.js';
+import { publishRecords } from '../state/publish-records.js';
 import { partsRenderer } from './render/parts.js';
 
 interface DurableObjectNamespaceLike {
@@ -62,6 +65,11 @@ export interface PublisherEnv {
    */
   readonly KB_SEARCH?: AiSearchLike;
   readonly PUBLISH?: WorkflowLike;
+  /**
+   * The database of operational state (ADR-050), where a publish records
+   * what it changed (ADR-053, step 7); without it, nothing is recorded.
+   */
+  readonly KB_STATE_DB?: StateDatabase;
   /** The probe's one Durable Object, which starts every run. */
   readonly PROBE?: DurableObjectNamespaceLike;
   readonly CF_VERSION_METADATA?: { readonly id: string };
@@ -290,6 +298,9 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
         index: indexOf(this.env),
         now: () => new Date(),
         parts: await parts,
+        records: this.env.KB_STATE_DB
+          ? publishRecords(this.env.KB_STATE_DB, () => Date.now())
+          : undefined,
       });
       console.log(JSON.stringify({ event: 'publish', ...result }));
       return result;
@@ -325,6 +336,11 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
 
     async fetch(request: Request): Promise<Response> {
       const { pathname } = new URL(request.url);
+      if (pathname === '/status' && request.method === 'GET') {
+        const state =
+          await this.state.storage.get<PublisherProbeState>(STATE_KEY);
+        return Response.json(publisherStatus(state, Date.now()));
+      }
       if (request.method !== 'POST') {
         return new Response(null, { status: 405 });
       }
@@ -378,11 +394,17 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
 
   /**
    * `POST /publish` asks the probe for a run ("Sync now") and answers its
-   * instance; `GET /publish?id=` answers an instance's status. The Worker
-   * has no route: only a binding or local development reaches it.
+   * instance; `GET /publish?id=` answers an instance's status; `GET
+   * /status` answers the probe's age. The Worker has no route: only a
+   * binding or local development reaches it.
    */
   async function fetch(request: Request, env: PublisherEnv): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/status') {
+      return request.method === 'GET'
+        ? probeOf(env).fetch('https://probe/status')
+        : new Response(null, { status: 405, headers: { allow: 'GET' } });
+    }
     if (url.pathname !== '/publish') {
       return new Response(null, { status: 404 });
     }

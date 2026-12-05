@@ -36,6 +36,23 @@ describe('the publisher Worker in workerd', () => {
     await worker?.stop();
   });
 
+  it("answers the probe's age, before any tick, in times and counts", async () => {
+    const response = await worker.fetch('http://publisher/status');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      checkedAt: null,
+      checkedSecondsAgo: null,
+      publishedAt: null,
+      publishedSecondsAgo: null,
+      failures: 0,
+      running: false,
+    });
+    expect(
+      (await worker.fetch('http://publisher/status', { method: 'POST' }))
+        .status,
+    ).toBe(405);
+  });
+
   async function publishAndWait(): Promise<{ status: string }> {
     const started = await worker.fetch('http://publisher/publish', {
       method: 'POST',
@@ -66,6 +83,8 @@ describe('the publisher Worker in workerd', () => {
         held: 1,
         widened: 0,
         index: 'owed',
+        // No database is bound here; the record's own tests run its SQL.
+        recorded: 'off',
       },
     });
     const inspected = await (
