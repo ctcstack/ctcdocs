@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type IndexLike,
+  publisherStatus,
   publisherTick,
   type PublisherProbeState,
   requestPublish,
@@ -236,6 +237,57 @@ describe('the publisher probe', () => {
 
     expect(refused.instance).toBeUndefined();
     expect(refused.governor.failures).toBe(1);
+  });
+});
+
+describe("the probe's status", () => {
+  it('says when the probe last read Drive and last saw a publish succeed', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fake = fakeWorkflow();
+    const tick = ticker(fake);
+
+    expect(publisherStatus(undefined, START)).toEqual({
+      checkedAt: null,
+      checkedSecondsAgo: null,
+      publishedAt: null,
+      publishedSecondsAgo: null,
+      failures: 0,
+      running: false,
+    });
+
+    await tick(START, 'a');
+    const going = await tick(START + 5 * MINUTE, 'a');
+    expect(publisherStatus(going, START + 6 * MINUTE)).toMatchObject({
+      checkedAt: new Date(START + 5 * MINUTE).toISOString(),
+      checkedSecondsAgo: 60,
+      publishedAt: null,
+      running: true,
+    });
+
+    fake.statuses.set('run-1', 'complete');
+    const done = await tick(START + 10 * MINUTE, 'a');
+    expect(publisherStatus(done, START + 12 * MINUTE)).toMatchObject({
+      publishedAt: new Date(START + 10 * MINUTE).toISOString(),
+      publishedSecondsAgo: 120,
+      failures: 0,
+      running: false,
+    });
+
+    // A failed run and a failed reading keep the last publish and the last
+    // reading: the ages grow, which is what a monitor watches.
+    await tick(START + 15 * MINUTE, 'b');
+    const failing = await tick(START + 20 * MINUTE, 'b');
+    expect(failing.instance).toBe('run-2');
+    fake.statuses.set('run-2', 'errored');
+    const failed = await tick(START + 25 * MINUTE, 'b', { failRead: true });
+    expect(publisherStatus(failed, START + 30 * MINUTE)).toMatchObject({
+      checkedAt: new Date(START + 20 * MINUTE).toISOString(),
+      publishedAt: new Date(START + 10 * MINUTE).toISOString(),
+      publishedSecondsAgo: 20 * 60,
+      failures: 1,
+      running: false,
+    });
   });
 });
 

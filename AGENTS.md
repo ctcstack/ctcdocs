@@ -79,7 +79,8 @@ library, the adapter and that step, and nothing else.
   content bucket, which the Worker only reads (ADR-053). Neither the bucket
   nor the index decides access: the access map does, on every request.
 - The Worker may keep operational state in one D1 database (ADR-050): records
-  of use and editors' workflow state. Never document content, never an access
+  of use and editors' workflow state, and, in a store project, the
+  publisher's record of each publish (ADR-053). Never document content, never an access
   decision, never a reader's identity, and never in the request's path: a
   failed write is dropped and logged. The platform owns the schema as
   append-only migrations and the retention of every record.

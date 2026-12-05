@@ -16,7 +16,7 @@
  *
  * Its state is one Durable Object's: fingerprints, times, a Workflow
  * instance's ID, a deployed version's and whether a sync is owed. Never a
- * name, a path or a text.
+ * name, a path or a text. `publisherStatus` reads its age from it.
  */
 import type { DriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 
@@ -76,6 +76,8 @@ export interface PublisherProbeState {
   readonly startedAt?: number;
   /** A run committed, and the index has not yet taken its sync. */
   readonly indexOwed?: true;
+  /** When the probe last saw a run end that succeeded. */
+  readonly publishedAt?: number;
 }
 
 /** The index the probe starts an owed sync on. */
@@ -175,11 +177,48 @@ async function watchRun(
     indexOwed ||= watched.indexOwed || !succeeded;
     log('publish-run-ended', { instance: id, succeeded });
   }
+  const publishedAt = succeeded ? now : state.publishedAt;
   return {
     ...(state.version === undefined ? {} : { version: state.version }),
     ...(state.startedAt === undefined ? {} : { startedAt: state.startedAt }),
     ...(indexOwed ? { indexOwed: true as const } : {}),
+    ...(publishedAt === undefined ? {} : { publishedAt }),
     governor: runEnded(governor, { succeeded, minutes: 0 }, now),
+  };
+}
+
+/**
+ * The probe's age, as content health and an outside monitor read it
+ * (ADR-053): when it last read Drive and when it last saw a publish
+ * succeed, each also as seconds ago, the runs that failed in a row, and
+ * whether one is going. A probe that is down starts nothing, so its age is
+ * the signal. Times and counts only.
+ */
+export interface PublisherStatus {
+  readonly checkedAt: string | null;
+  readonly checkedSecondsAgo: number | null;
+  readonly publishedAt: string | null;
+  readonly publishedSecondsAgo: number | null;
+  readonly failures: number;
+  readonly running: boolean;
+}
+
+export function publisherStatus(
+  state: PublisherProbeState | undefined,
+  now: number,
+): PublisherStatus {
+  const at = (time: number | undefined) =>
+    time === undefined ? null : new Date(time).toISOString();
+  const ago = (time: number | undefined) =>
+    time === undefined ? null : Math.max(0, Math.floor((now - time) / 1000));
+  const checked = state?.governor.lastCheckAt;
+  return {
+    checkedAt: at(checked),
+    checkedSecondsAgo: ago(checked),
+    publishedAt: at(state?.publishedAt),
+    publishedSecondsAgo: ago(state?.publishedAt),
+    failures: state?.governor.failures ?? 0,
+    running: state?.instance !== undefined,
   };
 }
 

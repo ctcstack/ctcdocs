@@ -16,6 +16,9 @@
 // The site's search asks the same KB_SEARCH instance whether MCP is on or
 // not, in place of Pagefind, and holds each reader to the SEARCH_LIMIT rate
 // limit: 30 searches a minute, counted in each Cloudflare location.
+//
+// It binds the environment's publisher as the PUBLISHER service, which has
+// no route of its own: the status routes report its probe's age.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs",
@@ -52,6 +55,12 @@
       ],
       "ai_search": [
         { "binding": "KB_SEARCH", "instance_name": "example-docs-search" },
+      ],
+      "services": [
+        {
+          "binding": "PUBLISHER",
+          "service": "example-docs-publisher-production",
+        },
       ],
       "ratelimits": [
         {

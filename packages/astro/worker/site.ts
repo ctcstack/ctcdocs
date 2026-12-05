@@ -26,6 +26,10 @@ import { searchFilter, type SearchFilter } from './agents/search-filter.js';
 import { publishDocuments } from './agents/publish.js';
 import { handle, type AgentContext, type StoreContent } from './handler.js';
 import { maintainState } from './insights/schedule.js';
+import {
+  readPublisherStatus,
+  type PublisherBinding,
+} from './publisher-status.js';
 import { MACHINE_KEYS_KEY } from './machine-keys.js';
 import type { SiteSearchContext } from './search/site-search.js';
 import { GoogleKeys } from './oidc.js';
@@ -68,6 +72,11 @@ export interface SiteEnv {
   readonly KB_DOCUMENTS?: DocumentStore;
   readonly KB_SEARCH?: AiSearch;
   readonly KB_STATE_DB?: StateDatabase;
+  /**
+   * A store project's publisher (ADR-053), bound as a service: the status
+   * route reports its probe's age.
+   */
+  readonly PUBLISHER?: PublisherBinding;
   /** A store project's limit on each reader's site searches (ADR-053). */
   readonly SEARCH_LIMIT?: {
     limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -256,6 +265,10 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
           : undefined,
         store,
         siteSearch: store ? siteSearchFor(env) : undefined,
+        publisherStatus:
+          store && env.PUBLISHER
+            ? () => readPublisherStatus(env.PUBLISHER as PublisherBinding)
+            : undefined,
         schedule: (write) => ctx.waitUntil(write),
       });
     },
