@@ -24,9 +24,8 @@ import {
   PLATFORM_ROUTE_HREFS,
   ROOT_FOLDER_LABEL,
 } from '@ctcstack/ctcdocs-core';
-import type { Element, ElementContent } from 'hast';
+import type { Element } from 'hast';
 import { toHtml } from 'hast-util-to-html';
-import { h, type Properties } from 'hastscript';
 
 import {
   googleDocsUrl,
@@ -48,6 +47,7 @@ import {
   TASK_PRIORITIES,
   type TaskPriority,
 } from './content-health-view.js';
+import { type Child, e } from './html-tree.js';
 import { starlightIcon as icon } from './starlight-icons.js';
 
 export interface ContentHealthInput {
@@ -61,48 +61,6 @@ export interface ContentHealthInput {
   readonly accessFindings: readonly AccessFinding[];
   /** The Drive folder the site reads; documents directly in it have no folder. */
   readonly rootFolderId: string | null;
-}
-
-type Child = ElementContent | string | null | undefined | readonly Child[];
-
-function flat(children: readonly Child[]): (ElementContent | string)[] {
-  return children.flatMap((child) =>
-    child === null || child === undefined
-      ? []
-      : Array.isArray(child)
-        ? flat(child as readonly Child[])
-        : [child as ElementContent | string],
-  );
-}
-
-const NODE_TYPES: ReadonlySet<unknown> = new Set([
-  'element',
-  'text',
-  'comment',
-]);
-
-/**
- * An element, as `h` makes one, whose children may nest to any depth and
- * leave out what a condition did not draw. Its second argument is its
- * properties unless it is a node: a button's `type` is a property.
- */
-function e(
-  selector: string,
-  first?: Properties | Child,
-  ...rest: Child[]
-): Element {
-  const props =
-    typeof first === 'object' &&
-    first !== null &&
-    !Array.isArray(first) &&
-    !NODE_TYPES.has((first as { type?: unknown }).type)
-      ? (first as Properties)
-      : undefined;
-  return h(
-    selector,
-    props ?? {},
-    flat(props ? rest : [first as Child, ...rest]),
-  );
 }
 
 /** A group this long starts folded, even under "Fix now". */

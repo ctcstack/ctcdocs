@@ -1296,7 +1296,7 @@ For a project in the store mode; a Git project keeps what it has.
         in a shell for admins only; each reads without script. In three
         pull requests: content health's body as a function, then the
         access review's, then the publisher's pages, the store build's
-        shells and the Worker's admins-only route. The first is in;
+        shells and the Worker's admins-only route. The first two are in;
   6. A project's move to the store, for a project that chooses it: the
      manifest seeded from Git and checked, both pipelines side by side and
      compared, the publisher's probe starting the GitHub sync beside its
