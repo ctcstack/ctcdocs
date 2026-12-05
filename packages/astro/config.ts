@@ -23,6 +23,7 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import type { AstroUserConfig } from 'astro';
 
+import { buildContentMode } from './lib/build-environment.js';
 import { PLATFORM_CODE_FRAMES } from './lib/code-frames.js';
 import { normalizeFolderName } from './lib/folder-anchor.js';
 import { remarkCodeLanguages } from './lib/remark-code-languages.js';
@@ -155,7 +156,7 @@ export function ctcdocsConfig(options: CtcdocsConfigOptions): AstroUserConfig {
    * map by the Worker (ADR-053); a generated sidebar or redirect map left
    * in its repository would build pages and links of their own.
    */
-  const store = site.content.mode === 'store';
+  const store = buildContentMode(site) === 'store';
   const generatedSidebar = store ? [] : normalizeSidebarLabels(options.sidebar);
   const redirects = store ? {} : options.redirects;
   const sidebar = [

@@ -70,9 +70,11 @@ export type {
 export { accessFindings } from './access-findings.js';
 export type { AccessFinding } from './access-findings.js';
 export {
+  contentModeOf,
   feedbackHref,
   fetchCharacterLimit,
   INSIGHTS_DEFAULTS,
+  keepsContentInStore,
   loadSiteConfiguration,
   MCP_DEFAULTS,
   parseSiteConfiguration,

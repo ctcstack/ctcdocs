@@ -34,6 +34,7 @@ import * as cheerio from 'cheerio';
 import { close, createIndex, type PagefindIndex } from 'pagefind';
 
 import { buildAgentCatalog } from './agent-catalog.js';
+import { buildContentMode } from './build-environment.js';
 import {
   buildAccessMap,
   canonicalSitePath,
@@ -447,7 +448,7 @@ export async function writeBuildOutput({
    * is open to every member. A store project searches its bucket through AI
    * Search (ADR-053), so its build writes no bundle.
    */
-  const store = site.content.mode === 'store';
+  const store = buildContentMode(site) === 'store';
   const files = new Map<string, FileClass>(Object.entries(map.files));
   const bundles: Record<string, string> = {};
   const bundleSizes: Record<string, number> = {};

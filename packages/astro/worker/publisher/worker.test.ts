@@ -52,8 +52,26 @@ describe('the publisher settings', () => {
 
   it('refuses a project that keeps its content in Git', () => {
     expect(() => publisherSettings(fixture, ENV)).toThrow(
-      'The publisher runs only for content.mode "store".',
+      'The publisher runs only for a project that keeps an environment in the store.',
     );
+  });
+
+  it('runs for a Git project moving an environment to the store first', () => {
+    const moving = {
+      ...fixture,
+      deployment: {
+        ...fixture.deployment,
+        environments: {
+          ...fixture.deployment.environments,
+          staging: {
+            url: 'https://docs-staging.example.com',
+            content: 'store',
+            bucket: 'example-docs-staging',
+          },
+        },
+      },
+    };
+    expect(publisherSettings(moving, ENV)).toMatchObject({ driveId: 'drive' });
   });
 
   it('names the invalid variables, never their values', () => {

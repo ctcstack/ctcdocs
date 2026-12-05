@@ -31,6 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 
 import {
+  contentModeOf,
   findProjectRoot,
   loadSiteConfiguration,
   PLATFORM_WORKERS,
@@ -234,8 +235,12 @@ async function loadProjectEnv(projectRoot) {
   }
 }
 
-/** The project's own Astro builds the site, as its build script does. */
-function buildSite(projectRoot) {
+/**
+ * The project's own Astro builds the site, as its build script does, for
+ * the environment named, so a Git project moving that environment to the
+ * store first gets its store build (ADR-053).
+ */
+function buildSite(projectRoot, environment) {
   const require = createRequire(join(projectRoot, 'package.json'));
   let astro;
   try {
@@ -251,6 +256,7 @@ function buildSite(projectRoot) {
   }
   execFileSync(process.execPath, [astro, 'build'], {
     cwd: projectRoot,
+    env: { ...process.env, CTCDOCS_ENVIRONMENT: environment },
     stdio: 'inherit',
   });
 }
@@ -278,14 +284,14 @@ export async function runStoreDev(argv, { cwd = process.cwd() } = {}) {
   const projectRoot = findProjectRoot(cwd);
   await loadProjectEnv(projectRoot);
   const site = loadSiteConfiguration(projectRoot);
-  if (site.content.mode !== 'store') {
-    throw new StoreDevError(
-      `${PROJECT_LAYOUT.configurationFile} keeps its content in Git; serve it with astro dev.`,
-    );
-  }
   if (!Object.hasOwn(site.deployment.environments, options.env)) {
     throw new StoreDevError(
       `--env names an environment of ${PROJECT_LAYOUT.configurationFile}: ${Object.keys(site.deployment.environments).sort().join(', ')}`,
+    );
+  }
+  if (contentModeOf(site, options.env) !== 'store') {
+    throw new StoreDevError(
+      `${PROJECT_LAYOUT.configurationFile} keeps the content of ${options.env} in Git; serve it with astro dev.`,
     );
   }
   const clientId = process.env[CLIENT_ID_VARIABLE];
@@ -305,7 +311,7 @@ export async function runStoreDev(argv, { cwd = process.cwd() } = {}) {
   });
 
   // Built once; a change to the project's components needs a restart.
-  buildSite(projectRoot);
+  buildSite(projectRoot, options.env);
 
   const directory = resolve(projectRoot, DEV_DIRECTORY);
   await mkdir(directory, { recursive: true });

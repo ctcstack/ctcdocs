@@ -135,6 +135,13 @@ pnpm exec ctcdocs-store-dev --env production
 file, `wrangler.jsonc` by default. After changing a component, stop it and
 run it again: it builds once.
 
+A Git project moving to the store serves the environment it moved first,
+such as `--env staging`. The command builds for the environment it
+serves, naming it in `CTCDOCS_ENVIRONMENT`, so that environment gets a
+store build while the project's own build stays in Git. Do not export
+that variable in your shell: any build that sees it is built for that
+environment.
+
 You sign in with Google for real, through a development OAuth client of
 your own, never the environment's: in the Google Cloud project, create a
 second **Web application** client as in

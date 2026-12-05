@@ -10,8 +10,10 @@ import {
 } from './ownership-markers.js';
 import { PROJECT_LAYOUT } from './project-layout.js';
 import {
+  contentModeOf,
   feedbackHref,
   fetchCharacterLimit,
+  keepsContentInStore,
   loadSiteConfiguration,
   parseSiteConfiguration,
 } from './site-configuration.js';
@@ -61,6 +63,7 @@ describe('parseSiteConfiguration', () => {
       hostname: 'docs.example.com',
       url: 'https://docs.example.com',
       visibility: 'private',
+      content: 'git',
     });
   });
 
@@ -110,6 +113,66 @@ describe('parseSiteConfiguration', () => {
     expect(() => parseSiteConfiguration(raw)).toThrow(/\.bucket/u);
   });
 
+  it('moves one environment of a Git project to the store first', () => {
+    const raw = validConfiguration();
+    environmentsOf(raw).development = {
+      url: 'https://docs-dev.example.com',
+      content: 'store',
+      bucket: 'example-docs-dev',
+    };
+    const parsed = parseSiteConfiguration(raw);
+
+    expect(parsed.content).toEqual({ mode: 'git' });
+    expect(parsed.deployment.environments.development).toMatchObject({
+      content: 'store',
+      bucket: 'example-docs-dev',
+    });
+    expect(parsed.deployment.environments.production.content).toBe('git');
+    expect(keepsContentInStore(parsed)).toBe(true);
+    expect(
+      keepsContentInStore(parseSiteConfiguration(validConfiguration())),
+    ).toBe(false);
+    expect(contentModeOf(parsed, undefined)).toBe('git');
+    expect(contentModeOf(parsed, 'production')).toBe('git');
+    expect(contentModeOf(parsed, 'development')).toBe('store');
+    expect(() => contentModeOf(parsed, 'staging')).toThrow(
+      /development, production/u,
+    );
+    expect(() => contentModeOf(parsed, 'constructor')).toThrow(
+      /No environment/u,
+    );
+  });
+
+  it.each([
+    [
+      'production in the store before the project',
+      'git',
+      'production',
+      'store',
+    ],
+    ['an environment back in Git', 'store', 'development', 'git'],
+    ['a mode it does not know', 'git', 'development', 'r2'],
+  ])('rejects %s', (_, mode, name, content) => {
+    const raw = validConfiguration();
+    raw.content = { mode };
+    for (const [environment, url] of [
+      ['development', 'https://docs-dev.example.com'],
+      ['production', 'https://docs.example.com'],
+    ] as const) {
+      const own = environment === name ? content : undefined;
+      environmentsOf(raw)[environment] = {
+        url,
+        ...(own === undefined ? {} : { content: own }),
+        ...(mode === 'store' || own === 'store'
+          ? { bucket: `example-docs-${environment}` }
+          : {}),
+      };
+    }
+    expect(() => parseSiteConfiguration(raw)).toThrow(
+      new RegExp(`environments\\.${name}\\.content`, 'u'),
+    );
+  });
+
   it.each([[{ mode: 'r2' }], [{ mode: 'git', bucket: 'x' }], ['store']])(
     'rejects content it does not know: %j',
     (content) => {
@@ -132,6 +195,7 @@ describe('parseSiteConfiguration', () => {
       hostname: 'docs.example.com',
       url: 'https://docs.example.com',
       visibility: 'public',
+      content: 'git',
     });
   });
 

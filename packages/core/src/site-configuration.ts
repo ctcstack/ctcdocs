@@ -152,8 +152,13 @@ export interface DeploymentEnvironmentConfiguration {
   /** Who may read this environment. Defaults to `private`. */
   readonly visibility: DeploymentVisibility;
   /**
-   * The R2 bucket the environment's content is kept in, in the store mode
-   * only (ADR-053). Each environment has its own.
+   * Where this environment's content is kept: the project's mode, or the
+   * store for an environment a Git project moves first (ADR-053).
+   */
+  readonly content: ContentMode;
+  /**
+   * The R2 bucket the environment's content is kept in, for an environment
+   * in the store only (ADR-053). Each environment has its own.
    */
   readonly bucket?: string;
 }
@@ -985,6 +990,67 @@ function optionalVisibility(
 /** An R2 bucket's name, as Cloudflare allows one. */
 const BUCKET_NAME = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/u;
 
+/**
+ * Where an environment's content is kept. A store project keeps every
+ * environment's there. A Git project may move environments other than
+ * production first, to run the store beside its Git site until the project
+ * moves (ADR-053); production moves with `content.mode`.
+ */
+function environmentContent(
+  source: Record<string, unknown>,
+  path: string,
+  name: string,
+  mode: ContentMode,
+): ContentMode {
+  const value = source.content;
+  if (value === undefined) {
+    return mode;
+  }
+  if (value !== 'git' && value !== 'store') {
+    fail(`${path}.content`, 'must be "git" or "store"');
+  }
+  if (mode === 'store' && value === 'git') {
+    fail(`${path}.content`, 'must be "store" when content.mode is "store"');
+  }
+  if (name === 'production' && value !== mode) {
+    fail(
+      `${path}.content`,
+      'follows content.mode: production moves to the store with the project',
+    );
+  }
+  return value;
+}
+
+/**
+ * Where the content of a build or deploy for `environment` is kept, or the
+ * project's mode when it names none, as a project's own checks build.
+ */
+export function contentModeOf(
+  site: SiteConfiguration,
+  environment: string | undefined,
+): ContentMode {
+  if (environment === undefined) {
+    return site.content.mode;
+  }
+  const environments = site.deployment.environments;
+  const configured = Object.hasOwn(environments, environment)
+    ? environments[environment]
+    : undefined;
+  if (configured === undefined) {
+    throw new SiteConfigurationError(
+      `No environment ${JSON.stringify(environment)} in ${PROJECT_LAYOUT.configurationFile}: ${Object.keys(environments).sort().join(', ')}.`,
+    );
+  }
+  return configured.content;
+}
+
+/** Whether any environment keeps its content in the store. */
+export function keepsContentInStore(site: SiteConfiguration): boolean {
+  return Object.values(site.deployment.environments).some(
+    (environment) => environment.content === 'store',
+  );
+}
+
 function environments(
   source: Record<string, unknown>,
   mode: ContentMode,
@@ -1015,10 +1081,14 @@ function environments(
       );
     }
     hostnames.set(url.host, name);
+    const content = environmentContent(environmentSource, path, name, mode);
     const bucket = environmentSource.bucket;
-    if (mode === 'git') {
+    if (content === 'git') {
       if (bucket !== undefined) {
-        fail(`${path}.bucket`, 'is set only when content.mode is "store"');
+        fail(
+          `${path}.bucket`,
+          'is set only for an environment whose content is in the store',
+        );
       }
     } else {
       if (typeof bucket !== 'string' || !BUCKET_NAME.test(bucket)) {
@@ -1040,6 +1110,7 @@ function environments(
       hostname: url.host,
       url: url.origin,
       visibility,
+      content,
       ...(typeof bucket === 'string' ? { bucket } : {}),
     };
   }

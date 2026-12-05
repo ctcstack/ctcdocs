@@ -16,7 +16,7 @@
  * serve would send agents to a 404.
  */
 import type { CorpusDocument } from '../../lib/corpus';
-import { siteConfiguration } from '../../lib/project';
+import { siteConfiguration, storeBuild } from '../../lib/project';
 
 type Props = { documents: CorpusDocument[] };
 
@@ -29,10 +29,9 @@ const isPrivate =
  * may read, so it describes every entry; a Git project's one index holds
  * back the description of a document not every member reads (ADR-053).
  */
-const indexes =
-  siteConfiguration.content.mode === 'store'
-    ? 'it lists every document its reader may read, in the order the navigation shows them, with the address of its Markdown version, and describes each one.'
-    : 'it lists every document in the order the navigation shows them, with the address of its Markdown version, and describes each document every member may read.';
+const indexes = storeBuild
+  ? 'it lists every document its reader may read, in the order the navigation shows them, with the address of its Markdown version, and describes each one.'
+  : 'it lists every document in the order the navigation shows them, with the address of its Markdown version, and describes each document every member may read.';
 ---
 
 <section aria-labelledby="home-agents" class="agents">

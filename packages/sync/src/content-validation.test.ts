@@ -364,6 +364,33 @@ describe('repository content validation', () => {
       ).toEqual([]);
     });
 
+    it('is checked too in a Git project moving an environment first', async () => {
+      const root = await createProject();
+      const moving = createSyncContext(
+        root,
+        parseSiteConfiguration({
+          ...TEST_SITE_CONFIGURATION_INPUT,
+          deployment: {
+            ...TEST_SITE_CONFIGURATION_INPUT.deployment,
+            environments: {
+              ...TEST_SITE_CONFIGURATION_INPUT.deployment.environments,
+              staging: {
+                url: 'https://docs-staging.example.com',
+                content: 'store',
+                bucket: 'example-docs-staging',
+              },
+            },
+          },
+        }),
+      );
+
+      const result = await validateRepositoryContent(moving);
+
+      expect(scanErrors(result.errors)).toEqual([
+        expect.stringContaining('.gitleaksignore is missing'),
+      ]);
+    });
+
     it('reports a configuration the port refuses, by what it refuses', async () => {
       const root = await createProject({
         gitleaks: '[extend]\npath = "other.toml"\n',

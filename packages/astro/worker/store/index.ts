@@ -49,14 +49,23 @@ interface StoreEnv extends SiteEnv {
 }
 
 /**
- * A Git project's configuration bundled with this entry would serve an
- * empty store, 503 for every address the build does not list; it fails at
- * load instead, so the deploy that bundles it fails.
+ * A configuration with no environment in the store, bundled with this
+ * entry, would serve an empty store, 503 for every address the build does
+ * not list; it fails at load instead, so the deploy that bundles it fails.
+ * A Git project moving one environment first names it (ADR-053).
  */
-const mode = (configuration as { content?: { mode?: unknown } }).content?.mode;
-if (mode !== 'store') {
+const raw = configuration as {
+  content?: { mode?: unknown };
+  deployment?: { environments?: Record<string, { content?: unknown }> };
+};
+if (
+  raw.content?.mode !== 'store' &&
+  !Object.values(raw.deployment?.environments ?? {}).some(
+    (environment) => environment.content === 'store',
+  )
+) {
   throw new Error(
-    'The store site Worker serves a project whose content.mode is "store".',
+    'The store site Worker serves a project that keeps an environment in the store.',
   );
 }
 

@@ -17,7 +17,15 @@ import {
   loadSiteConfiguration,
 } from '@ctcstack/ctcdocs-core';
 
+import { buildContentMode } from './build-environment.js';
+
 export const siteConfiguration = loadSiteConfiguration(findProjectRoot());
+
+/**
+ * Whether this build is a store build: its environment's documents are in
+ * a bucket the site Worker reads (ADR-053), not in the build.
+ */
+export const storeBuild = buildContentMode(siteConfiguration) === 'store';
 
 /** Ownership marker of generated Markdown, stripped from the published form. */
 export const markdownOwnershipHeader =
