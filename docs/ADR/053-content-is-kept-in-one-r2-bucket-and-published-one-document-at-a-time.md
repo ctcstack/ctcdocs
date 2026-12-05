@@ -454,7 +454,8 @@ two.
    ADR-050 does not list, written after the commit, never in a request's
    path, holding no text and no reader, and kept 90 days. A document
    counts as changed when the new manifest holds it at a Drive version the
-   previous did not; one rendered again or moved was not edited. The step
+   previous did not; one rendered again or moved was not edited, and a
+   store's first state, which replaced none, records nothing. The step
    reads both manifests by the pointer, whose commit time it records, so
    what a Workflow keeps of it stays a word, whatever the corpus's size. It
    writes in one transaction, keeps the row a replayed step already wrote,

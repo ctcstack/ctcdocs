@@ -810,18 +810,19 @@ async function route(
     if (!isAdmin(map, reader)) {
       return noStore(new Response('Forbidden', { status: 403 }));
     }
+    // The publisher may take its whole timeout: ask it beside the keys.
+    const [keys, publisher] = await Promise.all([
+      context.machineKeys(),
+      context.publisherStatus?.(),
+    ]);
     const directory = directoryStatus(
       map,
       snapshot,
-      parseMachineKeys(await context.machineKeys()),
+      parseMachineKeys(keys),
       now,
     );
     return noStore(
-      Response.json(
-        context.publisherStatus
-          ? { ...directory, publisher: await context.publisherStatus() }
-          : directory,
-      ),
+      Response.json(publisher ? { ...directory, publisher } : directory),
     );
   }
 

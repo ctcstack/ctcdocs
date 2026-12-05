@@ -10,7 +10,8 @@ All three packages share a version and are released together.
   publish, the publisher's Workflow records one row per document it
   edited in the `publish_records` table of `KB_STATE_DB` (migration
   `0002_publish_records.sql`): the short ID, when Drive says it was edited
-  and when the publish committed. Rows expire after 90 days with each
+  and when the publish committed; a store's first publish records
+  nothing. Rows expire after 90 days with each
   write, and a failed write is logged and dropped without failing the run.
   The publisher answers its probe's age at `/status`, and a store
   project's site Worker, binding it as the `PUBLISHER` service, answers it

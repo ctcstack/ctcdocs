@@ -533,11 +533,6 @@ function sortedHolds(holds: Record<string, HeldDocument>): Holds {
   );
 }
 
-/**
- * Steps 4 to 6: assemble the manifest, the map and `md/`, check them apart
- * from the assembly, and write them, moving the pointer. The run's files stay
- * until `finishPublish`, so this step can run again after a failure.
- */
 /** A document a publish changed: its short ID, and its edit in Drive. */
 export interface PublishedEdit {
   readonly shortId: string;
@@ -566,6 +561,11 @@ export function publishedEdits(
     .sort((a, b) => a.shortId.localeCompare(b.shortId));
 }
 
+/**
+ * Steps 4 to 6: assemble the manifest, the map and `md/`, check them apart
+ * from the assembly, and write them, moving the pointer. The run's files stay
+ * until `finishPublish`, so this step can run again after a failure.
+ */
 export async function writePublish(input: {
   readonly bucket: StoreBucket;
   readonly settings: PublisherSettings;
@@ -815,14 +815,16 @@ export type RecordOutcome = 'written' | 'dropped' | 'unchanged' | 'off';
 
 /**
  * The edits the committed state carries over the one it replaced, and when
- * it was committed: both read from the pointer, so a step's output stays
+ * it was committed, or nothing for a store's first state: both read from the pointer, so a step's output stays
  * a count whatever the number of documents.
  */
 async function committedEdits(
   bucket: StoreBucket,
 ): Promise<{ edits: PublishedEdit[]; publishedAt: string } | undefined> {
   const found = await readPointer(bucket);
-  if (!found) {
+  // A store's first state replaced none: its documents were published, not
+  // edited, and recording them all would read as the whole corpus edited.
+  if (!found?.pointer.previous) {
     return undefined;
   }
   const { current, previous } = found.pointer;
@@ -831,7 +833,7 @@ async function committedEdits(
       .documents;
   return {
     edits: publishedEdits(
-      previous ? await documentsOf(previous.manifest) : {},
+      await documentsOf(previous.manifest),
       await documentsOf(current.manifest),
     ),
     publishedAt: current.since,
