@@ -1,40 +1,17 @@
 ---
 /**
- * What people could not find (ADR-051): the content health page's section
- * for the latest weekly insights report, which only admins may read.
+ * What people could not find (ADR-051): the script that fills the content
+ * health page's section for the latest weekly insights report, which only
+ * admins may read.
  *
- * The page is built without it: the section is an empty, hidden frame, and
- * the browser fills it from the Worker's admins-only route. Anyone else, the
- * Worker refuses, and the section stays hidden; so it does without script,
- * and on a deployment whose Worker does not answer. Queries are what readers
- * typed, so they are set as text, never as markup.
+ * The page is drawn without it (`contentHealthBody`): the section is an
+ * empty, hidden frame, and the browser fills it from the Worker's
+ * admins-only route. Anyone else, the Worker refuses, and the section stays
+ * hidden; so it does without script, and on a deployment whose Worker does
+ * not answer. Queries are what readers typed, so they are set as text,
+ * never as markup.
  */
 ---
-
-<insights-report>
-  <section
-    class="health-tier"
-    id="not-found"
-    aria-labelledby="not-found-title"
-    hidden
-    data-insights
-  >
-    <h2 id="not-found-title">
-      <span>What people could not find</span>
-    </h2>
-    <p class="health-lede" data-lede></p>
-    <p class="health-notice" data-partial hidden></p>
-    <ul class="health-folders" data-groups></ul>
-    <div data-unread hidden>
-      <h3 class="health-block-heading">Found, but not opened</h3>
-      <p class="health-lede">
-        Documents searches returned often and assistants seldom read: their
-        title or first lines may not say what they hold.
-      </p>
-      <ul class="health-folders" data-unread-list></ul>
-    </div>
-  </section>
-</insights-report>
 
 <script>
   /**
