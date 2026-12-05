@@ -2,7 +2,7 @@
 
 All three packages share a version and are released together.
 
-## Unreleased
+## 0.33.0
 
 ### Added
 
@@ -420,6 +420,18 @@ All three packages share a version and are released together.
   the commit and `validate` checked only each file's own path, so a pattern
   such as `^src/content$` exempted generated pages without a word; both now
   check the folders above a file as well.
+
+### Upgrade note
+
+A Git project: bump the packages and the workflow pins, and deploy. Its site
+is built and served as before, and with `KB_STATE_DB` bound the next
+deployment applies the new migration, `0002_publish_records.sql`, whose
+table only a store project writes.
+
+`content.mode: store` is new and opt-in: a project keeps `git` unless it
+sets it, and a store project follows
+[ADR-053](docs/ADR/053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
+for its bucket, publisher Worker and site Worker.
 
 ## 0.32.2
 
