@@ -1151,7 +1151,7 @@ describe('a deployment anyone may read', () => {
       staging: { ...staging, r2_buckets: production.r2_buckets },
     });
     expect(await errorsFor()).toContain(
-      `the production and staging environments share the ${PLATFORM_WORKERS.documentsBinding} bucket documents-production`,
+      'the production and staging environments share the R2 bucket documents-production',
     );
 
     await write({

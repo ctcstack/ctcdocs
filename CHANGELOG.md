@@ -6,6 +6,19 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **Validation checks an environment in the store (ADR-053).** Its site
+  Worker is configured in `wrangler.jsonc`, where a Git project's moving
+  environment names the store's site Worker as its own `main` and the file
+  aliases the site configuration; validation requires its configured bucket
+  as `CONTENT`, the AI Search instance, its publisher as the `PUBLISHER`
+  service and the `SEARCH_LIMIT` rate limit. `wrangler.publisher.jsonc` is
+  required and checked: an environment for exactly each one in the store,
+  with the site's bucket, instance and database, a Workflow named for the
+  environment, the probe's Durable Object and migration, and no key in its
+  variables. Two environments may not share an R2 bucket of either kind.
+  The fixture project now moves its staging environment to the store, and
+  CI dry-runs its deploy.
+
 - **A Git project moves one environment to the store first (ADR-053).** An
   environment other than production may say `"content": "store"` and name
   its bucket while the project stays in Git, so the store runs beside the

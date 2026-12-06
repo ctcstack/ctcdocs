@@ -1406,8 +1406,9 @@ For a project in the store mode; a Git project keeps what it has.
      3. the moving environment: a Git project's environment other than
         production in the store, built as a store build for it, which is
         in; then the checks of its store site Worker's and publisher's
-        Wrangler files, and its deploy in the platform's deploy
-        workflow. Its publisher's probe starts its own Workflow, and
+        Wrangler files, the site's in the one `wrangler.jsonc`, where the
+        environment names its own `main`, which are in; then its deploy in
+        the platform's deploy workflow. Its publisher's probe starts its own Workflow, and
         production's goes on starting the GitHub sync, so no probe starts
         both;
      4. the switch, then a repository without content or its history, and
