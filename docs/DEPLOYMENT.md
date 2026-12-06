@@ -129,6 +129,27 @@ otherwise approved:
 7. In the Worker settings, confirm `workers.dev` and Preview URLs are disabled
    for both Workers.
 
+### Bootstrap an environment in the store
+
+An environment in the store is bootstrapped the same way, with its
+resources from
+[Cloudflare setup](CLOUDFLARE_SETUP.md#an-environment-in-the-store) and
+three more steps. Before deploying the site Worker in step 2, deploy the
+publisher, which the site binds:
+
+```bash
+pnpm exec wrangler deploy --config wrangler.publisher.jsonc --env staging
+CTCDOCS_ENVIRONMENT=staging pnpm build
+pnpm exec wrangler deploy --env staging
+```
+
+With step 3, put the publisher's `PUBLISHER_DRIVE_KEY`, and, for a
+project moving to the store, seed the empty bucket from the repository's
+Git manifest before the first publish. The probe starts that publish
+within five minutes; until it commits, the site answers 503 for a
+document. Then check the move with `ctcdocs-compare-store --bucket
+<bucket>` ([Local development](LOCAL_DEVELOPMENT.md#comparing-the-two-pipelines-during-a-move)).
+
 A deployment that stood behind Cloudflare Access moves off it in the order
 [Cloudflare setup](CLOUDFLARE_SETUP.md#moving-a-deployment-off-cloudflare-access)
 gives, never by detaching Access first.
@@ -238,6 +259,16 @@ directory Worker goes first: it only reads more groups, so the site
 is never ahead of the groups it names, and if it cannot be deployed the site is
 left as it was. Every version of a gated deployment — any environment private
 — is tagged `ctcdocs-gate-v1`.
+
+An environment that keeps its content in the store
+([ADR-053](ADR/053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md))
+is deployed by the same call. The build names the environment in
+`CTCDOCS_ENVIRONMENT`, so it is a store build, without the corpus a project
+moving to the store still has; the publisher, from
+`wrangler.publisher.jsonc`, is deployed after the migrations and before the
+site Worker, which binds it as a service; and the environment needs no
+corpus in the repository to deploy. A new publisher version starts a run at
+its probe's next tick. A rollback restores the site Worker only.
 
 ## The anonymous probe
 

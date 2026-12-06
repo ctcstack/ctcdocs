@@ -16,6 +16,12 @@ name: CTCDocs project deployment
 # A caller deploying a commit that project-sync.yml produced passes its
 # `candidate_sha` with `candidate_verified: true`: the sync job ran the same
 # gate on that exact tree before committing it, so the gate is not run twice.
+#
+# An environment that keeps its content in the store (ADR-053) is built as
+# a store build and deployed with its publisher, which the site Worker binds
+# as a service and so goes first; its documents are in its bucket, not in
+# the deployment. A Git project moving to the store deploys its moving
+# environment the same way, from the same call.
 
 on:
   workflow_call:
@@ -75,13 +81,18 @@ jobs:
           ref: ${{ inputs.candidate_sha || github.sha }}
           persist-credentials: false
 
+      # An environment in the store reads its documents from its bucket, so
+      # it deploys without a corpus in the repository.
       - name: Detect a synchronized corpus
         id: check
+        env:
+          WRANGLER_ENVIRONMENT: ${{ inputs.wrangler_environment }}
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -f data/sync-manifest.json ]]; then
+          content="$(jq -er --arg env "${WRANGLER_ENVIRONMENT}" '.deployment.environments[$env].content // .content.mode // "git"' site.config.json)"
+          if [[ -f data/sync-manifest.json || "${content}" == "store" ]]; then
             echo "present=true" >> "${GITHUB_OUTPUT}"
           else
             echo "present=false" >> "${GITHUB_OUTPUT}"
@@ -343,6 +354,7 @@ jobs:
           {
             echo "worker=$(jq -er '.deployment.workerName' site.config.json)"
             echo "url=$(jq -er --arg env "${WRANGLER_ENVIRONMENT}" '.deployment.environments[$env].url' site.config.json)"
+            echo "content=$(jq -er --arg env "${WRANGLER_ENVIRONMENT}" '.deployment.environments[$env].content // .content.mode // "git"' site.config.json)"
           } >> "${GITHUB_OUTPUT}"
 
       - name: Install pnpm
@@ -389,8 +401,12 @@ jobs:
           restore-keys: |
             ctcdocs-astro-assets-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
+      # Built for the environment it deploys: an environment in the store
+      # gets a store build, without the corpus a moving project still has.
       - name: Build static assets from the verified commit
         if: steps.current.outputs.superseded != 'true'
+        env:
+          CTCDOCS_ENVIRONMENT: ${{ inputs.wrangler_environment }}
         run: pnpm build
 
       # The scheduled Worker that keeps the directory snapshot (ADR-040),
@@ -467,6 +483,40 @@ jobs:
             sleep "${delay}"
           done
 
+      # The publisher of an environment in the store (ADR-053), after the
+      # database it records each publish in has its migrations, and before
+      # the site Worker, which binds it as a service. A new version starts
+      # a run at its probe's next tick, so the bucket follows the deploy.
+      - name: Deploy the publisher
+        if: steps.current.outputs.superseded != 'true' && steps.target.outputs.content == 'store'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DEPLOY_COMMIT: ${{ inputs.candidate_sha || github.sha }}
+          WRANGLER_ENVIRONMENT: ${{ inputs.wrangler_environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for attempt in 1 2 3
+          do
+            if pnpm exec wrangler deploy --config wrangler.publisher.jsonc \
+              --env "${WRANGLER_ENVIRONMENT}" \
+              --message "GitHub commit ${DEPLOY_COMMIT}"
+            then
+              exit 0
+            fi
+
+            if [[ "${attempt}" == "3" ]]; then
+              echo "::error::The publisher failed to deploy after ${attempt} attempts; the site Worker was not deployed."
+              exit 1
+            fi
+
+            delay=$((attempt * 15))
+            echo "::warning::Publisher deployment attempt ${attempt} failed; retrying in ${delay}s."
+            sleep "${delay}"
+          done
+
       - name: Deploy with Wrangler
         if: steps.current.outputs.superseded != 'true'
         env:
@@ -511,6 +561,7 @@ jobs:
           DEPLOY_COMMIT: ${{ inputs.candidate_sha || github.sha }}
           SITE_URL: ${{ steps.target.outputs.url }}
           WORKER_NAME: ${{ steps.target.outputs.worker }}
+          CONTENT: ${{ steps.target.outputs.content }}
           WRANGLER_ENVIRONMENT: ${{ inputs.wrangler_environment }}
           SUPERSEDED: ${{ steps.current.outputs.superseded }}
         run: |
@@ -526,6 +577,9 @@ jobs:
             echo "## Deployment"
             echo
             echo "- Worker: \`${WORKER_NAME}-${WRANGLER_ENVIRONMENT}\`"
+            if [[ "${CONTENT}" == "store" ]]; then
+              echo "- Content: the store, published by \`${WORKER_NAME}-publisher-${WRANGLER_ENVIRONMENT}\`"
+            fi
             echo "- Hostname: ${SITE_URL}"
             echo "- Commit: \`${DEPLOY_COMMIT}\`"
             echo "- Public workers.dev hostname: disabled"
