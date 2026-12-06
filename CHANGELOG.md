@@ -2,7 +2,7 @@
 
 All three packages share a version and are released together.
 
-## Unreleased
+## 0.34.0
 
 ### Added
 
@@ -56,6 +56,14 @@ All three packages share a version and are released together.
   keeps on the machine; the store suite runs it over the fixture and
   expects none. The library functions are `comparePipelines`, `gitSide`
   and `storeSide` in `@ctcstack/ctcdocs-sync`.
+
+### Upgrade note
+
+A Git project: bump the packages and the workflow pins, and deploy; nothing
+else changes. To move an environment to the store first, give it
+`"content": "store"` and its `bucket`, add its environment to
+`wrangler.jsonc` and `wrangler.publisher.jsonc` as `fixtures/project` does,
+and follow "Bootstrap an environment in the store" in DEPLOYMENT.md.
 
 ## 0.33.0
 
