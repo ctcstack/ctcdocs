@@ -12,6 +12,11 @@ All three packages share a version and are released together.
   `no-store`, and the Git page's front matter, which a store's Markdown does
   not have. It now checks a store environment for its title instead, and
   accepts `no-store` as stricter than `private`.
+- **`ctcdocs-compare-store` knows an image in a complex table by its bytes
+  (ADR-053).** It mapped each pipeline's image URLs only in Markdown images,
+  so a document whose raw HTML table held an `img` was reported as a content
+  difference on every run. It now maps an `img` element's source in raw
+  HTML the same way.
 
 ## 0.34.1
 

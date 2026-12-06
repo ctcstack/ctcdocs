@@ -14,6 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 
+import * as cheerio from 'cheerio';
 import type { Nodes, Root } from 'mdast';
 
 import type { SyncedDocumentRecord, SyncManifest } from '../manifest.js';
@@ -104,8 +105,9 @@ function sameReaders(
 }
 
 /**
- * The tree of `markdown` with positions dropped and each image's URL
- * replaced by what `image` makes of it, or `undefined` when one is unknown.
+ * The tree of `markdown` with positions dropped and each image's URL, in
+ * Markdown or in raw HTML, replaced by what `image` makes of it, or
+ * `undefined` when one is unknown.
  */
 async function canonicalTree(
   markdown: string,
@@ -122,6 +124,18 @@ async function canonicalTree(
         unknown = true;
       }
       copy.url = known ?? node.url;
+    }
+    if (node.type === 'html') {
+      // A complex table is raw HTML, and its images are `img` elements.
+      const $ = cheerio.load(node.value, null, false);
+      for (const element of $('img[src]').toArray()) {
+        const known = await image($(element).attr('src') ?? '');
+        if (known === undefined) {
+          unknown = true;
+        }
+        $(element).attr('src', known ?? '');
+      }
+      copy.value = $.html();
     }
     if ('children' in node) {
       const children: unknown[] = [];

@@ -138,7 +138,10 @@ describe('the comparison of the two pipelines', () => {
     ).toEqual([]);
   });
 
-  it("knows each pipeline's images by their bytes", async () => {
+  /** The store side with doc-a's text replaced, naming one image. */
+  async function storedWithImage(
+    text: (key: string) => string,
+  ): Promise<{ base: StoreSide; store: StoreSide; image: Uint8Array }> {
     const store = await published();
     const image = new TextEncoder().encode('png bytes');
     const key = fileKey('doc-a', sha256(image), 'png');
@@ -146,28 +149,48 @@ describe('the comparison of the two pipelines', () => {
     if (!alpha) {
       throw new Error('The base case changed.');
     }
-    const text = `# Alpha\n\n![A panel](/${key})\n`;
     const textKey = 'text/stored-alpha';
-    const withImage: StoreSide = {
-      manifest: {
-        ...store.manifest,
-        documents: {
-          ...store.manifest.documents,
-          'doc-a': {
-            ...alpha,
-            contentHash: `sha256:${'2'.repeat(64)}`,
-            objects: { ...alpha.objects, text: textKey, files: [key] },
+    return {
+      base: store,
+      image,
+      store: {
+        manifest: {
+          ...store.manifest,
+          documents: {
+            ...store.manifest.documents,
+            'doc-a': {
+              ...alpha,
+              contentHash: `sha256:${'2'.repeat(64)}`,
+              objects: { ...alpha.objects, text: textKey, files: [key] },
+            },
           },
-        },
-      } satisfies PublishedManifest,
-      readText: (wanted) =>
-        Promise.resolve(
-          wanted === textKey ? new TextEncoder().encode(text) : undefined,
-        ),
+        } satisfies PublishedManifest,
+        readText: (wanted) =>
+          Promise.resolve(
+            wanted === textKey
+              ? new TextEncoder().encode(text(key))
+              : undefined,
+          ),
+      },
     };
+  }
+
+  it.each([
+    ['Markdown', (url: string) => `# Alpha\n\n![A panel](${url})\n`],
+    [
+      'a raw HTML table',
+      (url: string) =>
+        `# Alpha\n\n<table><tbody><tr><td>A panel <img alt="" src="${url}"></td></tr></tbody></table>\n`,
+    ],
+  ])("knows each pipeline's images in %s by their bytes", async (_, page) => {
+    const {
+      base,
+      store: withImage,
+      image,
+    } = await storedWithImage((key) => page(key));
     const gitUrl = '../../assets/generated/doc-a/image-001.png';
-    const body = `# Alpha\n\n![A panel](${gitUrl})\n`;
-    const manifest = gitManifestOf(store.manifest);
+    const body = page(gitUrl);
+    const manifest = gitManifestOf(base.manifest);
 
     expect(
       await comparePipelines(
