@@ -62,7 +62,7 @@ export const CASES: Record<string, StoreCase> = {
           '# Plain guide',
           '',
           `Read [the linked guide](${LINKED}), [another](${UNPUBLISHED}),`,
-          `[a page](${SITE_ORIGIN}/guides/missing/) and [the web](https://example.org/).`,
+          `[a page](${SITE_ORIGIN}/guides/missing/), [the site](${SITE_ORIGIN}/) and [the web](https://example.org/).`,
           '',
         ].join('\n'),
       ),

@@ -14,6 +14,12 @@ All three packages share a version and are released together.
   `wrangler.publisher.jsonc` also raises the publisher's CPU time to five
   minutes with a top-level `limits`, which every environment inherits.
 
+- **A link to the site's root no longer stops a store project's publish
+  (ADR-053).** The publisher recorded it among a document's links to
+  addresses as an empty address, which the manifest refuses, so a document
+  linking to the home page stopped the run's write. The root is never an
+  item's address, and is no longer recorded.
+
 ### Upgrade note
 
 A project in the store: bump the packages and the workflow pins, and add
