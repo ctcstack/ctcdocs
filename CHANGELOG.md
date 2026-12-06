@@ -2,6 +2,24 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **A full publish no longer runs out of the publisher's CPU time and
+  memory (ADR-053).** Every step of a Workflow runs in one isolate, and the
+  publisher started all of a run's document steps at once: a first publish
+  of a few hundred documents exceeded the Worker's CPU time and then its
+  128 MB. It now runs two at a time. `fixtures/project`'s
+  `wrangler.publisher.jsonc` also raises the publisher's CPU time to five
+  minutes with a top-level `limits`, which every environment inherits.
+
+### Upgrade note
+
+A project in the store: bump the packages and the workflow pins, and add
+`"limits": { "cpu_ms": 300000 }` at the top level of
+`wrangler.publisher.jsonc`, as `fixtures/project` does.
+
 ## 0.34.0
 
 ### Added

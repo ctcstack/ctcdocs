@@ -37,6 +37,7 @@ import {
   type PublishIndex,
   type PublishRecords,
   PublishStepError,
+  DOCUMENT_CONCURRENCY,
   runPublish,
   writePublish,
 } from './run.js';
@@ -93,6 +94,38 @@ const shortIdOf = (
 ) => manifest.documents[fileId]?.shortId;
 
 describe('a publish run', () => {
+  it('runs at most DOCUMENT_CONCURRENCY document steps at once', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    let running = 0;
+    let most = 0;
+    const steps = {
+      do: async <T>(name: string, step: () => Promise<T>): Promise<T> => {
+        if (!name.startsWith('document ')) {
+          return step();
+        }
+        running += 1;
+        most = Math.max(most, running);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          return await step();
+        } finally {
+          running -= 1;
+        }
+      },
+    };
+    const result = await runPublish(steps, {
+      bucket,
+      drive: caseDrive(BASE_CASE),
+      settings: SETTINGS,
+      runId: 'run-1',
+      scan: SCAN,
+      now: () => NOW,
+    });
+
+    expect(result).toMatchObject({ committed: true, documents: 3 });
+    expect(most).toBe(DOCUMENT_CONCURRENCY);
+  });
+
   it('publishes every document into an empty bucket, one step each', async () => {
     const bucket = memoryStoreBucket(() => NOW);
     const { result, steps, exported } = await run(bucket, BASE_CASE);
