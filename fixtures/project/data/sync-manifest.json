@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "converterVersion": "hybrid-v4",
+  "converterVersion": "hybrid-v5",
   "normalizerVersion": "remark-html-v3",
   "driveId": "fixture-drive",
   "rootFolderId": "folder-root",
