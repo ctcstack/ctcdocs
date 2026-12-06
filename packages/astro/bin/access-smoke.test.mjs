@@ -419,6 +419,43 @@ test('a private run needs a machine key or an Access service token', async () =>
   );
 });
 
+test('post-deploy checks a store environment without Pagefind, with Markdown kept from every cache', async () => {
+  const storeSite = {
+    ...siteConfig,
+    deployment: {
+      environments: {
+        production: {
+          hostname: 'docs.example.com',
+          visibility: 'private',
+          content: 'store',
+        },
+      },
+    },
+  };
+  const { fetchImplementation, requested } = deployedProduction({
+    missingPaths: (path) => path === '/pagefind/pagefind.js',
+  });
+  await verifyPostDeploy(
+    postDeployOptions(
+      async (url, init) => {
+        const response = await fetchImplementation(url, init);
+        if (init.headers && new URL(url).pathname.endsWith('.md')) {
+          return new Response('# Guide\n\nText.\n', {
+            headers: {
+              'content-type': 'text/markdown; charset=utf-8',
+              'cache-control': 'no-store',
+              'x-robots-tag': 'noindex',
+            },
+          });
+        }
+        return response;
+      },
+      { site: storeSite, propagationTimeoutMs: 0 },
+    ),
+  );
+  assert.ok(!requested.includes('/pagefind/pagefind.js'));
+});
+
 test('post-deploy refuses Markdown served without its privacy headers', async () => {
   const { fetchImplementation } = deployedProduction();
   await assert.rejects(
