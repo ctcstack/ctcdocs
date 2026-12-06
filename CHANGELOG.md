@@ -2,6 +2,17 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Changed
+
+- **Setting up a site starts in the store (ADR-053).** `docs/NEW_PROJECT.md`
+  now sets up a private store project from nothing: one table of names drawn
+  from the Worker name, a values sheet that says where each ID and key goes,
+  the Google identities, the Cloudflare resources, the three Wrangler files,
+  the first deploy in order, the GitHub environments and workflows, and what
+  to do when a step fails. The Git guide moved to `docs/NEW_PROJECT_GIT.md`.
+
 ## 0.34.4
 
 ### Fixed

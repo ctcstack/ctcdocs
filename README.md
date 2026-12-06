@@ -134,6 +134,7 @@ In the order a new deployment needs them:
 | Document                                                 | What it answers                                                                |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | [Setting up a site](docs/NEW_PROJECT.md)                 | Every step from nothing to a live site, and where each key and ID goes         |
+| [Setting up a site in Git](docs/NEW_PROJECT_GIT.md)      | The same for a site that keeps its content in its repository                   |
 | [Configuration](docs/CONFIGURATION.md)                   | Every key of `site.config.json`, and what is deliberately not in it            |
 | [Google Workspace setup](docs/GOOGLE_WORKSPACE_SETUP.md) | The read-only identities: synchronization, sign-in, and the directory reader   |
 | [Cloudflare setup](docs/CLOUDFLARE_SETUP.md)             | The Workers, their secrets, custom domains, and the response headers           |
