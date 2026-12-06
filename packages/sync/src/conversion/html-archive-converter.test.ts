@@ -448,6 +448,8 @@ describe('HTML archive conversion', () => {
         '',
         'An autolink as text: <https://example.invalid/page?a=1&b=2>, <docs@example.invalid>, not \\<javascript:alert(1)>.',
         '',
+        'An autolink with Markdown punctuation: <https://example.invalid/page?utm_source=a_b&term=*x*[1]>.',
+        '',
         'An entity as text: \\&lt;b\\&gt; and \\&#60;i\\&#62;.',
         '',
         'Comparisons stay plain: a < b, x<5, 3 < 4 & 5 > 2, R\\&D.',

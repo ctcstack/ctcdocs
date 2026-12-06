@@ -26,6 +26,14 @@ All three packages share a version and are released together.
   deployed version, which may be the fix, waited with it. A requested run,
   for a new version or the daily backstop, now starts as a new change does.
 
+- **An address typed as an autolink keeps its punctuation.** Turndown
+  escaped Markdown's punctuation inside text such as
+  `<https://example.com/?utm_source=a&b=*c*>`, where escapes do not apply,
+  so the published link pointed elsewhere. The converter's version is now
+  `hybrid-v5`: 0.33.0 changed its output without one, so a Git project kept
+  the earlier output for every document not edited since, and the next sync
+  converts the whole corpus again.
+
 ### Upgrade note
 
 A project in the store: bump the packages and the workflow pins, and add
