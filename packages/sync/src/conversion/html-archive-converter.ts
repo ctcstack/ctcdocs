@@ -450,12 +450,18 @@ const AUTOLINK =
 /**
  * Turndown escapes Markdown's punctuation in text but not HTML's, so a
  * document whose prose reads `<script>` would publish it as live HTML.
- * Every `<` and `&` in text is escaped, except in an autolink to an
- * address the link policy allows; normalization then reserializes the
- * Markdown, which keeps an escape only where the character needs one.
+ * Every `<` and `&` in text is escaped too, except in an autolink to an
+ * address the link policy allows, which keeps its text whole: escapes do
+ * not apply inside one, so Turndown's would break the address.
+ * Normalization then reserializes the Markdown, which keeps an escape only
+ * where the character needs one.
  */
-function escapeHtmlInText(text: string): string {
-  const escape = (segment: string) => segment.replace(/[<&]/gu, '\\$&');
+function escapeText(
+  text: string,
+  escapeMarkdown: (text: string) => string,
+): string {
+  const escape = (segment: string) =>
+    escapeMarkdown(segment).replace(/[<&]/gu, '\\$&');
   let escaped = '';
   let last = 0;
   for (const match of text.matchAll(AUTOLINK)) {
@@ -478,7 +484,7 @@ function createTurndownService(): TurndownService {
     strongDelimiter: '**',
   });
   const escapeMarkdown = service.escape.bind(service);
-  service.escape = (text: string) => escapeHtmlInText(escapeMarkdown(text));
+  service.escape = (text: string) => escapeText(text, escapeMarkdown);
   service.addRule('strong', {
     filter: ['strong', 'b'],
     replacement: markReplacement('**', 'strong'),
