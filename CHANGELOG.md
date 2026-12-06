@@ -2,6 +2,17 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **The access smoke check needs no corpus for a store environment
+  (ADR-053).** It read the Markdown address to check from the repository's
+  `data/docs-index.json`, which a store project does not keep, so removing
+  the Git corpus failed every deployment. For an environment in the store it
+  now takes the first document the site's own `/llms.txt` lists to the
+  smoke check's reader.
+
 ## 0.34.3
 
 ### Fixed

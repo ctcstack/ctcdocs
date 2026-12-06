@@ -10,6 +10,7 @@ import { parseCorpusStructure } from '@ctcstack/ctcdocs-core';
 
 import {
   AccessSmokeError,
+  markdownPathFromAgentIndex,
   markdownPathFromDocsIndex,
   membersDocumentSlugs,
   parseWikiBaseUrl,
@@ -80,6 +81,27 @@ test('markdownPathFromDocsIndex accepts only a safe generated slug', () => {
   );
   assert.throws(
     () => markdownPathFromDocsIndex({ documents: [{ slug: '../escape' }] }),
+    AccessSmokeError,
+  );
+});
+
+test("markdownPathFromAgentIndex takes a store site's first safe document", () => {
+  const index = [
+    '# Docs',
+    '',
+    '## Section',
+    '',
+    '- [Section: section index](/section/llms.txt): Every document here.',
+    '- [Outside](https://example.invalid/page/index.md): Not this site.',
+    '- [Escape](/../escape/index.md): Not a safe address.',
+    '- [Guide](/section/guide/index.md): The first document.',
+    '- [Later](/section/later/index.md): Another.',
+    '',
+  ].join('\n');
+  assert.equal(markdownPathFromAgentIndex(index), '/section/guide/index.md');
+  assert.throws(
+    () =>
+      markdownPathFromAgentIndex('# Docs\n\n- [Index](/section/llms.txt)\n'),
     AccessSmokeError,
   );
 });
