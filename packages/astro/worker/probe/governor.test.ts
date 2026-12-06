@@ -303,6 +303,26 @@ describe('the probe governor', () => {
     });
   });
 
+  it('starts a requested run at once after failures, as a new change would', () => {
+    let state = observe(settled(), 'b', START);
+    for (const minute of [3, 4, 5]) {
+      state = dispatchFailed(state, START + minute * MINUTE);
+    }
+    expect(decide(state, START + 30 * MINUTE, SETTINGS).reason).toBe('backoff');
+
+    // A new version, which may be the fix, over the same Drive.
+    const requested = observe(
+      requestRun(state, START + 30 * MINUTE),
+      'b',
+      START + 30 * MINUTE,
+    );
+
+    expect(requested.failures).toBe(3);
+    expect(decide(requested, START + 30 * MINUTE, SETTINGS).action).toBe(
+      'dispatch',
+    );
+  });
+
   it('leaves a run going alone when another is requested', () => {
     const going = dispatched(
       observe(initialState(START), 'a', START),
