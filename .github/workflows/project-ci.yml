@@ -83,17 +83,27 @@ jobs:
         run: pnpm lint
 
       # Everything below needs a corpus. A repository waiting for its first sync
-      # has none, and that is reported rather than silently skipped.
+      # has none, and that is reported rather than silently skipped. A store
+      # project (ADR-053) builds without one; its build holds no documents and
+      # no Pagefind index, so the search and browser checks, which read the
+      # built documents, are left to the platform's store suite.
       - name: Detect a synchronized corpus
         id: corpus
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -f data/sync-manifest.json ]]; then
+          content="$(jq -er '.content.mode // "git"' site.config.json)"
+          if [[ "${content}" == "store" ]]; then
             echo "present=true" >> "${GITHUB_OUTPUT}"
+            echo "static=false" >> "${GITHUB_OUTPUT}"
+            echo "::notice::A store project: its build holds no documents, so the search and browser checks do not run."
+          elif [[ -f data/sync-manifest.json ]]; then
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+            echo "static=true" >> "${GITHUB_OUTPUT}"
           else
             echo "present=false" >> "${GITHUB_OUTPUT}"
+            echo "static=false" >> "${GITHUB_OUTPUT}"
             echo "::notice::No generated corpus yet; the build, search and browser checks are waiting for the first sync."
           fi
 
@@ -114,7 +124,7 @@ jobs:
       # packages/sync/src/automation/browser-install.test.ts fails when they
       # differ.
       - name: Install Chromium for the browser suite
-        if: steps.corpus.outputs.present == 'true'
+        if: steps.corpus.outputs.static == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -183,11 +193,11 @@ jobs:
         run: pnpm exec ctcdocs-verify-gate
 
       - name: Verify search
-        if: steps.corpus.outputs.present == 'true'
+        if: steps.corpus.outputs.static == 'true'
         run: pnpm test:search
 
       - name: Verify accessibility and interface behavior
-        if: steps.corpus.outputs.present == 'true'
+        if: steps.corpus.outputs.static == 'true'
         run: pnpm test:ux
 
       - name: Verify the deployment configuration Wrangler will read

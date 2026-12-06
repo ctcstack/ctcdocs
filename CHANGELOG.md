@@ -2,6 +2,17 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **`project-ci.yml` checks a store project (ADR-053).** It ran the
+  Pagefind and browser checks on every build, and a store project's build
+  holds no documents and no Pagefind index, so its gate always failed. A
+  store project is now built, asked of the gate and dry-run deployed
+  without a corpus, and the search and browser checks are left to the
+  platform's store suite.
+
 ## 0.34.2
 
 ### Fixed
