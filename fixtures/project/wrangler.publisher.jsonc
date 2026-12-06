@@ -16,6 +16,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
+  // A document's step converts and renders within the Worker's CPU time,
+  // which every environment inherits from here: five minutes, the most a
+  // Worker may have, rather than the default 30 seconds.
+  "limits": { "cpu_ms": 300000 },
   "alias": {
     "ctcdocs-site-configuration": "./site.config.json",
     "ctcdocs-gitleaks-configuration": "./.gitleaks.toml",

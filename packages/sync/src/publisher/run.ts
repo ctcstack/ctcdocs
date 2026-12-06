@@ -918,6 +918,15 @@ export interface PublishSteps {
 export const MAX_ROUNDS = 3;
 
 /**
+ * How many document steps run at once. Every step of a Workflow runs in the
+ * one isolate, so its CPU time and its 128 MB are shared: a full publish that
+ * started all of its documents together ran out of both. Two keep one
+ * document's Drive export overlapping another's conversion, and stay within
+ * the memory the largest document needs alone.
+ */
+export const DOCUMENT_CONCURRENCY = 2;
+
+/**
  * A whole publish: plan, then rounds of document steps, one step per
  * document and all of a round at once, each round confirmed against Drive;
  * then write, start the index's sync and record the edits when the run
@@ -962,8 +971,10 @@ export async function runPublish(
   let holds: Holds = {};
   for (let round = 1; ; round += 1) {
     const roundHolds = holds;
-    const results = await Promise.all(
-      pending.map(({ fileId, shortId }) =>
+    const results = await mapWithConcurrency(
+      pending,
+      DOCUMENT_CONCURRENCY,
+      ({ fileId, shortId }) =>
         steps.do(`document ${shortId} ${String(round)}`, async () => {
           const { held } = await publishDocument({
             bucket,
@@ -976,7 +987,6 @@ export async function runPublish(
           });
           return held ? { fileId, held } : { fileId };
         }),
-      ),
     );
     const added: Record<string, HeldDocument> = { ...holds };
     for (const result of results) {
