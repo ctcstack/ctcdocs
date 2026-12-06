@@ -162,7 +162,8 @@ function recordedLinks(
       permanent.add(link.shortId);
     } else if (link.kind === 'google') {
       google.add(link.fileId);
-    } else if (link.kind === 'address') {
+    } else if (link.kind === 'address' && link.path !== '') {
+      // The site's root is its home page, never an item's address.
       addresses.add(link.path);
     }
   }
