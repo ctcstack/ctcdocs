@@ -5,6 +5,7 @@
     ".github/workflows/project-*.yml",
     "packages/astro/playwright.ts"
   ],
+  "ignoreBinaries": ["jq"],
   "ignoreDependencies": [
     "prettier-plugin-astro",
     "ctcdocs-access-map",

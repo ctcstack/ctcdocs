@@ -6,6 +6,14 @@ All three packages share a version and are released together.
 
 ### Added
 
+- **The deploy workflow deploys an environment in the store (ADR-053).**
+  `project-deploy.yml` builds for the environment it deploys, naming it in
+  `CTCDOCS_ENVIRONMENT`, so an environment in the store gets a store build;
+  deploys that environment's publisher from `wrangler.publisher.jsonc`
+  after the database migrations and before the site Worker, which binds it;
+  and deploys it without a corpus in the repository. A Git project moving
+  to the store calls it for its moving environment as for any other.
+
 - **Validation checks an environment in the store (ADR-053).** Its site
   Worker is configured in `wrangler.jsonc`, where a Git project's moving
   environment names the store's site Worker as its own `main` and the file
