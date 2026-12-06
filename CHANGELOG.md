@@ -20,6 +20,12 @@ All three packages share a version and are released together.
   linking to the home page stopped the run's write. The root is never an
   item's address, and is no longer recorded.
 
+- **A new publisher version publishes at once after failed runs
+  (ADR-057).** After three failed runs in a row the probe waited an hour,
+  doubling each time, before trying the same Drive again, and a newly
+  deployed version, which may be the fix, waited with it. A requested run,
+  for a new version or the daily backstop, now starts as a new change does.
+
 ### Upgrade note
 
 A project in the store: bump the packages and the workflow pins, and add

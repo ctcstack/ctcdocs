@@ -202,13 +202,15 @@ export function dispatched(
 /**
  * A run is wanted whether or not Drive changed: a new deployed version, or
  * the daily backstop. What was last started counts as pending again, so the
- * usual rules decide when it starts; a run going is left alone.
+ * usual rules decide when it starts; a run going is left alone. Like a new
+ * change, a request is not held back by the failures before it: a new
+ * version may be the fix, and the backstop comes once a day.
  */
 export function requestRun(state: ProbeState, now: number): ProbeState {
   if (state.run) {
     return state;
   }
-  const rest = without(state, 'started');
+  const rest = without(state, 'started', 'failedOn');
   // Without a reading yet, the first one makes the request pending.
   return rest.seen === undefined
     ? rest
