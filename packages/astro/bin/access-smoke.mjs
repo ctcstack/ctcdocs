@@ -5,6 +5,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
 
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+
 import {
   computeAccessModel,
   documentClass,
@@ -95,6 +98,51 @@ export function markdownPathFromDocsIndex(value, openSlugs = undefined) {
     );
   }
   return `/${first.slug}/index.md`;
+}
+
+/**
+ * The first document's Markdown address an agent index lists, as a store
+ * site serves its `/llms.txt` to the reader asking: a store project keeps no
+ * document index in its repository (ADR-053), and what the index lists is
+ * what that reader may read.
+ */
+export function markdownPathFromAgentIndex(text) {
+  const tree = unified().use(remarkParse).parse(text);
+  const pending = [tree];
+  while (pending.length > 0) {
+    const node = pending.shift();
+    if (node.type === 'link' && node.url.endsWith('/index.md')) {
+      const slug = node.url.slice(1, -'/index.md'.length);
+      if (node.url.startsWith('/') && SAFE_SLUG.test(slug)) {
+        return node.url;
+      }
+    }
+    pending.push(...(node.children ?? []));
+  }
+  throw new AccessSmokeError('The agent index has no safe Markdown route.');
+}
+
+/** The Markdown address to check on a store site, from its agent index. */
+async function storeMarkdownPath({
+  baseUrl,
+  clientId,
+  clientSecret,
+  machineKey,
+  fetchImplementation = fetch,
+}) {
+  const response = await request(
+    fetchImplementation,
+    uncachedProbe(new URL('/llms.txt', baseUrl)),
+    serviceHeaders(clientId, clientSecret, machineKey),
+  );
+  if (response.status !== 200) {
+    throw new AccessSmokeError(
+      `Unexpected status for /llms.txt: expected 200, received ${response.status}.`,
+    );
+  }
+  return markdownPathFromAgentIndex(
+    await readBoundedText(response, MAX_INDEX_BYTES),
+  );
 }
 
 function isAccessLoginRedirect(response) {
@@ -637,34 +685,44 @@ async function main() {
   const projectRoot = findProjectRoot();
   await loadProjectEnv(projectRoot);
   const siteConfig = loadSiteConfiguration(projectRoot);
-  // A project that has never synchronized has no index; the anonymous probe
-  // still has the routes every deployment serves to ask for.
-  const docsIndex = await readFile(
-    resolve(projectRoot, PROJECT_LAYOUT.documentIndexFile),
-    'utf8',
-  ).then(JSON.parse, () => undefined);
-  if (!docsIndex && mode !== '--anonymous') {
+  const baseUrl =
+    // `||` rather than `??`: an `.env` copied from `.env.example` leaves the
+    // override defined but empty, which is not an origin to probe.
+    process.env.CTCDOCS_BASE_URL ||
+    siteConfig.deployment.environments.production.url;
+  const credentials = {
+    baseUrl,
+    clientId: process.env.CF_ACCESS_CLIENT_ID,
+    clientSecret: process.env.CF_ACCESS_CLIENT_SECRET,
+    machineKey: process.env.CTCDOCS_MACHINE_KEY || undefined,
+  };
+  const store =
+    environmentOf(siteConfig, new URL(baseUrl))?.content === 'store';
+  // A Git project's document index is in its repository; a store site lists
+  // its documents in its agent index (ADR-053). A project that has never
+  // synchronized has no index; the anonymous probe still has the routes
+  // every deployment serves to ask for.
+  const docsIndex = store
+    ? undefined
+    : await readFile(
+        resolve(projectRoot, PROJECT_LAYOUT.documentIndexFile),
+        'utf8',
+      ).then(JSON.parse, () => undefined);
+  if (!store && !docsIndex && mode !== '--anonymous') {
     throw new AccessSmokeError(
       'The AI document index is missing; synchronize before checking a deployment.',
     );
   }
-  const options = {
-    // `||` rather than `??`: an `.env` copied from `.env.example` leaves the
-    // override defined but empty, which is not an origin to probe.
-    baseUrl:
-      process.env.CTCDOCS_BASE_URL ||
-      siteConfig.deployment.environments.production.url,
-    clientId: process.env.CF_ACCESS_CLIENT_ID,
-    clientSecret: process.env.CF_ACCESS_CLIENT_SECRET,
-    machineKey: process.env.CTCDOCS_MACHINE_KEY || undefined,
-    markdownPath: docsIndex
-      ? markdownPathFromDocsIndex(
-          docsIndex,
-          membersDocumentSlugs(siteConfig, readCorpusStructure(projectRoot)),
-        )
-      : undefined,
-    site: siteConfig,
-  };
+  const markdownPath =
+    store && mode !== '--anonymous'
+      ? await storeMarkdownPath(credentials)
+      : docsIndex
+        ? markdownPathFromDocsIndex(
+            docsIndex,
+            membersDocumentSlugs(siteConfig, readCorpusStructure(projectRoot)),
+          )
+        : undefined;
+  const options = { ...credentials, markdownPath, site: siteConfig };
 
   if (mode === '--preflight') {
     await verifyAccessPreflight(options);
