@@ -264,7 +264,7 @@ test('says so for a week with no record, and refuses an unknown environment', as
   assert.equal(printed, '');
   assert.match(noted, /No record of use in the week of 2026-10-05/u);
   await assert.rejects(
-    runInsights(['--env', 'staging'], { cwd: PROJECT, now: NOW, execute }),
+    runInsights(['--env', 'preview'], { cwd: PROJECT, now: NOW, execute }),
     /--env names an environment/u,
   );
 });

@@ -24,6 +24,11 @@ export const PROJECT_LAYOUT = {
    * deployment (ADR-040), deployed beside the site's own Worker.
    */
   directoryWranglerConfigurationFile: 'wrangler.directory.jsonc',
+  /**
+   * The publisher Worker of a project that keeps an environment's content
+   * in the store (ADR-053), one Wrangler environment for each such one.
+   */
+  publisherWranglerConfigurationFile: 'wrangler.publisher.jsonc',
   /** Secret-scanning configuration, whose exemptions `validate` checks. */
   gitleaksConfigurationFile: '.gitleaks.toml',
   /**
@@ -129,6 +134,28 @@ export const PLATFORM_WORKERS = {
   stateMigrations: 'node_modules/@ctcstack/ctcdocs/worker/state/migrations',
   /** Lets the OAuth library fetch a client's metadata document safely. */
   oauthCompatibilityFlag: 'global_fetch_strictly_public',
+  /**
+   * The site Worker of an environment in the store (ADR-053), which reads
+   * its documents from the environment's bucket, and the publisher that
+   * writes them there.
+   */
+  store: 'node_modules/@ctcstack/ctcdocs/worker/store/index.ts',
+  publisher: 'node_modules/@ctcstack/ctcdocs/worker/publisher/index.ts',
+  /** The project's configuration, bundled with both store Workers. */
+  siteConfigurationAlias: 'ctcdocs-site-configuration',
+  /** The environment's content bucket, and the publisher as a service. */
+  contentBinding: 'CONTENT',
+  publisherBinding: 'PUBLISHER',
+  /** Each reader's limit on site searches in the store. */
+  searchLimitBinding: 'SEARCH_LIMIT',
+  /** The publisher's Workflow, its probe's class and its version. */
+  publishBinding: 'PUBLISH',
+  publishClass: 'Publish',
+  publisherProbeClass: 'PublisherProbe',
+  versionMetadataBinding: 'CF_VERSION_METADATA',
+  /** The secret scan's files, which the publisher is bundled with. */
+  gitleaksConfigurationAlias: 'ctcdocs-gitleaks-configuration',
+  gitleaksIgnoreAlias: 'ctcdocs-gitleaks-ignore',
 } as const;
 
 /**

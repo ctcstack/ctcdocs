@@ -22,90 +22,26 @@ import {
 } from './gitleaks-configuration.js';
 import { gitleaksScanner } from './scan/index.js';
 import type { SyncContext } from './project-context.js';
+import {
+  publisherWranglerErrors,
+  storeEnvironmentSchema,
+  storeSiteAliasSchema,
+} from './store-wrangler.js';
+import {
+  agentEnvironmentSchema,
+  directoryOperationalSchema,
+  migratedClasses,
+  migrationsSchema,
+  stateDatabaseSchema,
+  stateNamespaceSchema,
+} from './wrangler-schemas.js';
 
 const runCommand = promisify(execFile);
 
-/** The KV namespace a private environment's Workers keep the snapshot in. */
-const stateNamespaceSchema = z
-  .array(
-    z
-      .object({
-        binding: z.literal(PLATFORM_WORKERS.stateBinding),
-        id: z.string().min(1),
-      })
-      .strict(),
-  )
-  .length(1);
-
-/**
- * What a private environment needs for the MCP server (ADR-041): the OAuth
- * library's own KV namespace beside the state namespace, the bucket the Worker
- * publishes each document's Markdown to, and the AI Search instance that
- * indexes it.
- */
-const agentEnvironmentSchema = {
-  kv_namespaces: z
-    .array(
-      z
-        .object({
-          binding: z.enum([
-            PLATFORM_WORKERS.stateBinding,
-            PLATFORM_WORKERS.oauthBinding,
-          ]),
-          id: z.string().min(1),
-        })
-        .strict(),
-    )
-    .length(2)
-    .refine(
-      (namespaces) =>
-        new Set(namespaces.map((namespace) => namespace.binding)).size === 2,
-    ),
-  r2_buckets: z
-    .array(
-      z
-        .object({
-          binding: z.literal(PLATFORM_WORKERS.documentsBinding),
-          bucket_name: z.string().min(1),
-        })
-        .strict(),
-    )
-    .length(1),
-  ai_search: z
-    .array(
-      z
-        .object({
-          binding: z.literal(PLATFORM_WORKERS.searchBinding),
-          instance_name: z.string().min(1),
-        })
-        .strict(),
-    )
-    .length(1),
-};
-
-/**
- * The database of operational state (ADR-050), which insights need
- * (ADR-051). It names the platform's migrations, so that `wrangler d1
- * migrations apply` creates the tables the Worker writes to; without them
- * every write would fail, and be dropped.
- */
-const stateDatabaseSchema = z
-  .array(
-    z
-      .object({
-        binding: z.literal(PLATFORM_WORKERS.stateDatabaseBinding),
-        database_name: z.string().min(1),
-        database_id: z.string().min(1),
-        migrations_dir: z.literal(PLATFORM_WORKERS.stateMigrations),
-      })
-      .strict(),
-  )
-  .length(1);
-
-/** An environment's MCP resources, once the schema above has accepted them. */
+/** An environment's MCP resources, once its schema has accepted them. */
 interface AgentResources {
   readonly kv_namespaces: readonly { binding: string; id: string }[];
-  readonly r2_buckets: readonly { bucket_name: string }[];
+  readonly r2_buckets: readonly { binding: string; bucket_name: string }[];
   readonly ai_search: readonly { instance_name: string }[];
   readonly d1_databases?: readonly { database_id: string }[];
 }
@@ -141,10 +77,9 @@ function agentResourceErrors(
       );
     }
     const resources: [string, string][] = [
-      [
-        `the ${PLATFORM_WORKERS.documentsBinding} bucket`,
-        environment.r2_buckets[0]?.bucket_name ?? '',
-      ],
+      // A store environment's content bucket and a Git one's documents
+      // bucket are both R2 buckets, so neither may be the other.
+      ['the R2 bucket', environment.r2_buckets[0]?.bucket_name ?? ''],
       [
         `the ${PLATFORM_WORKERS.searchBinding} instance`,
         environment.ai_search[0]?.instance_name ?? '',
@@ -277,10 +212,26 @@ function wranglerConfigurationSchema(site: SiteConfiguration) {
   const gated = isGated(site);
   const agents = gated && site.mcp?.enabled === true;
   const insights = agents && site.insights?.enabled === true;
+  const store = keepsContentInStore(site);
   const environments = Object.fromEntries(
     Object.entries(deployment.environments).map(([name, environment]) => [
       name,
-      protectedEnvironmentSchema(environment.hostname, gated, agents, insights),
+      environment.content === 'store'
+        ? storeEnvironmentSchema({
+            workerName: deployment.workerName,
+            name,
+            hostname: environment.hostname,
+            bucket: environment.bucket ?? '',
+            ownMain: site.content.mode === 'git',
+            agents,
+            insights,
+          })
+        : protectedEnvironmentSchema(
+            environment.hostname,
+            gated,
+            agents,
+            insights,
+          ),
     ]),
   );
   const assets = {
@@ -296,10 +247,19 @@ function wranglerConfigurationSchema(site: SiteConfiguration) {
   return gated
     ? z.object({
         name: z.literal(deployment.workerName),
-        main: z.literal(PLATFORM_WORKERS.gate),
+        /*
+         * A store project's Worker is the store's site Worker; a Git
+         * project moving an environment first names it in that
+         * environment, which needs the configuration bundled (ADR-053).
+         */
+        main: z.literal(
+          site.content.mode === 'store'
+            ? PLATFORM_WORKERS.store
+            : PLATFORM_WORKERS.gate,
+        ),
         workers_dev: z.literal(false),
         preview_urls: z.literal(false),
-        alias: accessMapAliasSchema,
+        alias: store ? storeSiteAliasSchema : accessMapAliasSchema,
         assets: z.object({
           ...assets,
           binding: z.literal('ASSETS'),
@@ -358,116 +318,6 @@ const probeVariablesSchema = z
     PROBE_MONTHLY_MINUTES: z.coerce.number().int().positive(),
   })
   .strict();
-
-/** Wrangler's logging settings, the one optional block the file may add. */
-const observabilitySchema = z
-  .object({
-    enabled: z.boolean().optional(),
-    head_sampling_rate: z.number().optional(),
-    logs: z
-      .object({
-        enabled: z.boolean().optional(),
-        head_sampling_rate: z.number().optional(),
-        invocation_logs: z.boolean().optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-/**
- * Wrangler's operational settings a project may add to the directory
- * Worker's file. None of them can hold a variable or a binding.
- */
-const directoryOperationalSchema = {
-  $schema: z.string().optional(),
-  account_id: z
-    .string()
-    .regex(/^[0-9a-f]{32}$/u)
-    .optional(),
-  compatibility_date: z.string().optional(),
-  compatibility_flags: z.array(z.string()).optional(),
-  keep_vars: z.boolean().optional(),
-  limits: z
-    .object({
-      cpu_ms: z.number().int().positive().optional(),
-      subrequests: z.number().int().positive().optional(),
-    })
-    .strict()
-    .optional(),
-  logpush: z.boolean().optional(),
-  observability: observabilitySchema.optional(),
-  placement: z
-    .object({
-      mode: z.enum(['smart', 'off']).optional(),
-      hint: z
-        .string()
-        .regex(/^[a-z0-9-]+$/u)
-        .optional(),
-    })
-    .strict()
-    .optional(),
-  tail_consumers: z
-    .array(
-      z
-        .object({
-          service: z.string().regex(/^[A-Za-z0-9_-]+$/u),
-          environment: z
-            .string()
-            .regex(/^[A-Za-z0-9_-]+$/u)
-            .optional(),
-        })
-        .strict(),
-    )
-    .optional(),
-  upload_source_maps: z.boolean().optional(),
-};
-
-const durableObjectClasses = z.array(z.string().min(1)).optional();
-
-/** Wrangler's Durable Object migrations, applied in order. */
-const migrationsSchema = z
-  .array(
-    z
-      .object({
-        tag: z.string().min(1),
-        new_classes: durableObjectClasses,
-        new_sqlite_classes: durableObjectClasses,
-        deleted_classes: durableObjectClasses,
-        renamed_classes: z
-          .array(
-            z
-              .object({ from: z.string().min(1), to: z.string().min(1) })
-              .strict(),
-          )
-          .optional(),
-      })
-      .strict(),
-  )
-  .optional();
-
-/** The Durable Object classes the migrations leave in place. */
-function migratedClasses(
-  migrations: z.infer<typeof migrationsSchema>,
-): ReadonlySet<string> {
-  const classes = new Set<string>();
-  for (const migration of migrations ?? []) {
-    for (const name of [
-      ...(migration.new_classes ?? []),
-      ...(migration.new_sqlite_classes ?? []),
-    ]) {
-      classes.add(name);
-    }
-    for (const { from, to } of migration.renamed_classes ?? []) {
-      classes.delete(from);
-      classes.add(to);
-    }
-    for (const name of migration.deleted_classes ?? []) {
-      classes.delete(name);
-    }
-  }
-  return classes;
-}
 
 /**
  * The scheduled Worker that refreshes the directory snapshot (ADR-040): no
@@ -948,6 +798,12 @@ export async function validateRepositoryContent(
   const wrangler: unknown = parseJsonWithComments(wranglerContent);
   const names = Object.keys(site.deployment.environments).sort().join(', ');
   const gated = isGated(site);
+  const store = keepsContentInStore(site);
+  if (store && !gated) {
+    errors.push(
+      `${PROJECT_LAYOUT.configurationFile}: an environment in the store is served through the platform's Worker, which validation supports for a private deployment only`,
+    );
+  }
   try {
     wranglerConfigurationSchema(site).parse(wrangler);
     if (gated && site.mcp?.enabled === true) {
@@ -960,9 +816,21 @@ export async function validateRepositoryContent(
   } catch {
     errors.push(
       gated
-        ? `${PROJECT_LAYOUT.wranglerConfigurationFile} must deploy Worker ${site.deployment.workerName} with main ${PLATFORM_WORKERS.gate}, the ASSETS binding, run_worker_first, the ${PLATFORM_WORKERS.accessMapAlias} alias, and in each environment its configured hostname, public Worker URLs disabled, the ${PLATFORM_WORKERS.stateBinding} KV namespace and a GOOGLE_CLIENT_ID var${site.mcp?.enabled ? `; with MCP on, also the ${PLATFORM_WORKERS.oauthCompatibilityFlag} compatibility flag, the cron ${PLATFORM_WORKERS.publishSchedule}, and in each environment the ${PLATFORM_WORKERS.oauthBinding} KV namespace, the ${PLATFORM_WORKERS.documentsBinding} R2 bucket and the ${PLATFORM_WORKERS.searchBinding} AI Search instance` : ''}${site.insights?.enabled ? `; with insights on, also in each environment the ${PLATFORM_WORKERS.stateDatabaseBinding} D1 database with migrations_dir ${PLATFORM_WORKERS.stateMigrations}` : ''}: ${names}`
+        ? `${PROJECT_LAYOUT.wranglerConfigurationFile} must deploy Worker ${site.deployment.workerName} with main ${site.content.mode === 'store' ? PLATFORM_WORKERS.store : PLATFORM_WORKERS.gate}, the ASSETS binding, run_worker_first, the ${PLATFORM_WORKERS.accessMapAlias} alias${store ? ` and the ${PLATFORM_WORKERS.siteConfigurationAlias} alias` : ''}, and in each environment its configured hostname, public Worker URLs disabled, the ${PLATFORM_WORKERS.stateBinding} KV namespace and a GOOGLE_CLIENT_ID var${site.mcp?.enabled ? `; with MCP on, also the ${PLATFORM_WORKERS.oauthCompatibilityFlag} compatibility flag, the cron ${PLATFORM_WORKERS.publishSchedule}, and in each environment the ${PLATFORM_WORKERS.oauthBinding} KV namespace, the ${PLATFORM_WORKERS.documentsBinding} R2 bucket and the ${PLATFORM_WORKERS.searchBinding} AI Search instance` : ''}${site.insights?.enabled ? `; with insights on, also in each environment the ${PLATFORM_WORKERS.stateDatabaseBinding} D1 database with migrations_dir ${PLATFORM_WORKERS.stateMigrations}` : ''}${store ? `; an environment in the store binds, in place of the ${PLATFORM_WORKERS.documentsBinding} bucket, its configured bucket as ${PLATFORM_WORKERS.contentBinding}, always the ${PLATFORM_WORKERS.searchBinding} instance, its publisher ${site.deployment.workerName}-publisher-<environment> as ${PLATFORM_WORKERS.publisherBinding} and the ${PLATFORM_WORKERS.searchLimitBinding} rate limit${site.content.mode === 'git' ? `, and names main ${PLATFORM_WORKERS.store}` : ''}` : ''}: ${names}`
         : `${PROJECT_LAYOUT.wranglerConfigurationFile} must deploy Worker ${site.deployment.workerName} to exactly these environments and their configured hostnames, with public Worker URLs disabled: ${names}`,
     );
+  }
+
+  if (store) {
+    const publisherContent = await readFile(
+      resolve(
+        repositoryRoot,
+        PROJECT_LAYOUT.publisherWranglerConfigurationFile,
+      ),
+      'utf8',
+    ).catch(() => undefined);
+    checkedFiles += 1;
+    errors.push(...publisherWranglerErrors(site, wrangler, publisherContent));
   }
 
   if (gated) {

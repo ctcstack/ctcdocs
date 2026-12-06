@@ -129,7 +129,7 @@ A store project (ADR-053) binds no `KB_DOCUMENTS`: its `KB_SEARCH` instance
 indexes the content bucket's `md/**`, and the site's search needs it whether
 MCP is on or not, with a Rate Limiting binding `SEARCH_LIMIT` that holds
 each reader to a number of searches a minute; without either, the site's
-search answers 503. `fixtures/project/wrangler.store.jsonc` shows both.
+search answers 503. See [An environment in the store](#an-environment-in-the-store).
 
 Create them once per environment. Validation refuses two environments that
 share a bucket, an instance or an `OAUTH_KV` namespace, since each one
@@ -254,6 +254,70 @@ that `wrangler d1 migrations apply` finds them:
 
 Nothing else reads the database: the Worker writes it and answers admins from
 it, and `ctcdocs-insights` reads it with a maintainer's own Wrangler login.
+
+## An environment in the store
+
+An environment whose content is in the store
+([ADR-053](ADR/053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md))
+is served by the store's site Worker, which reads its documents from a
+content bucket, and the publisher writes them there. A Git project moving to
+the store gives one environment other than production `"content": "store"`
+and its `bucket` in `site.config.json` first; `fixtures/project` moves its
+`staging` environment this way, and its files are the reference.
+
+Each such environment needs, beside the site Worker's KV namespace, the
+directory Worker's environment and, with insights on, its database:
+
+| Piece                 | Where                                       | What it holds                                                                     |
+| --------------------- | ------------------------------------------- | --------------------------------------------------------------------------------- |
+| An R2 bucket          | `CONTENT` in both files                     | The environment's content, as the configured `bucket`; private                    |
+| An AI Search instance | `KB_SEARCH` in both files                   | The index of that bucket's `md/**`; the site searches it whether MCP is on or not |
+| A Rate Limiting entry | `SEARCH_LIMIT` in `wrangler.jsonc`          | Each reader's site searches a minute                                              |
+| The publisher Worker  | `wrangler.publisher.jsonc`, `PUBLISHER`     | `<worker>-publisher-<environment>`, bound to the site as a service; no route      |
+| A Workflow            | `PUBLISH` in `wrangler.publisher.jsonc`     | `<worker>-publish-<environment>`, created by the publisher's deploy               |
+| An OAuth KV namespace | `OAUTH_KV` in `wrangler.jsonc`, with MCP on | As above                                                                          |
+
+```bash
+pnpm exec wrangler r2 bucket create example-docs-staging-content
+pnpm exec wrangler ai-search create example-docs-staging-content-search \
+  --type r2 --source example-docs-staging-content --hybrid-search true \
+  --custom-metadata class:text --custom-metadata title:text \
+  --custom-metadata short_id:text --custom-metadata hash:text
+```
+
+Set the instance to index `md/**` only and its **Sync interval** to 15
+minutes, and enable none of its public endpoints, as above.
+
+In `wrangler.jsonc`, the environment binds the bucket as `CONTENT`, the
+instance, its publisher as the `PUBLISHER` service and the `SEARCH_LIMIT`
+rate limit, and binds no `KB_DOCUMENTS` bucket. In a Git project it also
+names `"main": "node_modules/@ctcstack/ctcdocs/worker/store/index.ts"`: an
+environment's `main` replaces the file's, so the others go on running the
+gate. `alias` belongs to the whole file, so it names
+`"ctcdocs-site-configuration": "./site.config.json"` beside the access map;
+the gate does not read it. `wrangler.publisher.jsonc` has an environment for
+exactly each environment in the store, with the same bucket, instance and
+database, and the probe's cron where the publisher should start runs
+itself. Validation checks both files against the configuration.
+
+The publisher's one secret is the key of the service account that reads
+Drive, which stays in Cloudflare:
+
+```bash
+pnpm exec wrangler secret put PUBLISHER_DRIVE_KEY \
+  --config wrangler.publisher.jsonc --env staging
+```
+
+A moving environment's empty bucket is seeded from the repository's Git
+manifest before its first publish, as
+[ADR-053](ADR/053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md#migration)
+describes:
+
+```bash
+pnpm exec wrangler r2 object put \
+  example-docs-staging-content/state/seed.json \
+  --file data/sync-manifest.json --content-type application/json --remote
+```
 
 ## The directory Worker
 

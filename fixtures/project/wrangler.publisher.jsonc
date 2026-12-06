@@ -1,14 +1,12 @@
-// Not a file a project has: this fixture keeps its content in Git. CI
-// dry-runs it so that the publisher Worker a store-mode project deploys
-// (ADR-053) is bundled and checked; it never runs against this
-// configuration, whose content.mode it would refuse.
+// The publisher of each environment that keeps its content in the store
+// (ADR-053): here staging, which this project moves to the store first.
 //
 // It is bundled with the project's site.config.json, .gitleaks.toml and
 // .gitleaksignore, which each document's secret scan reads (ADR-056). A
 // store-mode project keeps a .gitleaksignore, empty if it ignores nothing.
 //
 // Its one secret, set with `wrangler secret put --config
-// wrangler.publisher.jsonc --env production`, is PUBLISHER_DRIVE_KEY, the
+// wrangler.publisher.jsonc --env staging`, is PUBLISHER_DRIVE_KEY, the
 // key of the service account that reads Drive. Never write it into `vars`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -33,16 +31,16 @@
   // The probe's state: one Durable Object, which starts every run.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PublisherProbe"] }],
   "env": {
-    "production": {
+    "staging": {
       "workers_dev": false,
       "preview_urls": false,
-      // Production runs the probe; another environment publishes only when
-      // "Sync now" asks.
+      // The probe starts the environment's runs; an environment without it
+      // publishes only when "Sync now" asks.
       "triggers": {
         "crons": ["*/5 * * * *"],
       },
       "r2_buckets": [
-        { "binding": "CONTENT", "bucket_name": "example-docs-content" },
+        { "binding": "CONTENT", "bucket_name": "example-docs-staging-content" },
       ],
       // The AI Search instance over the bucket, set to index md/** with the
       // class, title, short_id and hash metadata fields. A publish starts
@@ -50,12 +48,12 @@
       "ai_search": [
         {
           "binding": "KB_SEARCH",
-          "instance_name": "example-docs-content-search",
+          "instance_name": "example-docs-staging-content-search",
         },
       ],
       "workflows": [
         {
-          "name": "example-docs-publish",
+          "name": "example-docs-publish-staging",
           "binding": "PUBLISH",
           "class_name": "Publish",
         },
@@ -69,8 +67,8 @@
       "d1_databases": [
         {
           "binding": "KB_STATE_DB",
-          "database_name": "example-docs-state",
-          "database_id": "22222222-2222-2222-2222-222222222222",
+          "database_name": "example-docs-staging-state",
+          "database_id": "55555555-5555-5555-5555-555555555555",
         },
       ],
       // The probe starts a run at the first tick of a new version.

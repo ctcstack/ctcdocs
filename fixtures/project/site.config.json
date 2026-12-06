@@ -67,6 +67,11 @@
     "environments": {
       "production": {
         "url": "https://docs.example.com"
+      },
+      "staging": {
+        "url": "https://docs-staging.example.com",
+        "content": "store",
+        "bucket": "example-docs-staging-content"
       }
     }
   },
