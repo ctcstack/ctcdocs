@@ -2,6 +2,17 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **The post-deploy smoke check passes for an environment in the store
+  (ADR-053).** It required Pagefind, which a store environment does not
+  build, Markdown cached privately where the store's Worker serves it with
+  `no-store`, and the Git page's front matter, which a store's Markdown does
+  not have. It now checks a store environment for its title instead, and
+  accepts `no-store` as stricter than `private`.
+
 ## 0.34.1
 
 ### Fixed

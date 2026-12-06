@@ -219,11 +219,15 @@ function serviceHeaders(clientId, clientSecret, machineKey) {
  * unknown target is the safe one.
  */
 export function visibilityOf(site, origin) {
+  return environmentOf(site, origin)?.visibility ?? 'private';
+}
+
+/** The configured environment whose hostname is being probed, if any. */
+function environmentOf(site, origin) {
   const environments = Object.values(site.deployment?.environments ?? {});
-  const match = environments.find(
+  return environments.find(
     (environment) => environment.hostname === origin.host,
   );
-  return match?.visibility ?? 'private';
 }
 
 export async function verifyAccessPreflight({
@@ -449,6 +453,9 @@ export async function verifyPostDeploy({
 }) {
   const origin = parseWikiBaseUrl(baseUrl);
   const headers = serviceHeaders(clientId, clientSecret, machineKey);
+  // An environment in the store searches through AI Search (ADR-053) and
+  // builds no Pagefind index.
+  const store = environmentOf(site, origin)?.content === 'store';
   const checks = [
     {
       path: '/',
@@ -456,12 +463,16 @@ export async function verifyPostDeploy({
       contentType: 'text/html',
       content: [site.brand.siteTitle, 'noindex'],
     },
-    {
-      path: '/pagefind/pagefind.js',
-      status: 200,
-      contentType: 'javascript',
-      content: [],
-    },
+    ...(store
+      ? []
+      : [
+          {
+            path: '/pagefind/pagefind.js',
+            status: 200,
+            contentType: 'javascript',
+            content: [],
+          },
+        ]),
     {
       path: markdownPath,
       // The charset is part of the contract: a static build drops the
@@ -469,10 +480,15 @@ export async function verifyPostDeploy({
       // proves that browsers will decode non-ASCII document text correctly.
       status: 200,
       contentType: 'text/markdown; charset=utf-8',
-      content: ['content_hash: "sha256:', '\n# '],
-      // Document content is cached privately and kept out of indexes, by
-      // `_headers` behind Access or by the platform's Worker (ADR-038).
-      headers: { 'cache-control': 'private', 'x-robots-tag': 'noindex' },
+      // A store's Markdown is its text without front matter (ADR-053).
+      content: store ? ['# '] : ['content_hash: "sha256:', '\n# '],
+      // Document content is cached privately, or not at all, and kept out of
+      // indexes, by `_headers` behind Access or by the platform's Worker
+      // (ADR-038).
+      headers: {
+        'cache-control': ['private', 'no-store'],
+        'x-robots-tag': ['noindex'],
+      },
     },
     {
       // The index lists the document the Markdown check reads, by the same
@@ -529,10 +545,9 @@ export async function verifyPostDeploy({
             { retryable: true },
           );
         }
-        for (const [name, expected] of Object.entries(check.headers ?? {})) {
-          if (
-            !(response.headers.get(name) ?? '').toLowerCase().includes(expected)
-          ) {
+        for (const [name, accepted] of Object.entries(check.headers ?? {})) {
+          const value = (response.headers.get(name) ?? '').toLowerCase();
+          if (!accepted.some((expected) => value.includes(expected))) {
             throw new AccessSmokeError(
               `Unexpected ${name} for ${check.path}: ${response.headers.get(name) || 'missing'}.`,
               { retryable: true },
