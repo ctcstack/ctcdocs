@@ -158,7 +158,7 @@ describe("the publisher's cron", () => {
     const { env, ticks } = probe(204);
     await worker([
       { name: 'directory', run: () => Promise.resolve(void ran.push('d')) },
-      { name: 'state', run: () => Promise.resolve(void ran.push('s')) },
+      { name: 'database', run: () => Promise.resolve(void ran.push('s')) },
     ]).handler.scheduled(undefined, env);
     expect(ticks).toEqual(['https://probe/tick']);
     expect(ran).toEqual(['d', 's']);
@@ -175,7 +175,7 @@ describe("the publisher's cron", () => {
             throw new Error('KB_STATE is missing');
           },
         },
-        { name: 'state', run: () => Promise.resolve(void ran.push('s')) },
+        { name: 'database', run: () => Promise.resolve(void ran.push('s')) },
       ]).handler.scheduled(undefined, env),
     ).rejects.toThrow('The scheduled probe, directory failed.');
     expect(ticks).toHaveLength(1);

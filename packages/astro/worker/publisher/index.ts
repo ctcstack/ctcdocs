@@ -15,7 +15,7 @@ import accessMap from 'ctcdocs-access-map';
 import configuration from 'ctcdocs-site-configuration';
 
 import type { AccessMapFile } from '../access-map.js';
-import { refreshSnapshot } from '../directory/keep.js';
+import { refreshSnapshot } from '../directory/refresh-snapshot.js';
 import { accessToken, parseServiceAccountKey } from '../directory/refresh.js';
 import { maintainState } from '../insights/schedule.js';
 import { type PublisherEnv, publisherWorker } from './worker.js';
@@ -63,7 +63,7 @@ const worker = publisherWorker({
       },
     },
     {
-      name: 'state',
+      name: 'database',
       run: (env, now) =>
         maintainState({
           insights: map.site.insights,

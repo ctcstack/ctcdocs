@@ -182,7 +182,7 @@ In the same project, open **Google Auth Platform**:
    `/auth/callback`). No JavaScript origin is needed. Create it.
 5. Copy the **Client ID** (row 8) and the **Client secret** (row 9).
 
-### A.5 The groups reader role
+### A.5 The directory reader role
 
 Every five minutes the publisher reads who is in which group, with the account
 of A.3.
@@ -196,7 +196,7 @@ of A.3.
 
 No domain-wide delegation, no other role.
 
-To keep the groups reader apart from the Drive reader, give this role to a
+To keep the directory reader apart from the Drive reader, give this role to a
 service account of its own instead, as
 [Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#the-directory-reader)
 describes, and in D.3 set its key as the publisher's secret `DIRECTORY_KEY`:
@@ -258,8 +258,8 @@ pnpm exec wrangler kv namespace create example-docs-production-state
 
 It prints its ID: row 13. When Wrangler offers to add a binding to your
 configuration, decline: the files of C.4 already hold it. The namespace keeps
-the site's state, the groups the publisher reads and, with `mcp` on, the
-assistants' grants and tokens.
+the directory snapshot the publisher writes, the machine keys and, with `mcp`
+on, the assistants' grants and tokens.
 
 ### B.4 The database (row 14)
 

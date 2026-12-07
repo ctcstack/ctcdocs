@@ -408,7 +408,10 @@ site, so the site is never ahead of the groups it names. A group kept only
 by a readers history is not read, so its members lose that access: it
 fails closed. A refresh that fails leaves the last snapshot, which ages
 until the site admits members only to what every member reads, as
-ADR-040 says, and fails the cron's run, so the failure is logged.
+ADR-040 says, and fails the cron's run, so the failure is logged. It
+runs every five minutes rather than ten, which doubles the Directory and
+Groups Settings API reads; a deployment's few groups stay far below
+Google's quotas.
 
 **In a Git project the probe stays in the directory Worker** and starts the
 sync workflow, as ADR-057 says; nothing below changes it.

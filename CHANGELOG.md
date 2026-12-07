@@ -36,9 +36,10 @@ All three packages share a version and are released together.
 
 Every project with MCP on: remove the `OAUTH_KV` binding from each
 environment in `wrangler.jsonc`. Assistants then connect again, unless the
-old namespace's `client:`, `grant:` and `token:` records (and their plural
-lists) are copied into `KB_STATE` first, keeping each record's expiry.
-Delete the old namespace afterwards.
+old namespace's `client:`, `grant:` and `token:` records are copied into
+`KB_STATE` first, keeping each record's expiry. Delete the old namespace
+afterwards. `PLATFORM_WORKERS.oauthBinding` is gone from
+`@ctcstack/ctcdocs-core`.
 
 A project in the store, in `wrangler.publisher.jsonc`: add the alias
 `"ctcdocs-access-map": "./.ctcdocs/access-map.json"`, and in each
@@ -47,9 +48,11 @@ namespace and, when the site binds one, its `KB_STATE_DB` database, as
 `fixtures/project` does. Remove `triggers` from `wrangler.jsonc`. Then
 either assign the directory reader's admin role to the service account of
 `PUBLISHER_DRIVE_KEY` in the Google Admin console, or set the old directory
-key as the publisher's `DIRECTORY_KEY`. After the first deploy, delete the
-directory Worker, `wrangler.directory.jsonc` and, once nothing reads it,
-the old directory service account's key. A Git project moving an
+key as the publisher's `DIRECTORY_KEY`. Right after the first deploy,
+delete the directory Worker: until then it goes on writing the snapshot
+with the previous access map beside the publisher. Then delete
+`wrangler.directory.jsonc` and, once nothing reads it, the old directory
+service account's key. A Git project moving an
 environment removes that environment from `wrangler.directory.jsonc`.
 
 ## 0.34.4
