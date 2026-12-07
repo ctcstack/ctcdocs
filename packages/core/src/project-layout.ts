@@ -105,21 +105,21 @@ export const PLATFORM_WORKERS = {
   directorySchedule: '*/10 * * * *',
   /**
    * The Drive probe (ADR-057), which the directory Worker runs on a cron of
-   * its own where a project configures it.
+   * its own where a Git project configures it. A store project's publisher
+   * runs its probe, the directory refresh and the database's upkeep on it.
    */
   probeSchedule: '*/5 * * * *',
   /** The Durable Object that holds the probe's state, and its class. */
   probeBinding: 'PROBE',
   probeClass: 'Probe',
-  /** The MCP server's OAuth state; the library requires this name (ADR-041). */
-  oauthBinding: 'OAUTH_KV',
   /** The R2 bucket the Worker publishes each document's Markdown to. */
   documentsBinding: 'KB_DOCUMENTS',
   /** The AI Search instance that indexes that bucket. */
   searchBinding: 'KB_SEARCH',
   /**
-   * How often the site's Worker checks that the bucket matches its build,
-   * and deletes the records of use past their retention (ADR-050).
+   * How often a Git project's site Worker checks that the bucket matches its
+   * build, and deletes the records of use past their retention (ADR-050). A
+   * store project's publisher does that upkeep on the probe's cron.
    */
   publishSchedule: '*/5 * * * *',
   /**

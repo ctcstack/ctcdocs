@@ -2,12 +2,15 @@
 // (ADR-053): here staging, which this project moves to the store first.
 //
 // It is bundled with the project's site.config.json, .gitleaks.toml and
-// .gitleaksignore, which each document's secret scan reads (ADR-056). A
-// store-mode project keeps a .gitleaksignore, empty if it ignores nothing.
+// .gitleaksignore, which each document's secret scan reads (ADR-056), and
+// with the build's access map, whose groups its directory refresh reads
+// (ADR-040). A store-mode project keeps a .gitleaksignore, empty if it
+// ignores nothing.
 //
 // Its one secret, set with `wrangler secret put --config
 // wrangler.publisher.jsonc --env staging`, is PUBLISHER_DRIVE_KEY, the
-// key of the service account that reads Drive. Never write it into `vars`.
+// key of the service account that reads Drive and, through a read-only
+// admin role, the directory's groups. Never write it into `vars`.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs-publisher",
@@ -21,6 +24,7 @@
   // Worker may have, rather than the default 30 seconds.
   "limits": { "cpu_ms": 300000 },
   "alias": {
+    "ctcdocs-access-map": "./.ctcdocs/access-map.json",
     "ctcdocs-site-configuration": "./site.config.json",
     "ctcdocs-gitleaks-configuration": "./.gitleaks.toml",
     "ctcdocs-gitleaks-ignore": "./.gitleaksignore",
@@ -38,11 +42,15 @@
     "staging": {
       "workers_dev": false,
       "preview_urls": false,
-      // The probe starts the environment's runs; an environment without it
-      // publishes only when "Sync now" asks.
+      // The cron runs the probe, which starts the environment's runs, the
+      // directory refresh and the database's upkeep.
       "triggers": {
         "crons": ["*/5 * * * *"],
       },
+      // The site's state namespace, where the directory snapshot is kept.
+      "kv_namespaces": [
+        { "binding": "KB_STATE", "id": "33333333333333333333333333333333" },
+      ],
       "r2_buckets": [
         { "binding": "CONTENT", "bucket_name": "example-docs-staging-content" },
       ],
@@ -66,8 +74,9 @@
         "bindings": [{ "name": "PROBE", "class_name": "PublisherProbe" }],
       },
       // The site's database of operational state (ADR-050), where each
-      // publish records the documents it changed, kept 90 days (ADR-053).
-      // The site Worker's configuration applies its migrations.
+      // publish records the documents it changed, kept 90 days (ADR-053),
+      // and whose expired records the cron deletes. The site Worker's
+      // configuration applies its migrations.
       "d1_databases": [
         {
           "binding": "KB_STATE_DB",

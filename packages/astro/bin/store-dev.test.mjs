@@ -27,10 +27,7 @@ const CONFIG = {
     'ctcdocs-site-configuration': './site.config.json',
   },
   assets: { directory: './dist', binding: 'ASSETS', run_worker_first: true },
-  kv_namespaces: [
-    { binding: 'KB_STATE', id: '0'.repeat(32) },
-    { binding: 'OAUTH_KV', id: '1'.repeat(32) },
-  ],
+  kv_namespaces: [{ binding: 'KB_STATE', id: '0'.repeat(32) }],
   r2_buckets: [{ binding: 'CONTENT', bucket_name: 'example-docs-content' }],
   ai_search: [{ binding: 'KB_SEARCH', instance_name: 'example-docs-search' }],
   ratelimits: [
@@ -133,7 +130,8 @@ test('the local configuration reads the environment remotely and writes nothing 
   assert.equal(local.assets.directory, '/project/dist');
   assert.deepEqual(local.kv_namespaces, [
     { binding: 'KB_STATE', id: '0'.repeat(32), remote: true },
-    { binding: 'OAUTH_KV', id: '1'.repeat(32) },
+    // The OAuth library's records stay on the machine.
+    { binding: 'OAUTH_KV', id: 'oauth_kv' },
   ]);
   assert.deepEqual(local.r2_buckets, [
     { binding: 'CONTENT', bucket_name: 'example-docs-content', remote: true },
@@ -163,11 +161,7 @@ test('the local configuration reads the environment remotely and writes nothing 
 test('the local configuration needs the snapshot namespace and the content bucket', () => {
   const options = { projectRoot: '/project', mapFile: '/map.json' };
   assert.throws(
-    () =>
-      localWranglerConfig(
-        { ...CONFIG, kv_namespaces: [CONFIG.kv_namespaces[1]] },
-        options,
-      ),
+    () => localWranglerConfig({ ...CONFIG, kv_namespaces: [] }, options),
     /KB_STATE/,
   );
   assert.throws(

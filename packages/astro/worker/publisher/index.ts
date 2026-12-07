@@ -1,15 +1,23 @@
 /**
  * The publisher Worker a store-mode project deploys (ADR-053). It reads Drive
- * as its own service account, read-only, with a key that lives only in this
- * Worker's secret.
+ * and the directory's groups and users as one service account, read-only,
+ * with a key that lives only in this Worker's secret; a project that keeps
+ * the directory reader apart sets its key as `DIRECTORY_KEY`, which the
+ * directory refresh then reads instead. Its cron also keeps the directory
+ * snapshot (ADR-040) and the database's upkeep (ADR-050), so a store
+ * project runs no other scheduled Worker.
  */
 import { readDriveFingerprint } from '@ctcstack/ctcdocs-sync/probe';
 import { googlePublisherDrive } from '@ctcstack/ctcdocs-sync/publisher';
 import gitleaksConfiguration from 'ctcdocs-gitleaks-configuration' with { type: 'text' };
 import gitleaksIgnore from 'ctcdocs-gitleaks-ignore' with { type: 'text' };
+import accessMap from 'ctcdocs-access-map';
 import configuration from 'ctcdocs-site-configuration';
 
+import type { AccessMapFile } from '../access-map.js';
+import { refreshSnapshot } from '../directory/keep.js';
 import { accessToken, parseServiceAccountKey } from '../directory/refresh.js';
+import { maintainState } from '../insights/schedule.js';
 import { type PublisherEnv, publisherWorker } from './worker.js';
 
 /** Export reads content, so it needs more than the probe's metadata scope. */
@@ -20,6 +28,7 @@ const TOKEN_MILLISECONDS = 45 * 60 * 1000;
 
 interface Env extends PublisherEnv {
   readonly PUBLISHER_DRIVE_KEY?: string;
+  readonly DIRECTORY_KEY?: string;
 }
 
 /** One token for the isolate's steps, asked for once however many wait. */
@@ -27,8 +36,43 @@ let token: { value: Promise<string>; until: number } | undefined;
 
 const fetchImplementation: typeof fetch = (input, init) => fetch(input, init);
 
+const map: AccessMapFile = accessMap;
+
+const log = (event: Readonly<Record<string, unknown>>) =>
+  console.log(JSON.stringify(event));
+
 const worker = publisherWorker({
   configuration,
+  scheduledTasks: [
+    {
+      name: 'directory',
+      run: (env: Env, now) => {
+        if (!env.KB_STATE) {
+          // The snapshot ages until the gate admits members only to what
+          // every member reads; the failure says why.
+          throw new Error(
+            "The publisher's KB_STATE namespace binding is missing.",
+          );
+        }
+        return refreshSnapshot({
+          state: env.KB_STATE,
+          key: env.DIRECTORY_KEY ?? env.PUBLISHER_DRIVE_KEY,
+          map,
+          now,
+        });
+      },
+    },
+    {
+      name: 'state',
+      run: (env, now) =>
+        maintainState({
+          insights: map.site.insights,
+          database: env.KB_STATE_DB,
+          now,
+          log,
+        }),
+    },
+  ],
   scanFiles: { configuration: gitleaksConfiguration, ignore: gitleaksIgnore },
   readFingerprint: (env: Env, settings) => {
     const key = parseServiceAccountKey(

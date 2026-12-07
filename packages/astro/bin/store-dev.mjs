@@ -18,8 +18,9 @@
  * them from this process's environment.
  *
  * Records of use are not written (the database is not bound) and the MCP
- * server's OAuth state is kept locally, so nothing the developer does here
- * lands in the environment.
+ * server's OAuth records are kept in a local namespace of their own, which a
+ * deployment keeps in its state namespace, so nothing the developer does
+ * here lands in the environment.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -60,6 +61,11 @@ const LOCAL_SECRETS = [
 
 /** The store site Worker's bindings this command reads remotely. */
 const CONTENT_BINDING = 'CONTENT';
+/**
+ * The local namespace the site Worker keeps the OAuth library's records in
+ * when it is bound, in place of the remote state namespace.
+ */
+const LOCAL_OAUTH_BINDING = 'OAUTH_KV';
 
 export class StoreDevError extends Error {}
 class StoreDevUsageError extends StoreDevError {}
@@ -140,8 +146,8 @@ export function localAccessMap(map, { env, port }) {
 /**
  * The Wrangler configuration the local site runs under, made from the
  * project's own, as Wrangler read it for the environment. The bucket, the
- * index and the snapshot's namespace are read remotely; the OAuth library's
- * namespace and the rate limit stay local; the database, the publisher,
+ * index and the snapshot's namespace are read remotely; a local namespace
+ * for the OAuth library's records and the rate limit stay local; the database, the publisher,
  * the routes and the schedule are left out. The secrets are named, never given.
  */
 export function localWranglerConfig(config, { projectRoot, mapFile }) {
@@ -182,11 +188,18 @@ export function localWranglerConfig(config, { projectRoot, mapFile }) {
           },
         }
       : {}),
-    kv_namespaces: kv.map((namespace) =>
-      namespace.binding === PLATFORM_WORKERS.stateBinding
-        ? { binding: namespace.binding, id: namespace.id, remote: true }
-        : { binding: namespace.binding, id: namespace.id },
-    ),
+    kv_namespaces: [
+      ...kv
+        .filter(
+          (namespace) => namespace.binding === PLATFORM_WORKERS.stateBinding,
+        )
+        .map((namespace) => ({
+          binding: namespace.binding,
+          id: namespace.id,
+          remote: true,
+        })),
+      { binding: LOCAL_OAUTH_BINDING, id: LOCAL_OAUTH_BINDING.toLowerCase() },
+    ],
     r2_buckets: buckets.map((bucket) =>
       bucket.binding === CONTENT_BINDING
         ? {

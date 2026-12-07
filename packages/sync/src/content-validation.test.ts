@@ -870,7 +870,7 @@ describe('a deployment anyone may read', () => {
         await validateRepositoryContent(createSyncContext(root, withMcp))
       ).errors.join('\n');
     expect(await errorsFor()).toContain(
-      `the ${PLATFORM_WORKERS.oauthBinding} KV namespace`,
+      `the ${PLATFORM_WORKERS.documentsBinding} R2 bucket`,
     );
 
     const path = join(root, PROJECT_LAYOUT.wranglerConfigurationFile);
@@ -885,9 +885,8 @@ describe('a deployment anyone may read', () => {
       env: {
         production: {
           ...production,
-          // The state namespace is found by its binding, in any position.
+          // The OAuth library keeps its records in the state namespace.
           kv_namespaces: [
-            { binding: PLATFORM_WORKERS.oauthBinding, id: 'kv-oauth' },
             { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-production' },
           ],
           r2_buckets: [
@@ -906,7 +905,9 @@ describe('a deployment anyone may read', () => {
       },
     };
     await writeFile(path, JSON.stringify(complete));
-    expect(await errorsFor()).not.toContain(PLATFORM_WORKERS.oauthBinding);
+    expect(await errorsFor()).not.toContain(
+      PROJECT_LAYOUT.wranglerConfigurationFile,
+    );
 
     // Turning the server off is one change: its bindings may stay.
     for (const mcp of [{ enabled: false }, undefined]) {
@@ -929,24 +930,25 @@ describe('a deployment anyone may read', () => {
       PLATFORM_WORKERS.oauthCompatibilityFlag,
     );
 
-    const twoStates = structuredClone(complete);
-    twoStates.env.production.kv_namespaces = [
-      { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-production' },
-      { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-other' },
-    ];
-    await writeFile(path, JSON.stringify(twoStates));
-    expect(await errorsFor()).toContain(PLATFORM_WORKERS.oauthBinding);
-
-    // OAuth state in the namespace that holds the snapshot and machine keys.
-    const sharedState = structuredClone(complete);
-    sharedState.env.production.kv_namespaces = [
-      { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-production' },
-      { binding: PLATFORM_WORKERS.oauthBinding, id: 'kv-production' },
-    ];
-    await writeFile(path, JSON.stringify(sharedState));
-    expect(await errorsFor()).toContain(
-      `the production environment's ${PLATFORM_WORKERS.oauthBinding} must be a KV namespace of its own`,
-    );
+    // A namespace of the OAuth library's own is no longer bound.
+    for (const kv_namespaces of [
+      [
+        { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-production' },
+        { binding: 'OAUTH_KV', id: 'kv-oauth' },
+      ],
+      [
+        { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-production' },
+        { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-other' },
+      ],
+    ]) {
+      const extra = structuredClone(complete);
+      (extra.env.production as Record<string, unknown>).kv_namespaces =
+        kv_namespaces;
+      await writeFile(path, JSON.stringify(extra));
+      expect(await errorsFor()).toContain(
+        PROJECT_LAYOUT.wranglerConfigurationFile,
+      );
+    }
   });
 
   it('keeps the schedule that empties a bound database, with insights or MCP off', async () => {
@@ -1028,7 +1030,6 @@ describe('a deployment anyone may read', () => {
               ...wrangler.env.production,
               kv_namespaces: [
                 { binding: PLATFORM_WORKERS.stateBinding, id: 'kv-production' },
-                { binding: PLATFORM_WORKERS.oauthBinding, id: 'kv-oauth' },
               ],
               r2_buckets: [
                 {
@@ -1082,7 +1083,7 @@ describe('a deployment anyone may read', () => {
     );
   });
 
-  it('gives each environment its own bucket, index and OAuth namespace', async () => {
+  it('gives each environment its own bucket, index and state namespace', async () => {
     const twoEnvironments = parseSiteConfiguration({
       ...TEST_SITE_CONFIGURATION_INPUT,
       mcp: { enabled: true },
@@ -1104,7 +1105,6 @@ describe('a deployment anyone may read', () => {
       routes: [{ pattern: hostname, custom_domain: true }],
       kv_namespaces: [
         { binding: PLATFORM_WORKERS.stateBinding, id: `kv-state-${suffix}` },
-        { binding: PLATFORM_WORKERS.oauthBinding, id: `kv-oauth-${suffix}` },
       ],
       r2_buckets: [
         {
@@ -1159,7 +1159,7 @@ describe('a deployment anyone may read', () => {
       staging: {
         ...staging,
         ai_search: production.ai_search,
-        kv_namespaces: [staging.kv_namespaces[0], production.kv_namespaces[1]],
+        kv_namespaces: production.kv_namespaces,
       },
     });
     const errors = await errorsFor();
@@ -1167,7 +1167,7 @@ describe('a deployment anyone may read', () => {
       `share the ${PLATFORM_WORKERS.searchBinding} instance search-production`,
     );
     expect(errors).toContain(
-      `share the ${PLATFORM_WORKERS.oauthBinding} namespace kv-oauth-production`,
+      `share the ${PLATFORM_WORKERS.stateBinding} namespace kv-state-production`,
     );
 
     const database = (id: string) => [

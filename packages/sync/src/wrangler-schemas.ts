@@ -18,29 +18,13 @@ export const stateNamespaceSchema = z
   .length(1);
 
 /**
- * What a private environment needs for the MCP server (ADR-041): the OAuth
- * library's own KV namespace beside the state namespace, the bucket the Worker
- * publishes each document's Markdown to, and the AI Search instance that
- * indexes it.
+ * What a private environment needs for the MCP server (ADR-041): the bucket
+ * the Worker publishes each document's Markdown to, and the AI Search
+ * instance that indexes it. The OAuth library keeps its records in the state
+ * namespace, under prefixes of its own.
  */
 export const agentEnvironmentSchema = {
-  kv_namespaces: z
-    .array(
-      z
-        .object({
-          binding: z.enum([
-            PLATFORM_WORKERS.stateBinding,
-            PLATFORM_WORKERS.oauthBinding,
-          ]),
-          id: z.string().min(1),
-        })
-        .strict(),
-    )
-    .length(2)
-    .refine(
-      (namespaces) =>
-        new Set(namespaces.map((namespace) => namespace.binding)).size === 2,
-    ),
+  kv_namespaces: stateNamespaceSchema,
   r2_buckets: z
     .array(
       z

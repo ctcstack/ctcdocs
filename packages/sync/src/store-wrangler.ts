@@ -48,8 +48,8 @@ const single = <T extends z.ZodTypeAny>(item: T) => z.array(item).length(1);
  * A store environment of the site file. Its search asks the AI Search
  * instance over the bucket whether MCP is on or not, held to each reader's
  * limit; the publisher is bound as a service for the probe's age. With MCP
- * on it also keeps the OAuth library's state; with insights on it records
- * use in the database the gate's environments would.
+ * on the OAuth library keeps its records in the state namespace; with
+ * insights on it records use in the database the gate's environments would.
  */
 export function storeEnvironmentSchema(options: {
   readonly workerName: string;
@@ -58,7 +58,6 @@ export function storeEnvironmentSchema(options: {
   readonly bucket: string;
   /** Whether the file's own `main` is the gate's, in a moving project. */
   readonly ownMain: boolean;
-  readonly agents: boolean;
   readonly insights: boolean;
 }) {
   return z
@@ -75,9 +74,7 @@ export function storeEnvironmentSchema(options: {
           .strict(),
       ),
       vars: z.object({ GOOGLE_CLIENT_ID: z.string().min(1) }).strict(),
-      kv_namespaces: options.agents
-        ? agentEnvironmentSchema.kv_namespaces
-        : stateNamespaceSchema,
+      kv_namespaces: stateNamespaceSchema,
       r2_buckets: single(
         z
           .object({
@@ -119,14 +116,18 @@ export function storeEnvironmentSchema(options: {
 }
 
 /**
- * The publisher's aliases: the site configuration and the secret scan's
- * files it is bundled with, and the grammars of the languages the renderer
+ * The publisher's aliases: the site configuration, the build's access map,
+ * whose groups its directory refresh reads, and the secret scan's files it
+ * is bundled with, and the grammars of the languages the renderer
  * highlights in place of Shiki's themes and its WebAssembly engine, which
  * would double the bundle.
  */
 const RENDER = 'node_modules/@ctcstack/ctcdocs/worker/publisher/render';
 const publisherAliasSchema = z
   .object({
+    [PLATFORM_WORKERS.accessMapAlias]: z.literal(
+      `./${PROJECT_LAYOUT.accessMapFile}`,
+    ),
     [PLATFORM_WORKERS.siteConfigurationAlias]: z.literal(
       `./${PROJECT_LAYOUT.configurationFile}`,
     ),
@@ -148,6 +149,7 @@ const driveIdentifier = z.string().regex(/^[A-Za-z0-9_-]+$/u);
 /** What the store site's environment binds, which its publisher must match. */
 interface StoreSiteFacts {
   readonly instance: string;
+  readonly namespace: string;
   readonly database?: string;
 }
 
@@ -161,14 +163,22 @@ function publisherEnvironmentSchema(
     .object({
       workers_dev: z.literal(false),
       preview_urls: z.literal(false),
-      // The probe, which starts the environment's runs; without it, a run
-      // starts only when "Sync now" asks.
+      // The probe, which starts the environment's runs, the directory
+      // refresh and the database's upkeep (ADR-040, ADR-050, ADR-057).
       triggers: z
         .object({
           crons: z.tuple([z.literal(PLATFORM_WORKERS.probeSchedule)]),
         })
-        .strict()
-        .optional(),
+        .strict(),
+      // The site's state namespace, where the directory snapshot is kept.
+      kv_namespaces: single(
+        z
+          .object({
+            binding: z.literal(PLATFORM_WORKERS.stateBinding),
+            id: z.literal(facts.namespace),
+          })
+          .strict(),
+      ),
       r2_buckets: single(
         z
           .object({
@@ -207,7 +217,8 @@ function publisherEnvironmentSchema(
           ),
         })
         .strict(),
-      // The site's own database, where each publish is recorded.
+      // The site's own database, where each publish is recorded and whose
+      // expired records the cron deletes.
       ...(facts.database === undefined
         ? {}
         : {
@@ -219,7 +230,7 @@ function publisherEnvironmentSchema(
                   database_id: z.literal(facts.database),
                 })
                 .strict(),
-            ).optional(),
+            ),
           }),
       version_metadata: z
         .object({
@@ -253,7 +264,7 @@ function publisherWranglerSchema(
           site,
           name,
           environment.bucket ?? '',
-          facts[name] ?? { instance: '' },
+          facts[name] ?? { instance: '', namespace: '' },
         ),
       ]),
   );
@@ -288,6 +299,7 @@ function storeSiteFacts(
     {
       ai_search?: { instance_name?: string }[];
       d1_databases?: { database_id?: string }[];
+      kv_namespaces?: { binding?: string; id?: string }[];
     }
   >;
   return Object.fromEntries(
@@ -299,6 +311,11 @@ function storeSiteFacts(
           name,
           {
             instance: env[name]?.ai_search?.[0]?.instance_name ?? '',
+            namespace:
+              env[name]?.kv_namespaces?.find(
+                (namespace) =>
+                  namespace.binding === PLATFORM_WORKERS.stateBinding,
+              )?.id ?? '',
             ...(database === undefined ? {} : { database }),
           },
         ];
@@ -308,7 +325,8 @@ function storeSiteFacts(
 
 /**
  * The publisher file's errors, against the site file's store environments:
- * the same bucket, the same AI Search instance and the same database.
+ * the same bucket, the same AI Search instance, the same state namespace and
+ * the same database.
  */
 export function publisherWranglerErrors(
   site: SiteConfiguration,
@@ -333,6 +351,6 @@ export function publisherWranglerErrors(
   return parsed.success
     ? []
     : [
-        `${file} must deploy Worker ${site.deployment.workerName}-publisher with main ${PLATFORM_WORKERS.publisher}, the nodejs_compat flag, the ${PLATFORM_WORKERS.siteConfigurationAlias}, ${PLATFORM_WORKERS.gitleaksConfigurationAlias}, ${PLATFORM_WORKERS.gitleaksIgnoreAlias} and Shiki aliases, a migration creating ${PLATFORM_WORKERS.publisherProbeClass}, no route or public URL, and in exactly each environment in the store its ${PLATFORM_WORKERS.contentBinding} bucket, the site's ${PLATFORM_WORKERS.searchBinding} instance and database, the Workflow ${site.deployment.workerName}-publish-<environment> as ${PLATFORM_WORKERS.publishBinding}, the ${PLATFORM_WORKERS.probeBinding} Durable Object, the ${PLATFORM_WORKERS.versionMetadataBinding} version metadata and the Drive's variables, optionally the probe's cron ${PLATFORM_WORKERS.probeSchedule}; its key is a secret, never a variable: ${stores}`,
+        `${file} must deploy Worker ${site.deployment.workerName}-publisher with main ${PLATFORM_WORKERS.publisher}, the nodejs_compat flag, the ${PLATFORM_WORKERS.accessMapAlias}, ${PLATFORM_WORKERS.siteConfigurationAlias}, ${PLATFORM_WORKERS.gitleaksConfigurationAlias}, ${PLATFORM_WORKERS.gitleaksIgnoreAlias} and Shiki aliases, a migration creating ${PLATFORM_WORKERS.publisherProbeClass}, no route or public URL, and in exactly each environment in the store its ${PLATFORM_WORKERS.contentBinding} bucket, the site's ${PLATFORM_WORKERS.searchBinding} instance, ${PLATFORM_WORKERS.stateBinding} namespace and database, the cron ${PLATFORM_WORKERS.probeSchedule}, the Workflow ${site.deployment.workerName}-publish-<environment> as ${PLATFORM_WORKERS.publishBinding}, the ${PLATFORM_WORKERS.probeBinding} Durable Object, the ${PLATFORM_WORKERS.versionMetadataBinding} version metadata and the Drive's variables; its key is a secret, never a variable: ${stores}`,
       ];
 }

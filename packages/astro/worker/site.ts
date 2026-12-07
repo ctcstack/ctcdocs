@@ -6,12 +6,14 @@
  *
  * Only this file knows it runs on Cloudflare: the asset binding, the KV
  * namespace holding the directory snapshot and the machine keys, and the
- * secrets; and, for the MCP server (ADR-041), the OAuth library with its own
- * namespace, a Git project's bucket of documents and the AI Search instance,
- * which in a store project indexes its content bucket (ADR-053); and, for
- * insights (ADR-051), the database of operational state (ADR-050). Its
- * schedule keeps that bucket in step with the build, reports last week and
- * deletes the records the database no longer keeps.
+ * secrets; and, for the MCP server (ADR-041), the OAuth library, whose
+ * records share that namespace, a Git project's bucket of documents and the
+ * AI Search instance, which in a store project indexes its content bucket
+ * (ADR-053); and, for insights (ADR-051), the database of operational state
+ * (ADR-050). A Git project's schedule keeps that bucket in step with the
+ * build, reports last week and deletes the records the database no longer
+ * keeps; a store project has no schedule here, its publisher's cron does
+ * that upkeep.
  */
 import builtMap from 'ctcdocs-access-map';
 
@@ -68,6 +70,12 @@ interface AiSearch {
 export interface SiteEnv {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
   readonly KB_STATE: { get(key: string, type: 'json'): Promise<unknown> };
+  /**
+   * Bound only by a local run (`ctcdocs-store-dev`), whose state namespace
+   * is the environment's own, read remotely: the OAuth library's records
+   * then stay on the machine. A deployment binds none, and validation
+   * refuses one.
+   */
   readonly OAUTH_KV?: unknown;
   readonly KB_DOCUMENTS?: DocumentStore;
   readonly KB_SEARCH?: AiSearch;
@@ -163,8 +171,8 @@ function agentsFor(
   ctx: ExecutionContextLike,
   store: StoreContent | undefined,
 ): AgentContext | undefined {
-  const { OAUTH_KV, KB_DOCUMENTS, KB_SEARCH } = env;
-  if (accessMap.site.mcp !== true || !OAUTH_KV || !KB_SEARCH) {
+  const { KB_STATE, KB_DOCUMENTS, KB_SEARCH, OAUTH_KV } = env;
+  if (accessMap.site.mcp !== true || !KB_SEARCH) {
     return undefined;
   }
   let documents: AgentContext['documents'];
@@ -179,7 +187,9 @@ function agentsFor(
   return {
     oauth: (origin) =>
       agentOAuth({
-        env: { OAUTH_KV },
+        // The OAuth library's records share the state namespace: its keys
+        // are its own prefixes, which name no key the gate reads.
+        env: { OAUTH_KV: OAUTH_KV ?? KB_STATE },
         ctx,
         origin,
         site: accessMap.site.title,
@@ -274,14 +284,19 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
     },
 
     /**
-     * Reports last week, deletes the records of use past their retention, and
-     * publishes the build's documents for the MCP server when it has changed.
+     * A Git project's schedule: reports last week, deletes the records of use
+     * past their retention, and publishes the build's documents for the MCP
+     * server when it has changed. A store project's publisher does the
+     * upkeep, so a store site's cron, if one is left, does nothing.
      */
     async scheduled(
       _controller: unknown,
       env: SiteEnv,
       ctx: ExecutionContextLike,
     ): Promise<void> {
+      if (options.store !== undefined) {
+        return;
+      }
       ctx.waitUntil(
         maintainState({
           insights: accessMap.site.insights,
@@ -291,9 +306,7 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
         }),
       );
       const origin = Object.values(accessMap.site.environments)[0]?.origin;
-      // A store project's documents are in its bucket, not in the build.
       if (
-        options.store !== undefined ||
         accessMap.site.mcp !== true ||
         !env.KB_DOCUMENTS ||
         !env.KB_SEARCH ||
