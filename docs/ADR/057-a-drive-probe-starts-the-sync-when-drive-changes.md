@@ -10,7 +10,10 @@
   publish then costs no Actions minutes and touches only the documents that
   changed; the quiet period and the longest wait apply to each document
   instead of to all of Drive. The schedule's place as the backstop goes to
-  a daily run the probe starts.
+  a daily run the probe starts. Revised 2026-12-07 with ADR-053: the
+  publisher's cron, which runs the probe, also refreshes the directory
+  snapshot and does the database's upkeep, and every environment in the
+  store runs its probe; a store project deploys no directory Worker.
 - Date: 2026-11-30; accepted 2026-12-01
 - Owners: CTCStack
 - Supersedes: ADR-009 in part: the schedule stops being the only unattended

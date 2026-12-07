@@ -99,7 +99,8 @@ CLOUDFLARE_API_TOKEN
 ```
 
 Scope the token to the project's account and project's zone. It may deploy
-`example-docs-production` and `example-docs-directory-production` and manage
+`example-docs-production` and, in Git, `example-docs-directory-production` or,
+in the store, `example-docs-publisher-production`, and manage
 the configured custom-domain binding, but it must not hold Workers KV
 permissions — deploying a binding does not need them, and without them it can
 neither write the directory snapshot nor mint a machine key — nor manage
@@ -560,8 +561,9 @@ Every push to `main` starts `.github/workflows/deploy.yml`:
 3. prove that production anonymous requests are denied and its separate smoke
    key is admitted;
 4. rebuild from the exact commit without transferring build artifacts;
-5. deploy the directory Worker; with insights on, apply the state database's
-   migrations; then deploy the site Worker, tagged `ctcdocs-gate-v1`, through
+5. deploy the directory Worker (in Git); with insights on, apply the state
+   database's migrations; deploy the publisher (in the store); then deploy the
+   site Worker, tagged `ctcdocs-gate-v1`, through
    Wrangler;
 6. verify protected HTML, raw Markdown and its headers, Pagefind, the agent
    index, `robots.txt`, and the 404 response.
@@ -594,8 +596,8 @@ The complete bootstrap and release procedure is maintained in
 ## Sign-in and the directory
 
 A private deployment decides every request in its Worker against a snapshot
-of group membership that its directory Worker refreshes every ten minutes
-(ADR-038, ADR-040). Nothing about a reader's groups is stored in their session.
+of group membership (ADR-038, ADR-040). In Git, its directory Worker refreshes
+it every ten minutes; in the store, its publisher does, every five minutes. Nothing about a reader's groups is stored in their session.
 
 ### Who may read what
 
@@ -641,7 +643,7 @@ project repository reads every folder.
 ### When a reader leaves or changes groups
 
 Membership changes in Google take effect at the next refresh plus up to a
-minute of caching in the Worker: about ten minutes. A suspended or deleted
+minute of caching in the Worker: about ten minutes in Git, five in the store. A suspended or deleted
 user loses every session at the same moment, because a session is honored only
 for a user the snapshot lists as active; they, and a new account the directory
 has not been read for yet, see a page saying their account is not in the
@@ -660,25 +662,26 @@ by class identifier, admins included), and the machine keys that admit
 something, with their owner, the groups they read as and their expiry
 (`machineKeys`). It names no person, and no key's hash.
 
-| What you see                                               | What it means                                                                                                                  | What to do                                                                                                                                                       |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The site says the directory has not been read              | There is no snapshot; no session is admitted                                                                                   | Read the directory Worker's logs for `directory-refresh-failed`: its `stage` and `status` say whether the key, the token, the users list or Google itself failed |
-| `stale: true`                                              | No refresh has succeeded for two hours                                                                                         | Signed-in readers read only what every member reads until one does; read the logs                                                                                |
-| `directory-refresh-refused` in the logs                    | The result lost more than a fifth, and at least five, of the users or of a group, beyond those listed as suspended or archived | If a failed read, fix it. If a genuine change, let the next refresh through, as below                                                                            |
-| A group with `admitsNoOne: cannot be read`                 | The directory refused the group: deleted, renamed, mistyped in a rule, or out of the role's sight                              | Fix the rule or the group; the next refresh reads it                                                                                                             |
-| A group with `admitsNoOne: its settings could not be read` | The Groups Settings API refused it, often because the API is disabled                                                          | Enable the API in the directory reader's Cloud project                                                                                                           |
-| Another `admitsNoOne` reason                               | It is nested, holds the organization, lets people join themselves, admits outsiders, or was recreated                          | Fix the group in Google; for a recreated group, reset its pin, as below                                                                                          |
+| What you see                                               | What it means                                                                                                                  | What to do                                                                                                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The site says the directory has not been read              | There is no snapshot; no session is admitted                                                                                   | Read the directory Worker's logs (in the store, the publisher's) for `directory-refresh-failed`: its `stage` and `status` say whether the key, the token, the users list or Google itself failed |
+| `stale: true`                                              | No refresh has succeeded for two hours                                                                                         | Signed-in readers read only what every member reads until one does; read the logs                                                                                                                |
+| `directory-refresh-refused` in the logs                    | The result lost more than a fifth, and at least five, of the users or of a group, beyond those listed as suspended or archived | If a failed read, fix it. If a genuine change, let the next refresh through, as below                                                                                                            |
+| A group with `admitsNoOne: cannot be read`                 | The directory refused the group: deleted, renamed, mistyped in a rule, or out of the role's sight                              | Fix the rule or the group; the next refresh reads it                                                                                                                                             |
+| A group with `admitsNoOne: its settings could not be read` | The Groups Settings API refused it, often because the API is disabled                                                          | Enable the API in the directory reader's Cloud project                                                                                                                                           |
+| Another `admitsNoOne` reason                               | It is nested, holds the organization, lets people join themselves, admits outsiders, or was recreated                          | Fix the group in Google; for a recreated group, reset its pin, as below                                                                                                                          |
 
-The directory Worker's logs carry counts, durations, closed groups by their
-place in the sorted list with their reason, and failures by stage and status —
-never an address, an ID or a membership:
+The directory Worker's logs, or in the store the publisher's, carry counts,
+durations, closed groups by their place in the sorted list with their reason,
+and failures by stage and status — never an address, an ID or a membership:
 
 ```bash
-pnpm exec wrangler tail example-docs-directory-production
+pnpm exec wrangler tail example-docs-directory-production  # in Git
+pnpm exec wrangler tail example-docs-publisher-production  # in the store
 ```
 
 **Accepting a large change.** Set `directory-accept-next`; the next run, within
-ten minutes, writes its reading without comparing it with the last, and clears
+ten minutes (five in the store), writes its reading without comparing it with the last, and clears
 the flag. Until then the last snapshot keeps deciding.
 
 ```bash
@@ -833,19 +836,25 @@ again.
 A departure or a removal from a group needs nothing: the next request is
 judged against the directory. To end connections themselves:
 
+The OAuth library keeps its records in the environment's `KB_STATE`
+namespace, under prefixes of its own (`client:`, `grant:`, `token:`), beside
+the snapshot and the machine keys. These commands need a login with **Workers
+KV Storage** permission, which the deploy token lacks.
+
 - **One person:** their grants and tokens are the keys starting
-  `grant:<Google user ID>:` and `token:<Google user ID>:` in the `OAUTH_KV`
-  namespace. The user ID is the person's ID in the Admin console, the same
-  one the directory snapshot lists. List them with
-  `wrangler kv key list --namespace-id <OAuth namespace ID> --prefix "grant:<ID>:"`,
-  do the same for `token:<ID>:`, and delete each key.
-- **Everyone:** create a new OAuth namespace, put its ID in `wrangler.jsonc`
-  and deploy. Every grant stays in the old namespace, unreachable; delete it
-  afterwards.
+  `grant:<Google user ID>:` and `token:<Google user ID>:`. The user ID is the
+  person's ID in the Admin console, the same one the directory snapshot
+  lists. List them with
+  `wrangler kv key list --binding KB_STATE --env production --remote --prefix "grant:<ID>:"`,
+  do the same for `token:<ID>:`, and delete each key with
+  `wrangler kv key delete`.
+- **Everyone:** list the keys starting `grant:` and `token:` the same way, and
+  delete each. Never delete the namespace or a key outside those prefixes: the
+  snapshot, the pins and the machine keys live there too.
 - **The server itself:** set `mcp.enabled` to `false` and deploy; the
   bindings in `wrangler.jsonc` may stay. `/mcp` and the OAuth routes stop
   answering; turning it back on revives the grants that have not expired, so
-  pair it with a new namespace if that is not wanted.
+  pair it with deleting every grant and token if that is not wanted.
 
 ## Insights
 
@@ -1127,8 +1136,8 @@ anonymously, or a reader sees what their groups should not:
 2. stop sync and deployment workflows;
 3. remove or disable any public alternate route;
 4. rotate `SESSION_SECRET` without keeping the previous one, which ends every
-   session; with the MCP server on, move to a new OAuth namespace, which ends
-   every assistant's connection (see [Disconnecting assistants](#disconnecting-assistants));
+   session; with the MCP server on, delete every grant and token from
+   `KB_STATE`, which ends every assistant's connection (see [Disconnecting assistants](#disconnecting-assistants));
    and revoke exposed deploy tokens or machine keys;
 5. inspect Cloudflare, GitHub, and Google audit logs;
 6. restore the domain on a gated version only after `ctcdocs-verify-gate`
@@ -1146,7 +1155,8 @@ anonymously, or a reader sees what their groups should not:
 5. remove the old impersonation binding.
 
 Do not introduce a service account JSON key for the synchronization identity
-during routine rotation. The directory reader is the only identity with a key.
+during routine rotation. In Git, the directory reader is the only identity with
+a key; in the store, the publisher's service account has one too.
 
 ### Cloudflare deploy token
 
@@ -1187,6 +1197,12 @@ Rotate each environment's key at least every 90 days:
    file, then delete the file;
 3. confirm the next run logs `directory-refreshed`;
 4. delete the old key in Google Cloud.
+
+In the store the publisher reads the directory with its own service account,
+so rotating `PUBLISHER_DRIVE_KEY` on the publisher
+(`--config wrangler.publisher.jsonc`) rotates both; confirm the next run logs
+`directory-refreshed`. A project that keeps the directory reader
+apart rotates the publisher's `DIRECTORY_KEY` as above.
 
 ### Smoke key
 

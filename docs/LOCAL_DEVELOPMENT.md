@@ -51,26 +51,26 @@ A project installs `@ctcstack/ctcdocs` and `@ctcstack/ctcdocs-sync` and runs the
 commands they provide. Its `package.json` scripts wrap them; the names below are
 the ones the reusable workflows call.
 
-| Command                                            | Purpose                                                                                                            |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `astro dev`                                        | Development server                                                                                                 |
-| `astro check && astro build`                       | Type-check and build the static site                                                                               |
-| `ctcdocs-sync validate`                            | Check configuration, content and deployment invariants                                                             |
-| `ctcdocs-sync sync --dry-run`                      | Export, convert and stage without writing                                                                          |
-| `ctcdocs-sync sync`                                | Replace generated output after validation                                                                          |
-| `ctcdocs-sync sync --full`                         | Force re-export of every selected document                                                                         |
-| `ctcdocs-sync sync --file <id>`                    | Re-export one document without unrelated deletion                                                                  |
-| `ctcdocs-sync sync --reseed-slug <id>`             | Change one stable URL and leave a redirect behind                                                                  |
-| `ctcdocs-verify-search`                            | Exercise the built Pagefind index, one bundle per access class                                                     |
-| `ctcdocs-verify-gate`                              | Ask the platform's gate for every built file as different readers, offline                                         |
-| `ctcdocs-store-dev --env production`               | A store project's site, built once and served locally over the environment's bucket                                |
-| `ctcdocs-compare-store --bucket <name>`            | During a move to the store, what the Git pipeline and a content bucket publish, compared item by item              |
-| `ctcdocs-access-smoke --preflight`                 | Prove the boundary before deploying                                                                                |
-| `ctcdocs-access-smoke --post-deploy`               | Prove the deployed surface answers as its visibility declares                                                      |
-| `ctcdocs-access-smoke --anonymous`                 | Prove only that anonymous requests are refused                                                                     |
-| `ctcdocs-machine-key`                              | Issue a machine key and the record its environment keeps                                                           |
-| `playwright test --config playwright.ux.config.ts` | Accessibility and interface checks                                                                                 |
-| `wrangler deploy --env production --dry-run`       | Validate the deployment target without uploading; add `--config wrangler.directory.jsonc` for the directory Worker |
+| Command                                            | Purpose                                                                                                                                                                                   |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `astro dev`                                        | Development server                                                                                                                                                                        |
+| `astro check && astro build`                       | Type-check and build the static site                                                                                                                                                      |
+| `ctcdocs-sync validate`                            | Check configuration, content and deployment invariants                                                                                                                                    |
+| `ctcdocs-sync sync --dry-run`                      | Export, convert and stage without writing                                                                                                                                                 |
+| `ctcdocs-sync sync`                                | Replace generated output after validation                                                                                                                                                 |
+| `ctcdocs-sync sync --full`                         | Force re-export of every selected document                                                                                                                                                |
+| `ctcdocs-sync sync --file <id>`                    | Re-export one document without unrelated deletion                                                                                                                                         |
+| `ctcdocs-sync sync --reseed-slug <id>`             | Change one stable URL and leave a redirect behind                                                                                                                                         |
+| `ctcdocs-verify-search`                            | Exercise the built Pagefind index, one bundle per access class                                                                                                                            |
+| `ctcdocs-verify-gate`                              | Ask the platform's gate for every built file as different readers, offline                                                                                                                |
+| `ctcdocs-store-dev --env production`               | A store project's site, built once and served locally over the environment's bucket                                                                                                       |
+| `ctcdocs-compare-store --bucket <name>`            | During a move to the store, what the Git pipeline and a content bucket publish, compared item by item                                                                                     |
+| `ctcdocs-access-smoke --preflight`                 | Prove the boundary before deploying                                                                                                                                                       |
+| `ctcdocs-access-smoke --post-deploy`               | Prove the deployed surface answers as its visibility declares                                                                                                                             |
+| `ctcdocs-access-smoke --anonymous`                 | Prove only that anonymous requests are refused                                                                                                                                            |
+| `ctcdocs-machine-key`                              | Issue a machine key and the record its environment keeps                                                                                                                                  |
+| `playwright test --config playwright.ux.config.ts` | Accessibility and interface checks                                                                                                                                                        |
+| `wrangler deploy --env production --dry-run`       | Validate the deployment target without uploading; add `--config wrangler.directory.jsonc` for the directory Worker (Git) or `--config wrangler.publisher.jsonc` for the publisher (store) |
 
 Add `--json` to a sync command only when a report containing file names and
 paths is appropriate for the security context you are in. The normal log carries
@@ -158,8 +158,10 @@ The command passes them to Wrangler through its environment, with a session
 secret drawn anew for every run; none of them is written to a file. The
 Worker is bundled with a copy of the build's access map whose one
 environment is `localhost`, so Google returns you to this machine and the
-copy answers no other host. Records of use are not written and the MCP
-server's OAuth state stays local. Wrangler serves HTTPS with a certificate
+copy answers no other host. Records of use are not written, and the MCP
+server's OAuth records, which a deployment keeps in its `KB_STATE`
+namespace, are kept in a local namespace of their own, so they stay on this
+machine. Wrangler serves HTTPS with a certificate
 of its own, which the browser asks you to accept once. The generated
 configuration, the map's copy and the local state are kept in
 `.ctcdocs/store-dev/`, which Git ignores with the rest of `.ctcdocs/`.

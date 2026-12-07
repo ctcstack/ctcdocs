@@ -99,7 +99,16 @@
   runs it beside its Git site; that environment's build is a store build;
   the publisher's probe there starts its own Workflow, so it never starts
   the GitHub sync; and production is seeded from Git anew when it moves.
-- Date: 2026-12-06
+  Revised 2026-12-07, to run a store project on two Workers: the
+  publisher's cron also refreshes the directory snapshot and does the
+  database's upkeep, so a store project deploys no directory Worker and
+  its site Worker has no schedule; one service account, given both
+  read-only roles, reads Drive and the directory, so the Drive key and the
+  directory key are one key in the publisher; every environment in the
+  store runs its probe on that cron; and the OAuth library keeps its
+  records in the state namespace, so no project binds a namespace of its
+  own for them.
+- Date: 2026-12-07
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the
   store mode only:
@@ -122,8 +131,9 @@
   - ADR-041 in part: the site Worker no longer copies documents to R2;
   - ADR-042 in part: the objects AI Search indexes are written by the publish.
 - Amends, once the publisher lands, for a project in the store mode:
-  - ADR-040: the directory Worker reads the groups its deployed
-    configuration names, and gives the probe back;
+  - ADR-040: the publisher's cron refreshes the snapshot, with the key that
+    reads Drive, and no directory Worker is deployed;
+  - ADR-041: the OAuth library's records are kept in the state namespace;
   - ADR-050: a publish record joins the kinds of record;
   - ADR-056: the scan in a Workflow is a port of the rules, and `scan`
     digests the port;
@@ -368,29 +378,43 @@ with the code deployed.
 
 ### The publisher
 
-**Each deployment gets one more Worker, the publisher,** with no route. It
-holds the synchronization identity's key, and binds the bucket, the AI Search
-instance and the D1 database. It runs the probe and the publish Workflow. A
-public deployment, which has no directory Worker (ADR-057), has the site
-and the publisher. The publisher is Cloudflare-specific throughout.
+**Each deployment has two Workers: the site and the publisher,** which has
+no route. The publisher holds the key of one service account, which reads
+Drive and, through a read-only admin role, the Workspace's groups and
+users. It binds the bucket, the AI Search instance, the site's state
+namespace and the D1 database. It runs the probe, the publish Workflow
+and, on the probe's cron, the directory refresh (ADR-040) and the
+database's upkeep (ADR-050), which a Git project's directory and site
+Workers do. A store project deploys no third Worker, and its site Worker
+has no schedule. The publisher is Cloudflare-specific throughout.
 
-**Untrusted files are parsed away from the directory key.** The publish
-reads ZIP archives, HTML, PDFs and workbooks someone uploaded to Drive. In
-the directory Worker, a flaw in a parser would reach the key that reads the
-Workspace's groups. In the publisher it reaches the Drive key, which the
-publish holds anyway. The probe moves with the Drive key, so one Worker
-holds it.
+**One key reads Drive and the directory.** The first design kept the
+directory key in the directory Worker, so that a flaw in a parser of the
+ZIP archives, HTML, PDFs and workbooks someone uploaded to Drive reached
+only the Drive key, which the publish holds anyway. That bought a third
+Worker, a second service account and a second key for each deployment,
+for a narrow gain: both identities are read-only, and the directory role
+reads names, addresses and memberships the Workspace's members can see in
+its directory already. With one Worker, a parser flaw reaches that read
+as well, and nothing it could change. A project that wants the two kept
+apart sets the directory reader's key as the publisher's `DIRECTORY_KEY`,
+which the refresh reads instead; the cost of a Worker stays gone either
+way.
 
-**The directory Worker goes back to its one job (ADR-040),** reading the
-groups its deployed configuration names: the admins and the groups of the
-access rules. A group kept only by a readers history is read by neither
-Worker, so its members lose that access: both fail closed alike.
+**The refresh reads the groups its deployed configuration names** (ADR-040):
+the admins and the groups of the access rules, from the build's access
+map, which the publisher is bundled with and deployed with before the
+site, so the site is never ahead of the groups it names. A group kept only
+by a readers history is not read, so its members lose that access: it
+fails closed. A refresh that fails leaves the last snapshot, which ages
+until the site admits members only to what every member reads, as
+ADR-040 says, and fails the cron's run, so the failure is logged.
 
 **In a Git project the probe stays in the directory Worker** and starts the
 sync workflow, as ADR-057 says; nothing below changes it.
 
-**Production runs the probe.** Another environment has its own bucket,
-publisher and AI Search instance, and publishes only when "Sync now" asks.
+**Every environment in the store runs its probe,** on the cron that keeps
+its snapshot. Each has its own bucket, publisher and AI Search instance.
 
 **The probe starts a publish when Drive changes.** It reads Drive as ADR-057
 says: every five minutes, the sync's own selection, a fingerprint, one run
@@ -863,8 +887,10 @@ map's hash. The index holds each passage under the store class its object
 carries, so the search asks for the store classes of the documents the
 reader may open, and a passage counts only when its class is one of those
 and its document is one the reader may open. The site Worker copies
-nothing: a store project binds no `KB_DOCUMENTS` bucket, and its schedule
-publishes nothing.
+nothing: a store project binds no `KB_DOCUMENTS` bucket and has no
+schedule. The OAuth library keeps its clients, grants and tokens in the
+state namespace, under prefixes of its own that name no key the gate reads,
+so a store environment binds one KV namespace.
 
 **Search is AI Search, for people as for agents.** The site's search asks
 the same instance with the reader's classes as a filter, and judges every

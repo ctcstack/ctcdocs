@@ -4,7 +4,10 @@
   [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
   for a project in the store mode, whose MCP server reads the `md/` objects
   its publisher writes to the content bucket: the site Worker copies no
-  document to R2, and the catalog is the store's map
+  document to R2, and the catalog is the store's map. Revised 2026-12-07:
+  the OAuth library keeps its records in the environment's `KB_STATE`
+  namespace, under prefixes of its own, so no project binds a namespace for
+  them; and a store project's site Worker has no schedule
 - Date: 2026-10-03
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-038 in part: what may be specific to Cloudflare (an OAuth
@@ -246,10 +249,18 @@ dependencies the server adds.
 
 **An `mcp` section switches the server on.** Turned off, the Worker serves
 no MCP or OAuth route, and the bindings may stay. It requires `signIn` and a
-gated deployment. Validation then requires the `OAUTH_KV` namespace, the R2
-bucket and AI Search bindings, and the `global_fetch_strictly_public`
-compatibility flag the library needs to read client metadata documents, and
-the five-minute publishing schedule.
+gated deployment. Validation then requires the R2 bucket and AI Search
+bindings, the `global_fetch_strictly_public` compatibility flag the library
+needs to read client metadata documents, and, in a Git project, the
+five-minute publishing schedule.
+
+**The library's records share the state namespace.** The library reads its
+namespace as `OAUTH_KV`; the Worker hands it the environment's `KB_STATE`.
+Its keys begin `client:`, `grant:` and `token:`, and their plural lists,
+which name no key the gate reads (the snapshot, the pins and machine keys),
+and it lists only under those prefixes. The token CI deploys with cannot
+write the namespace, as before. A namespace of its own would only add a
+binding and a resource to each environment.
 Deploying with these bindings needs no permission beyond the deploy token's.
 Setting up a deployment creates the account's AI Search service token once,
 then the instance with its metadata fields.
@@ -292,8 +303,7 @@ scoring at least 0.4, a first value to tune with the real corpus.
 - People connect again every 30 days. Signing out of the site does not
   disconnect an assistant; a departure or a group change does.
 - What an assistant has read stays in that assistant's history.
-- Three more bindings per environment: a KV namespace, an R2 bucket and an AI
-  Search instance.
+- Two more bindings per environment: an R2 bucket and an AI Search instance.
 
 ### Follow-up
 

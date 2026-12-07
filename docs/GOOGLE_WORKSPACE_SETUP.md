@@ -3,14 +3,17 @@
 A private deployment talks to Google three ways, each with its own identity
 and nothing more than it needs:
 
-| Identity                                                      | Used by              | Can                                                   |
-| ------------------------------------------------------------- | -------------------- | ----------------------------------------------------- |
-| [The synchronization identity](#the-synchronization-identity) | the sync workflow    | read one Shared Drive                                 |
-| [The sign-in client](#sign-in)                                | the site Worker      | learn who a reader is, once, when they sign in        |
-| [The directory reader](#the-directory-reader)                 | the directory Worker | read the members of named groups and the active users |
+| Identity                                                      | Used by                                                 | Can                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------- |
+| [The synchronization identity](#the-synchronization-identity) | the sync workflow                                       | read one Shared Drive                                 |
+| [The sign-in client](#sign-in)                                | the site Worker                                         | learn who a reader is, once, when they sign in        |
+| [The directory reader](#the-directory-reader)                 | the directory Worker; in a store project, the publisher | read the members of named groups and the active users |
 
 None of them can change anything in Google. A public deployment needs only the
-first.
+first. A project that keeps its content in the store (ADR-053) reads Drive with
+its publisher's service account instead of the synchronization identity, and
+that account is its directory reader too; see
+[The directory reader](#the-directory-reader).
 
 ## The synchronization identity
 
@@ -52,8 +55,8 @@ process by the workflow that just minted it.
 
 A key file remains possible for someone who insists — the token has to come from
 somewhere — but it is not the supported path and this repository does not
-document it. The directory reader below is the one identity with a key, and the
-key lives only in a Worker secret.
+document it. In a project in Git, the directory reader below is the one
+identity with a key, and the key lives only in a Worker secret.
 
 ### What has to exist in Google Cloud
 
@@ -138,8 +141,9 @@ refused even if the consent screen were ever made external.
 
 ## The directory reader
 
-The directory Worker reads group membership every ten minutes (ADR-040). It
-uses a service account of its own, separate from the synchronization identity:
+In a project in Git, the directory Worker reads group membership every ten
+minutes (ADR-040). It uses a service account of its own, separate from the
+synchronization identity:
 
 1. In the Cloud project, enable the **Admin SDK API** and the **Groups
    Settings API**. Both must stay enabled: a group whose settings cannot be
@@ -162,7 +166,21 @@ uses a service account of its own, separate from the synchronization identity:
 4. The super administrator assigns the role to the service account by its
    address.
 
-No domain-wide delegation, no Drive access and no other role. The Groups
+No domain-wide delegation, no Drive access and no other role.
+
+In a project that keeps its content in the store (ADR-053) there is no
+directory Worker: the publisher reads group membership on its five-minute cron,
+with the service account whose key is its `PUBLISHER_DRIVE_KEY` secret. Steps
+1, 3 and 4 above apply to that account, which then reads Drive and the
+directory; step 2 is skipped. A project that wants them apart creates the
+account of step 2, gives it the role, and puts its key into the publisher's
+`DIRECTORY_KEY` secret, which the publisher then reads instead:
+
+```bash
+pnpm exec wrangler secret put DIRECTORY_KEY --config wrangler.publisher.jsonc --env production < directory-reader.json
+```
+
+The Groups
 Settings API offers no read-only scope; the role, which grants only Read, is
 what keeps the account read-only. Users are listed per configured domain,
 because the Directory API refuses the `my_customer` alias to an account acting

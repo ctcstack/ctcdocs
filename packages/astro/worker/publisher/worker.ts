@@ -263,7 +263,7 @@ export interface PublisherOptions {
 }
 
 /** A task the publisher's cron runs on its own: one failing stops no other. */
-export interface ScheduledTask {
+interface ScheduledTask {
   /** Names the task in a failure, never anything it read. */
   readonly name: string;
   readonly run: (env: PublisherEnv, now: number) => Promise<void>;

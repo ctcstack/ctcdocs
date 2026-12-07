@@ -227,7 +227,11 @@ is asked to offer only that domain's accounts.
 `ctcdocs-sync validate` requires `signIn` on a deployment with any private
 environment, and requires `wrangler.jsonc` and `wrangler.directory.jsonc` to
 deploy the platform's two Workers — see
-[Cloudflare setup](CLOUDFLARE_SETUP.md). The Worker is one artifact for every
+[Cloudflare setup](CLOUDFLARE_SETUP.md). A project whose environments are all
+in the store deploys the site Worker and its publisher, from
+`wrangler.publisher.jsonc`, instead, and validation refuses a
+`wrangler.directory.jsonc`, which then lists no environment; in a project
+moving to the store, the file lists only the environments in Git. The Worker is one artifact for every
 environment, so a public environment of such a deployment is served through
 it too, without sign-in. The Google client ID is
 a variable in `wrangler.jsonc`; its secret and the rest are Worker secrets, not
@@ -253,8 +257,11 @@ groups or a departure applies within the directory's refresh. Any client may
 connect, from any account; the sign-in decides who reads.
 
 `mcp` needs `signIn` and is refused while any environment is public. With it
-on, `ctcdocs-sync validate` requires the bindings, schedule and compatibility
-flag in [Cloudflare setup](CLOUDFLARE_SETUP.md#the-mcp-server), and the build
+on, `ctcdocs-sync validate` requires the bindings, compatibility flag and, in a
+Git project, the schedule in
+[Cloudflare setup](CLOUDFLARE_SETUP.md#the-mcp-server); the OAuth library
+keeps its records in the `KB_STATE` namespace, and an `OAUTH_KV` binding is
+refused. The build
 lists every document in the access map for the Worker to publish. Turned off,
 or absent, the Worker serves no MCP or OAuth route, and the bindings may stay
 in `wrangler.jsonc` so that turning it on again is one change.
@@ -358,7 +365,8 @@ find** on the content health page; maintainers print it with
 `insights` needs `mcp.enabled` and `access.admins`, since only admins read
 the report. With it on, `ctcdocs-sync validate` requires the `KB_STATE_DB`
 database in every environment, each its own, with the platform's migrations,
-and the site Worker's five-minute cron, as
+and the five-minute cron of the site Worker (in Git) or of the publisher (in
+the store), as
 [Cloudflare setup](CLOUDFLARE_SETUP.md#the-state-database) shows. The deploy
 token then needs D1 Edit
 ([Deploy API token](CLOUDFLARE_SETUP.md#deploy-api-token)). Turned off with
@@ -605,7 +613,8 @@ that owns the wiki, and sit alongside the generated corpus rather than inside
 it.
 
 **The deployment target itself** — `wrangler.jsonc`, and on a private
-deployment `wrangler.directory.jsonc` — is hand-written, because Wrangler reads
+deployment `wrangler.directory.jsonc` (in Git) or `wrangler.publisher.jsonc`
+(in the store) — is hand-written, because Wrangler reads
 its own configuration file and cannot be handed values from elsewhere.
 `ctcdocs-sync validate` fails when a Worker name or a custom domain disagrees
 with `site.config.json`, or when a private deployment's files lack any part of
