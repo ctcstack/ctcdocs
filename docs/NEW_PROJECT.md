@@ -17,23 +17,14 @@ holds only configuration. A site that keeps its content in Git instead is set up
 as [Setting up a site in Git](NEW_PROJECT_GIT.md) describes; choose the store
 unless you have a reason not to.
 
-Plan on two to three hours, most of it waiting for people with the right
-access. Every value you collect is in [The values sheet](#the-values-sheet),
-with where it goes. Keep the sheet open.
+Every value you collect is in [The values sheet](#the-values-sheet), with
+where it goes.
 
-## Contents
-
-1. [Who and what you need](#who-and-what-you-need)
-2. [The names](#the-names)
-3. [The values sheet](#the-values-sheet)
-4. [Part A. Google](#part-a-google)
-5. [Part B. Cloudflare](#part-b-cloudflare)
-6. [Part C. The repository](#part-c-the-repository)
-7. [Part D. The first deploy](#part-d-the-first-deploy)
-8. [Part E. GitHub](#part-e-github)
-9. [Part F. Check it](#part-f-check-it)
-10. [Running the site](#running-the-site)
-11. [When something goes wrong](#when-something-goes-wrong)
+Versions are never pinned here: install the platform's latest release, and the
+packages it needs within the ranges that release declares (C.1). Before you
+start, read the release's entry in the
+[changelog](https://github.com/ctcstack/ctcdocs/blob/main/CHANGELOG.md): an
+**Upgrade** note there overrides this page.
 
 ## Who and what you need
 
@@ -49,8 +40,7 @@ People, or one person with all of these:
 
 On the computer that sets it up:
 
-- Node.js 22.12 or newer, below 23, and pnpm (any recent version: the project
-  pins the one it needs);
+- Node.js 22 (22.12 or newer) with Corepack, which it ships;
 - the `gcloud` command-line tool, signed in;
 - `git` and `openssl`.
 
@@ -59,8 +49,7 @@ site passes through the sign-in, and the free plan's daily limit is too small.
 
 ## The names
 
-Choose three values; every other name is made from the Worker name. Write the
-results into the sheet now, so every later step can be copied as it is.
+Choose three values; every other name is made from the Worker name.
 
 | Decision     | Example            | Rules                                                     |
 | ------------ | ------------------ | --------------------------------------------------------- |
@@ -110,8 +99,8 @@ repository, a chat or an email.
 | 14  | D1 database ID          | a UUID                                        |        | B.4   | `wrangler.jsonc`, `wrangler.publisher.jsonc` → `KB_STATE_DB`                                     |
 | 15  | Session secret          | made by `openssl`                             | yes    | D.3   | site secret `SESSION_SECRET`; nowhere else                                                       |
 | 16  | Smoke key               | `kbk_…`                                       | yes    | E.1   | GitHub `production-smoke` → secret `CTCDOCS_MACHINE_KEY`; your `.env`                            |
-| 17  | Platform release        | `0.35.0`                                      |        | C.1   | `package.json`                                                                                   |
-| 18  | Platform release commit | `d56072b02470f3eb365488db9034cd54e219d13e`    |        | E.3   | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                   |
+| 17  | Platform release        | the latest, installed in C.1                  |        | C.1   | `package.json`                                                                                   |
+| 18  | Platform release commit | 40 hex characters                             |        | E.3   | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                   |
 
 ## Part A. Google
 
@@ -196,12 +185,9 @@ of A.3.
 
 No domain-wide delegation, no other role.
 
-To keep the directory reader apart from the Drive reader, give this role to a
-service account of its own instead, as
-[Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#the-directory-reader)
-describes, and in D.3 set its key as the publisher's secret `DIRECTORY_KEY`:
-`pnpm exec wrangler secret put DIRECTORY_KEY --config wrangler.publisher.jsonc --env production < ~/directory-key.json`.
-The publisher then reads the groups with it.
+A project that keeps the directory reader in an account of its own sets that
+account's key as the publisher's secret `DIRECTORY_KEY` instead
+([Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#the-directory-reader)).
 
 ### A.6 The admin group (row 10)
 
@@ -221,7 +207,7 @@ site reads those settings and refuses rather than guesses.
 Without them, everyone who can sign in reads every published document. To
 close a folder to a group, create the group with the same settings as A.6 and
 note the folder's ID (its Drive address after `/drive/folders/`). The rule
-goes into `site.config.json` in C.3.
+goes into `site.config.json` in C.2.
 
 ## Part B. Cloudflare
 
@@ -257,9 +243,7 @@ pnpm exec wrangler kv namespace create example-docs-production-state
 ```
 
 It prints its ID: row 13. When Wrangler offers to add a binding to your
-configuration, decline: the files of C.4 already hold it. The namespace keeps
-the directory snapshot the publisher writes, the machine keys and, with `mcp`
-on, the assistants' grants and tokens.
+configuration, decline: the files of C.3 already hold it.
 
 ### B.4 The database (row 14)
 
@@ -299,11 +283,13 @@ In the dashboard, open the instance and set:
 ### C.1 Create it (row 17)
 
 1. Create a **private** repository on GitHub and clone it.
-2. Pin pnpm and Node:
+2. Pin pnpm 12 (12.14 at least: older ones lack the settings below) and
+   Node 22:
 
    ```bash
-   pnpm init
-   npm pkg set packageManager=pnpm@12.14.0 type=module
+   npm init -y
+   corepack use pnpm@12
+   npm pkg set type=module
    npm pkg set private=true --json
    npm pkg set engines.node='>=22.12.0 <23' engines.pnpm='>=12.14.0 <13'
    printf '22\n' > .node-version
@@ -332,17 +318,21 @@ In the dashboard, open the instance and set:
    # overrides: and auditConfig: copied from the platform's pnpm-workspace.yaml
    ```
 
-4. Install the platform (row 17) and the versions its release is tested with.
-   These are for `0.35.0`; for a later release take the numbers from
-   [`fixtures/project/package.json`](https://github.com/ctcstack/ctcdocs/blob/main/fixtures/project/package.json)
-   and the platform's root `package.json` at that release:
+4. Install the platform's latest release (row 17), then Astro, Starlight,
+   sharp, Playwright and Prettier within the ranges it declares as peers, and
+   the latest tools:
 
    ```bash
-   pnpm add @ctcstack/ctcdocs@0.35.0 @ctcstack/ctcdocs-sync@0.35.0 \
-     astro@7.3.5 @astrojs/starlight@0.41.5 sharp@0.35.5
-   pnpm add -D @astrojs/check@0.9.10 @playwright/test@1.63.0 eslint@10.11.0 \
-     prettier@3.9.9 typescript@6.0.3 wrangler@4.142.0
+   pnpm add @ctcstack/ctcdocs@latest @ctcstack/ctcdocs-sync@latest
+   peers() { node -p "const p = require('./node_modules/@ctcstack/ctcdocs/package.json').peerDependencies; process.argv.slice(1).map((n) => n + '@' + p[n]).join(' ')" "$@"; }
+   pnpm add $(peers astro @astrojs/starlight sharp)
+   pnpm add -D $(peers @playwright/test prettier) @astrojs/check eslint typescript wrangler
    ```
+
+   If pnpm refuses a peer, or a tool's new major version breaks the build,
+   use the version the platform tests with: from
+   [`fixtures/project/package.json`](https://github.com/ctcstack/ctcdocs/blob/main/fixtures/project/package.json)
+   or the platform's root `package.json`, at the release's tag.
 
 5. Copy these files from
    [`fixtures/project/`](https://github.com/ctcstack/ctcdocs/tree/main/fixtures/project)
@@ -434,12 +424,7 @@ In the dashboard, open the instance and set:
    }
    ```
 
-### C.2 Sign in to Wrangler and create the resources
-
-If you skipped Part B.3–B.5 to create the repository first, do them now, from
-the repository.
-
-### C.3 `site.config.json` (rows 1, 2, 3, 6, 10)
+### C.2 `site.config.json` (rows 1, 2, 3, 6, 10)
 
 ```json
 {
@@ -510,7 +495,7 @@ the repository.
 
 Every other key is in [Configuration](CONFIGURATION.md).
 
-### C.4 The two Wrangler files (rows 1, 2, 5, 6, 8, 13, 14)
+### C.3 The two Wrangler files (rows 1, 2, 5, 6, 8, 13, 14)
 
 Replace every `ROW-…` with the sheet's value and every `example-docs` with
 your Worker name.
@@ -664,7 +649,7 @@ root to leave out, such as drafts. The cron, the `KB_STATE` namespace and the
 database are required, and must be the site's own; `pnpm validate` says so if
 they are not.
 
-### C.5 Check and commit
+### C.4 Check and commit
 
 ```bash
 pnpm exec prettier --write .
@@ -791,15 +776,14 @@ branches**, allow `main` only.
 
 ### E.3 Workflows (row 18)
 
-Find the release commit of the version you installed:
+The release commit of the version C.1 installed is row 18:
 
 ```bash
-git ls-remote https://github.com/ctcstack/ctcdocs 'refs/tags/v0.35.0*'
+v=$(node -p "require('./node_modules/@ctcstack/ctcdocs/package.json').version")
+git ls-remote https://github.com/ctcstack/ctcdocs "refs/tags/v$v^{}" | cut -f1
 ```
 
-Take the line ending in `^{}` if there is one, otherwise the only line; the
-long hex string at its start is row 18. Create these four files with it in
-place of `ROW-18`.
+Create these four files with it in place of `ROW-18`.
 
 `.github/workflows/ci.yml`, which checks every pull request:
 
@@ -935,15 +919,15 @@ means the site was checked, deployed and checked again.
 
 ## Running the site
 
-| What                      | How                                                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Publish a change          | Edit in Drive. The publisher looks every five minutes and publishes once Drive has been still five minutes |
-| A document did not appear | `/content-health/`, as an admin: every held document with the reason (a secret found, too large, …)        |
-| Change who reads a folder | Edit `access` in `site.config.json` and merge; group membership changes apply within five minutes          |
-| Update the platform       | Raise the versions (C.1.4) and `ROW-18` in the workflows to a new release, and merge                       |
-| Renew the smoke key       | Every 90 days; [Operations](OPERATIONS.md#machine-keys)                                                    |
-| Rotate a Google key       | At least every 90 days; [Operations](OPERATIONS.md#credential-rotation)                                    |
-| Roll back                 | **Actions → Production rollback**, with the version ID from the Worker's **Deployments** tab               |
+| What                      | How                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Publish a change          | Edit in Drive. The publisher looks every five minutes and publishes once Drive has been still five minutes    |
+| A document did not appear | `/content-health/`, as an admin: every held document with the reason (a secret found, too large, …)           |
+| Change who reads a folder | Edit `access` in `site.config.json` and merge; group membership changes apply within five minutes             |
+| Update the platform       | Read the release's changelog entry, `pnpm up --latest '@ctcstack/*'`, set `ROW-18` to its commit (E.3), merge |
+| Renew the smoke key       | Every 90 days; [Operations](OPERATIONS.md#machine-keys)                                                       |
+| Rotate a Google key       | At least every 90 days; [Operations](OPERATIONS.md#credential-rotation)                                       |
+| Roll back                 | **Actions → Production rollback**, with the version ID from the Worker's **Deployments** tab                  |
 
 ## When something goes wrong
 
@@ -962,7 +946,6 @@ means the site was checked, deployed and checked again.
 | No publish starts                                            | `wrangler tail` of the publisher: `probe-failed` means `PUBLISHER_DRIVE_KEY`, or A.3.2 (the account is not a Viewer of the Drive) |
 | The site's search answers 503                                | The AI Search instance or `SEARCH_LIMIT` is missing, or the instance does not index `md/**`: B.5                                  |
 | Google says `redirect_uri_mismatch`                          | The redirect URI in A.4.4 is not exactly `https://` + row 1 + `/auth/callback`                                                    |
-| Google says the app is for your organization only            | The account is outside the organization: that is the point                                                                        |
 | Sign-in failed its checks: Workspace domain                  | The address's domain is missing from row 3                                                                                        |
 | Signed in, but told your account is not in the directory     | The account is new or was suspended: wait five minutes, then read the publisher's logs                                            |
 | A folder's readers see nothing                               | A group of theirs breaks a rule of A.6 (joinable, outside members, a group inside); the content health page names it              |

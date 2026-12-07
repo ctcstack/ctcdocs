@@ -9,11 +9,14 @@ Follow this page top to bottom. At the end you have a documentation site built
 from a Google Shared Drive, where people sign in with their Google Workspace
 account, and that updates itself twice a day.
 
-Every value you collect along the way — an ID, a key, an address — is listed in
-[The values sheet](#the-values-sheet) with where it goes. Keep the sheet open.
+Every value you collect is in [The values sheet](#the-values-sheet), with
+where it goes.
 
-The pages linked from here explain _why_ things work as they do. You do not need
-them to finish.
+Versions are never pinned here: install the platform's latest release, and the
+packages it needs within the ranges that release declares (step 1). Before you
+start, read the release's entry in the
+[changelog](https://github.com/ctcstack/ctcdocs/blob/main/CHANGELOG.md): an
+**Upgrade** note there overrides this page.
 
 ## Who and what you need
 
@@ -30,8 +33,7 @@ People, or one person with all of these:
 
 On your computer:
 
-- Node.js 22.12 or newer, below 23, and pnpm — any recent version: the project
-  pins the one it needs;
+- Node.js 22 (22.12 or newer) with Corepack, which it ships;
 - the `gcloud` command-line tool, signed in;
 - `git` and `openssl`.
 
@@ -68,22 +70,27 @@ repository or a chat.
 | 16  | Smoke key                 | `kbk_…`                                                                                | yes    | step 11       | GitHub `production-smoke` → secret `CTCDOCS_MACHINE_KEY`                                                                                           |
 | 17  | Smoke key record          | `{"name":"smoke",…}`                                                                   |        | step 11       | Cloudflare KV namespace → key `machine-keys`                                                                                                       |
 | 18  | Admin group               | `docs-admins@example.com`                                                              |        | step 7        | `site.config.json` → `access.admins` (step 15)                                                                                                     |
-| 19  | Platform release commit   | `06d7955f718b06a33568dc7fe52a09127868d8e1`                                             |        | step 12       | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                                                                     |
+| 19  | Platform release commit   | 40 hex characters                                                                      |        | step 12       | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                                                                     |
 
 ## Step 1. Create the repository
 
 1. Create a **private** repository on GitHub and clone it.
-2. In it, create `package.json` and pin pnpm. The pin matters: an older pnpm
-   on your machine switches to it by itself.
+2. Pin pnpm 12 (12.14 at least: older ones lack the settings below) and
+   Node 22:
 
    ```bash
-   pnpm init
-   npm pkg set packageManager=pnpm@12.14.0 type=module
+   npm init -y
+   corepack use pnpm@12
+   npm pkg set type=module
    npm pkg set private=true --json
+   npm pkg set engines.node='>=22.12.0 <23' engines.pnpm='>=12.14.0 <13'
+   printf '22\n' > .node-version
    ```
 
-3. Create `pnpm-workspace.yaml` — pnpm reads its settings from here, not
-   from `.npmrc`:
+3. Create `pnpm-workspace.yaml`. Copy its `overrides` and `auditConfig` from
+   the platform's own
+   [`pnpm-workspace.yaml`](https://github.com/ctcstack/ctcdocs/blob/main/pnpm-workspace.yaml)
+   at the release you install: they keep the dependency audit in CI green.
 
    ```yaml
    allowBuilds:
@@ -99,25 +106,26 @@ repository or a chat.
    # else waits out pnpm's minimum release age.
    minimumReleaseAgeExclude:
      - '@ctcstack/*'
+
+   # overrides: and auditConfig: copied from the platform's pnpm-workspace.yaml
    ```
 
-4. Install the platform and the versions its release is tested with. These are
-   for release `0.16.0`; for a later one, take the numbers from
-   [`fixtures/project/package.json`](https://github.com/ctcstack/ctcdocs/blob/main/fixtures/project/package.json)
-   at that release.
+4. Install the platform's latest release, then Astro, Starlight, sharp,
+   Playwright and Prettier within the ranges it declares as peers, and the
+   latest tools:
 
    ```bash
-   pnpm add @ctcstack/ctcdocs@0.16.0 @ctcstack/ctcdocs-sync@0.16.0 \
-     astro@7.3.5 @astrojs/starlight@0.41.5 sharp@0.35.5
-   pnpm add -D @astrojs/check@0.9.10 @playwright/test@1.63.0 eslint@10.11.0 \
-     prettier@3.9.9 typescript@6.0.3 wrangler@4.142.0
+   pnpm add @ctcstack/ctcdocs@latest @ctcstack/ctcdocs-sync@latest
+   peers() { node -p "const p = require('./node_modules/@ctcstack/ctcdocs/package.json').peerDependencies; process.argv.slice(1).map((n) => n + '@' + p[n]).join(' ')" "$@"; }
+   pnpm add $(peers astro @astrojs/starlight sharp)
+   pnpm add -D $(peers @playwright/test prettier) @astrojs/check eslint typescript wrangler
    pnpm exec playwright install chromium
    ```
 
-   The platform's CI and deployment workflows install only Chromium's headless
-   shell, which is what the browser suite runs in. A test of your own that
-   needs the full browser, through a `channel` or `headless: false`, fails
-   there.
+   If pnpm refuses a peer, or a tool's new major version breaks the build,
+   use the version the platform tests with: from
+   [`fixtures/project/package.json`](https://github.com/ctcstack/ctcdocs/blob/main/fixtures/project/package.json)
+   or the platform's root `package.json`, at the release's tag.
 
 5. Copy these files from
    [`fixtures/project/`](https://github.com/ctcstack/ctcdocs/tree/main/fixtures/project)
@@ -138,21 +146,9 @@ repository or a chat.
 
    Then add the rules for credentials typed into documents to the end of
    `.gitleaks.toml`, as [SECRET_SCANNING.md](SECRET_SCANNING.md#adding-the-rules-to-a-project)
-   describes.
-
-   Add one line to the end of `.prettierignore`:
-
-   ```text
-   pnpm-lock.yaml
-   ```
+   describes, and add `pnpm-lock.yaml` as the last line of `.prettierignore`.
 
 6. Create these files with exactly this content.
-
-   `.node-version`:
-
-   ```text
-   22
-   ```
 
    `.gitignore`:
 
@@ -539,15 +535,12 @@ After every deployment, an automatic check reads the site with this key.
    | `production-deploy` | `CLOUDFLARE_ACCOUNT_ID`                                                                                                                                                                       | `CLOUDFLARE_API_TOKEN`               |
    | `production-smoke`  | none                                                                                                                                                                                          | `CTCDOCS_MACHINE_KEY`                |
 
-2. Find the platform release commit (row 19). For release `v0.16.0`:
+2. The release commit of the version step 1 installed is row 19:
 
    ```bash
-   git ls-remote https://github.com/ctcstack/ctcdocs 'refs/tags/v0.16.0*'
+   v=$(node -p "require('./node_modules/@ctcstack/ctcdocs/package.json').version")
+   git ls-remote https://github.com/ctcstack/ctcdocs "refs/tags/v$v^{}" | cut -f1
    ```
-
-   Take the line ending in `^{}` if there is one, otherwise the only line. The
-   long hex string at its start is row 19. It must be the release whose
-   packages you installed in step 1.
 
 3. Create these five files, putting row 19 where it says `ROW-19`.
 
@@ -571,10 +564,6 @@ After every deployment, an automatic check reads the site with this key.
        if: github.event_name != 'pull_request' || !github.event.pull_request.draft
        uses: ctcstack/ctcdocs/.github/workflows/project-ci.yml@ROW-19
    ```
-
-   A draft is checked once it is ready for review, then on every push. The
-   weekly run is the browser suite against the real content, which a sync
-   no longer runs; a merge to `main` is verified by the deployment below.
 
    `.github/workflows/sync.yml`:
 
@@ -644,10 +633,6 @@ After every deployment, an automatic check reads the site with this key.
          candidate_verified: true
        secrets: inherit
    ```
-
-   A merge is verified once, here, and deployed only if that passes. The
-   deployment does not run the gate again, and no workflow a pull request
-   starts holds a deployment secret.
 
    `.github/workflows/rollback.yml`:
 
@@ -799,28 +784,6 @@ before turning it on.
    pnpm exec ctcdocs-insights --compute --week 2026-10-05
    ```
 
-## Moving an existing site off Cloudflare Access
-
-If the site already runs behind a Cloudflare Access application, do not detach
-Access first. In this order:
-
-1. Do steps 3, 5, 6, 7, 8 (points 2, 3, 5, 6) and 9 of this page. Skip the
-   first deploy in step 10: the Workers already exist.
-2. Put the three secrets of step 10.3 — for `DIRECTORY_KEY`, Wrangler offers to
-   create the directory Worker; accept — and add the smoke key of step 11. In
-   `production-smoke`, add `CTCDOCS_MACHINE_KEY` and **keep**
-   `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` for now.
-3. Upgrade the platform packages and the workflow pins to the new release,
-   with `signIn` and the two Wrangler files, and merge. The deployment runs
-   with Access still in front: you sign in twice for a while, to Access and to
-   Google.
-4. Wait for `directory-refreshed` (step 10.4), then check step 14.
-5. In Cloudflare **Zero Trust → Access → Applications**, delete the
-   application; delete its service token; delete `CF_ACCESS_CLIENT_ID` and
-   `CF_ACCESS_CLIENT_SECRET` from `production-smoke`.
-6. **Actions → Production deployment → Run workflow**: this run proves the site
-   with the Worker alone.
-
 ## A public site instead
 
 For documentation anyone may read, set `"visibility": "public"` in step 2, leave
@@ -837,6 +800,7 @@ out `signIn`, and skip steps 3, 5, 6, 7, 10.3–10.4, 11 and 15, and the probe.
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm validate` names a value                                | Make that value the same in `site.config.json` and the Wrangler files                                                                                                                         |
 | A pnpm command says `packages field missing or empty`        | `package.json` has no `packageManager` pin, so an older pnpm runs: step 1.2                                                                                                                   |
+| The CI dependency audit fails                                | `overrides` and `auditConfig` were not copied into `pnpm-workspace.yaml`: step 1.3                                                                                                            |
 | pnpm installs an older platform version than you asked for   | `minimumReleaseAgeExclude` is missing from `pnpm-workspace.yaml`: step 1.3                                                                                                                    |
 | The build cannot find `src/generated/sidebar.ts`             | The placeholder files of step 1.6 are missing                                                                                                                                                 |
 | Validation says a generated file is missing its marker       | The first line of the placeholders does not match `sync.generatedBy`                                                                                                                          |
@@ -845,7 +809,6 @@ out `signIn`, and skip steps 3, 5, 6, 7, 10.3–10.4, 11 and 15, and the probe.
 | Validation objects to `.ctcdocs/`                            | Add `.ctcdocs/` to `.gitignore`                                                                                                                                                               |
 | The site says sign-in is not configured                      | A secret of step 10.3 is missing, or row 9 is not in `wrangler.jsonc`                                                                                                                         |
 | The site says the directory has not been read yet            | Wait ten minutes; if it stays, read `wrangler tail` of the directory Worker: usually step 6.2–6.3 or `DIRECTORY_KEY`                                                                          |
-| Google says the app is for your organization only            | You used an account outside the organization: that is the point                                                                                                                               |
 | Google says `redirect_uri_mismatch`                          | The redirect URI in step 5.3 is not exactly `https://` + row 1 + `/auth/callback`                                                                                                             |
 | Sign-in did not work: "failed its checks: Workspace domain"  | Your address's domain is missing from row 3                                                                                                                                                   |
 | Signed in, but told your account is not in the directory     | The account is new, or was suspended: wait ten minutes, then check the directory Worker's logs                                                                                                |
@@ -854,5 +817,6 @@ out `signIn`, and skip steps 3, 5, 6, 7, 10.3–10.4, 11 and 15, and the probe.
 | The deployment fails before deploying, at the boundary check | `CTCDOCS_MACHINE_KEY` in `production-smoke` does not match the record in `machine-keys`, or the key expired                                                                                   |
 | A deployment says a workflow script is missing               | A script of step 1.8 is missing from `package.json`                                                                                                                                           |
 
-Day-to-day running — renewing keys, rotating secrets, rollback, what the
-reports mean — is in [OPERATIONS.md](OPERATIONS.md).
+Day-to-day running — renewing keys, rotating secrets, rollback, updating the
+platform (read the release's changelog entry first), what the reports mean — is
+in [OPERATIONS.md](OPERATIONS.md).
