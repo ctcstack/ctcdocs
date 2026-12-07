@@ -110,7 +110,7 @@ repository, a chat or an email.
 | 14  | D1 database ID          | a UUID                                        |        | B.4   | `wrangler.jsonc`, `wrangler.publisher.jsonc` → `KB_STATE_DB`                                     |
 | 15  | Session secret          | made by `openssl`                             | yes    | D.3   | site secret `SESSION_SECRET`; nowhere else                                                       |
 | 16  | Smoke key               | `kbk_…`                                       | yes    | E.1   | GitHub `production-smoke` → secret `CTCDOCS_MACHINE_KEY`; your `.env`                            |
-| 17  | Platform release        | `0.34.4`                                      |        | C.1   | `package.json`                                                                                   |
+| 17  | Platform release        | `0.35.0`                                      |        | C.1   | `package.json`                                                                                   |
 | 18  | Platform release commit | `d56072b02470f3eb365488db9034cd54e219d13e`    |        | E.3   | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                   |
 
 ## Part A. Google
@@ -333,12 +333,12 @@ In the dashboard, open the instance and set:
    ```
 
 4. Install the platform (row 17) and the versions its release is tested with.
-   These are for `0.34.4`; for a later release take the numbers from
+   These are for `0.35.0`; for a later release take the numbers from
    [`fixtures/project/package.json`](https://github.com/ctcstack/ctcdocs/blob/main/fixtures/project/package.json)
    and the platform's root `package.json` at that release:
 
    ```bash
-   pnpm add @ctcstack/ctcdocs@0.34.4 @ctcstack/ctcdocs-sync@0.34.4 \
+   pnpm add @ctcstack/ctcdocs@0.35.0 @ctcstack/ctcdocs-sync@0.35.0 \
      astro@7.3.5 @astrojs/starlight@0.41.5 sharp@0.35.5
    pnpm add -D @astrojs/check@0.9.10 @playwright/test@1.63.0 eslint@10.11.0 \
      prettier@3.9.9 typescript@6.0.3 wrangler@4.142.0
@@ -794,7 +794,7 @@ branches**, allow `main` only.
 Find the release commit of the version you installed:
 
 ```bash
-git ls-remote https://github.com/ctcstack/ctcdocs 'refs/tags/v0.34.4*'
+git ls-remote https://github.com/ctcstack/ctcdocs 'refs/tags/v0.35.0*'
 ```
 
 Take the line ending in `^{}` if there is one, otherwise the only line; the
