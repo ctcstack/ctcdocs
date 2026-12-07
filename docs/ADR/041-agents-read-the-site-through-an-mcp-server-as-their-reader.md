@@ -256,9 +256,9 @@ five-minute publishing schedule.
 
 **The library's records share the state namespace.** The library reads its
 namespace as `OAUTH_KV`; the Worker hands it the environment's `KB_STATE`.
-Its keys begin `client:`, `grant:` and `token:`, and their plural lists,
-which name no key the gate reads (the snapshot, the pins and machine keys),
-and it lists only under those prefixes. The token CI deploys with cannot
+Its keys begin `client:`, `grant:` and `token:`, which name no key the gate
+reads (the snapshot, the pins and the machine keys), and it lists only under
+those prefixes. The token CI deploys with cannot
 write the namespace, as before. A namespace of its own would only add a
 binding and a resource to each environment.
 Deploying with these bindings needs no permission beyond the deploy token's.

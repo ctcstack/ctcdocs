@@ -34,7 +34,7 @@ import {
 } from 'cloudflare:workers';
 import { z } from 'zod';
 
-import type { DirectoryState } from '../directory/keep.js';
+import type { SnapshotNamespace } from '../directory/refresh-snapshot.js';
 import {
   type DurableObjectStateLike,
   type IndexLike,
@@ -81,7 +81,7 @@ export interface PublisherEnv {
    * The KV namespace the site's Worker reads the directory snapshot from,
    * which a private environment's publisher keeps (ADR-040).
    */
-  readonly KB_STATE?: DirectoryState;
+  readonly KB_STATE?: SnapshotNamespace;
   readonly GOOGLE_DRIVE_ID?: string;
   readonly GOOGLE_ROOT_FOLDER_ID?: string;
   readonly GOOGLE_IGNORED_FOLDER_IDS?: string;

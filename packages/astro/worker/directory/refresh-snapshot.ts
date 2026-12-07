@@ -25,8 +25,8 @@ import {
   snapshotOf,
 } from './refresh.js';
 
-/** The part of the KV namespace a refresh reads and writes. */
-export interface DirectoryState {
+/** The part of the state namespace (`KB_STATE`) a refresh reads and writes. */
+export interface SnapshotNamespace {
   get(key: string, type: 'json'): Promise<unknown>;
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
@@ -47,7 +47,7 @@ export async function refreshSnapshot({
   map,
   now,
 }: {
-  readonly state: DirectoryState;
+  readonly state: SnapshotNamespace;
   /** The service account key that reads the directory. */
   readonly key: string | undefined;
   readonly map: AccessMapFile;

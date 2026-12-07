@@ -8,13 +8,13 @@
  */
 import accessMap from 'ctcdocs-access-map';
 
-import { refreshSnapshot, type DirectoryState } from './keep.js';
+import { refreshSnapshot, type SnapshotNamespace } from './refresh-snapshot.js';
 import { PROBE_SCHEDULE, runProbe, type ProbeEnv } from '../probe/index.js';
 
 export { Probe } from '../probe/index.js';
 
 interface Env extends ProbeEnv {
-  readonly KB_STATE: DirectoryState;
+  readonly KB_STATE: SnapshotNamespace;
   readonly DIRECTORY_KEY?: string;
 }
 
