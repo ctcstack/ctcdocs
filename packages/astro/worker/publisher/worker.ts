@@ -34,6 +34,7 @@ import {
 } from 'cloudflare:workers';
 import { z } from 'zod';
 
+import type { DirectoryState } from '../directory/keep.js';
 import {
   type DurableObjectStateLike,
   type IndexLike,
@@ -76,6 +77,11 @@ export interface PublisherEnv {
   /** The probe's one Durable Object, which starts every run. */
   readonly PROBE?: DurableObjectNamespaceLike;
   readonly CF_VERSION_METADATA?: { readonly id: string };
+  /**
+   * The KV namespace the site's Worker reads the directory snapshot from,
+   * which a private environment's publisher keeps (ADR-040).
+   */
+  readonly KB_STATE?: DirectoryState;
   readonly GOOGLE_DRIVE_ID?: string;
   readonly GOOGLE_ROOT_FOLDER_ID?: string;
   readonly GOOGLE_IGNORED_FOLDER_IDS?: string;
@@ -248,6 +254,19 @@ export interface PublisherOptions {
     env: PublisherEnv,
     settings: PublisherSettings,
   ) => Promise<DriveFingerprint>;
+  /**
+   * What the cron does beside the probe's tick: in a store project, the
+   * directory snapshot (ADR-040) and the database's upkeep (ADR-050), which
+   * a Git project's directory and site Workers do.
+   */
+  readonly scheduledTasks?: readonly ScheduledTask[];
+}
+
+/** A task the publisher's cron runs on its own: one failing stops no other. */
+export interface ScheduledTask {
+  /** Names the task in a failure, never anything it read. */
+  readonly name: string;
+  readonly run: (env: PublisherEnv, now: number) => Promise<void>;
 }
 
 const STATE_KEY = 'state';
@@ -441,13 +460,40 @@ export function publisherWorker(options: PublisherOptions): PublisherWorker {
     return new Response(null, { status: 405, headers: { allow: 'GET, POST' } });
   }
 
-  /** The probe's cron fired: hand the tick to its Durable Object. */
+  /**
+   * The cron fired: hand the tick to the probe's Durable Object, and run
+   * each scheduled task beside it. One failing stops none of the others; the
+   * invocation fails, by name, once all have finished.
+   */
   async function scheduled(_controller: unknown, env: PublisherEnv) {
-    const response = await probeOf(env).fetch('https://probe/tick', {
-      method: 'POST',
-    });
-    if (!response.ok) {
-      throw new Error(`The probe's tick failed (${String(response.status)}).`);
+    const now = Date.now();
+    const tasks: ScheduledTask[] = [
+      {
+        name: 'probe',
+        run: async () => {
+          const response = await probeOf(env).fetch('https://probe/tick', {
+            method: 'POST',
+          });
+          if (!response.ok) {
+            throw new Error(
+              `The probe's tick failed (${String(response.status)}).`,
+            );
+          }
+        },
+      },
+      ...(options.scheduledTasks ?? []),
+    ];
+    // A task that throws before it returns a promise fails alone too.
+    const results = await Promise.allSettled(
+      tasks.map(async (task) => task.run(env, now)),
+    );
+    const failed = tasks.filter(
+      (_task, index) => results[index]?.status === 'rejected',
+    );
+    if (failed.length > 0) {
+      throw new Error(
+        `The scheduled ${failed.map((task) => task.name).join(', ')} failed.`,
+      );
     }
   }
 

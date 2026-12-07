@@ -32,7 +32,6 @@ const stagingSchema = (ownMain = true) =>
     hostname: 'docs-staging.example.com',
     bucket: 'example-docs-staging-content',
     ownMain,
-    agents: true,
     insights: true,
   });
 
@@ -201,6 +200,41 @@ describe("a store environment's publisher", () => {
           'ctcdocs-gitleaks-configuration': './.gitleaks.toml',
           'ctcdocs-gitleaks-ignore': './.gitleaksignore',
         };
+      },
+    ],
+    [
+      'no cron, which keeps the directory snapshot and the database',
+      (file: typeof publisherFile) => {
+        delete file.env.staging?.triggers;
+      },
+    ],
+    [
+      'no state namespace for the directory snapshot',
+      (file: typeof publisherFile) => {
+        delete file.env.staging?.kv_namespaces;
+      },
+    ],
+    [
+      "a state namespace other than the site's",
+      (file: typeof publisherFile) => {
+        const environment = file.env.staging ?? {};
+        environment.kv_namespaces = [
+          { binding: 'KB_STATE', id: '00000000000000000000000000000000' },
+        ];
+      },
+    ],
+    [
+      'no database while the site binds one, whose records the cron deletes',
+      (file: typeof publisherFile) => {
+        delete file.env.staging?.d1_databases;
+      },
+    ],
+    [
+      'no access map, whose groups the directory refresh reads',
+      (file: typeof publisherFile) => {
+        const alias = { ...(file.alias as Record<string, string>) };
+        delete alias['ctcdocs-access-map'];
+        file.alias = alias;
       },
     ],
   ])('refuses %s', (_, change) => {

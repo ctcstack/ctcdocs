@@ -19,7 +19,6 @@
   "r2_buckets": [
     { "binding": "CONTENT", "bucket_name": "fixture-store-production" },
   ],
-  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "store-suite-oauth" }],
   "ratelimits": [
     {
       "name": "SEARCH_LIMIT",

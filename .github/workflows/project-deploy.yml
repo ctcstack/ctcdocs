@@ -409,12 +409,13 @@ jobs:
           CTCDOCS_ENVIRONMENT: ${{ inputs.wrangler_environment }}
         run: pnpm build
 
-      # The scheduled Worker that keeps the directory snapshot (ADR-040),
-      # bundled with the same access map as the site. It goes first: it only
-      # reads more groups, so the site is never ahead of the groups it names,
-      # and if it cannot be deployed the site is left as it was.
+      # The scheduled Worker that keeps the directory snapshot (ADR-040) of
+      # an environment in Git, bundled with the same access map as the site.
+      # It goes first: it only reads more groups, so the site is never ahead
+      # of the groups it names, and if it cannot be deployed the site is left
+      # as it was. An environment in the store has its publisher keep it.
       - name: Deploy the directory refresh
-        if: steps.current.outputs.superseded != 'true' && hashFiles('wrangler.directory.jsonc') != ''
+        if: steps.current.outputs.superseded != 'true' && steps.target.outputs.content != 'store' && hashFiles('wrangler.directory.jsonc') != ''
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -486,7 +487,10 @@ jobs:
       # The publisher of an environment in the store (ADR-053), after the
       # database it records each publish in has its migrations, and before
       # the site Worker, which binds it as a service. A new version starts
-      # a run at its probe's next tick, so the bucket follows the deploy.
+      # a run at its probe's next tick, so the bucket follows the deploy. It
+      # is bundled with the build's access map, whose groups its cron keeps
+      # in the directory snapshot, so going first, the site is never ahead
+      # of the groups it names.
       - name: Deploy the publisher
         if: steps.current.outputs.superseded != 'true' && steps.target.outputs.content == 'store'
         env:

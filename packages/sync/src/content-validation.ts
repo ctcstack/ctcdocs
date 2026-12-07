@@ -64,18 +64,6 @@ function agentResourceErrors(
     a < b ? -1 : a > b ? 1 : 0,
   );
   for (const [name, environment] of sorted) {
-    const namespaces = new Map(
-      environment.kv_namespaces.map((namespace) => [
-        namespace.binding,
-        namespace.id,
-      ]),
-    );
-    const oauth = namespaces.get(PLATFORM_WORKERS.oauthBinding) ?? '';
-    if (oauth === namespaces.get(PLATFORM_WORKERS.stateBinding)) {
-      errors.push(
-        `${file}: the ${name} environment's ${PLATFORM_WORKERS.oauthBinding} must be a KV namespace of its own, not the ${PLATFORM_WORKERS.stateBinding} namespace`,
-      );
-    }
     const resources: [string, string][] = [
       // A store environment's content bucket and a Git one's documents
       // bucket are both R2 buckets, so neither may be the other.
@@ -84,7 +72,12 @@ function agentResourceErrors(
         `the ${PLATFORM_WORKERS.searchBinding} instance`,
         environment.ai_search[0]?.instance_name ?? '',
       ],
-      [`the ${PLATFORM_WORKERS.oauthBinding} namespace`, oauth],
+      // The OAuth library keeps its grants there, so two environments
+      // sharing it would honour each other's tokens.
+      [
+        `the ${PLATFORM_WORKERS.stateBinding} namespace`,
+        environment.kv_namespaces[0]?.id ?? '',
+      ],
     ];
     if (environment.d1_databases) {
       resources.push([
@@ -108,18 +101,26 @@ function agentResourceErrors(
 }
 
 /**
- * A bound database is emptied of expired records by the site Worker's
- * schedule (ADR-050), whether insights are on or not: one kept after
- * insights are turned off, or with the MCP server off, still needs the cron,
- * or its records would be kept for good.
+ * A Git environment's bound database is emptied of expired records by the
+ * site Worker's schedule (ADR-050), whether insights are on or not: one kept
+ * after insights are turned off, or with the MCP server off, still needs the
+ * cron, or its records would be kept for good. A store environment's
+ * publisher does that on its own cron, which its file must declare.
  */
-function stateScheduleErrors(wrangler: unknown): string[] {
+function stateScheduleErrors(
+  site: SiteConfiguration,
+  wrangler: unknown,
+): string[] {
   const { env, triggers } = (wrangler ?? {}) as {
     env?: Record<string, { d1_databases?: unknown } | undefined>;
     triggers?: { crons?: unknown };
   };
   const bound = Object.entries(env ?? {})
-    .filter(([, environment]) => environment?.d1_databases !== undefined)
+    .filter(
+      ([name, environment]) =>
+        environment?.d1_databases !== undefined &&
+        site.deployment.environments[name]?.content !== 'store',
+    )
     .map(([name]) => name)
     .sort();
   const crons = Array.isArray(triggers?.crons) ? triggers.crons : [];
@@ -160,10 +161,7 @@ function protectedEnvironmentSchema(
   const agentBindings = agents
     ? agentEnvironmentSchema
     : {
-        kv_namespaces: z.union([
-          stateNamespaceSchema,
-          agentEnvironmentSchema.kv_namespaces,
-        ]),
+        kv_namespaces: stateNamespaceSchema,
         r2_buckets: agentEnvironmentSchema.r2_buckets.optional(),
         ai_search: agentEnvironmentSchema.ai_search.optional(),
       };
@@ -198,6 +196,18 @@ const accessMapAliasSchema = z
  * environment may fall back to a public workers.dev or preview hostname.
  */
 /**
+ * The environments that keep their content in Git, whose directory snapshot
+ * the directory Worker refreshes; a store environment's publisher refreshes
+ * its own (ADR-040, ADR-053).
+ */
+function gitEnvironments(site: SiteConfiguration): string[] {
+  return Object.entries(site.deployment.environments)
+    .filter(([, environment]) => environment.content !== 'store')
+    .map(([name]) => name)
+    .sort();
+}
+
+/**
  * Whether the deployment is served through the platform's Worker: when any
  * environment is private, since the Worker is one artifact for them all.
  */
@@ -223,7 +233,6 @@ function wranglerConfigurationSchema(site: SiteConfiguration) {
             hostname: environment.hostname,
             bucket: environment.bucket ?? '',
             ownMain: site.content.mode === 'git',
-            agents,
             insights,
           })
         : protectedEnvironmentSchema(
@@ -267,9 +276,11 @@ function wranglerConfigurationSchema(site: SiteConfiguration) {
         }),
         env: z.object(environments).strict(),
         /*
-         * The MCP server's Worker publishes the build's documents to R2 on a
-         * schedule, and its OAuth library fetches client metadata documents
-         * only under this flag (ADR-041).
+         * A Git project's MCP server publishes the build's documents to R2
+         * on a schedule, and its OAuth library fetches client metadata
+         * documents only under this flag (ADR-041). A store project's site
+         * Worker has no schedule: its publisher keeps the bucket, the
+         * snapshot and the database (ADR-053).
          */
         ...(agents
           ? {
@@ -278,13 +289,21 @@ function wranglerConfigurationSchema(site: SiteConfiguration) {
                 .refine((flags) =>
                   flags.includes(PLATFORM_WORKERS.oauthCompatibilityFlag),
                 ),
-              triggers: z
-                .object({
-                  crons: z.tuple([z.literal(PLATFORM_WORKERS.publishSchedule)]),
-                })
-                .strict(),
             }
           : {}),
+        ...(site.content.mode === 'store'
+          ? { triggers: z.never().optional() }
+          : agents
+            ? {
+                triggers: z
+                  .object({
+                    crons: z.tuple([
+                      z.literal(PLATFORM_WORKERS.publishSchedule),
+                    ]),
+                  })
+                  .strict(),
+              }
+            : {}),
       })
     : z.object({
         name: z.literal(deployment.workerName),
@@ -336,7 +355,7 @@ function directoryWranglerSchema(
   namespaces: Readonly<Record<string, string>>,
 ) {
   const environments = Object.fromEntries(
-    Object.keys(site.deployment.environments).map((name) => {
+    gitEnvironments(site).map((name) => {
       const base = {
         workers_dev: z.literal(false),
         preview_urls: z.literal(false),
@@ -816,7 +835,7 @@ export async function validateRepositoryContent(
   } catch {
     errors.push(
       gated
-        ? `${PROJECT_LAYOUT.wranglerConfigurationFile} must deploy Worker ${site.deployment.workerName} with main ${site.content.mode === 'store' ? PLATFORM_WORKERS.store : PLATFORM_WORKERS.gate}, the ASSETS binding, run_worker_first, the ${PLATFORM_WORKERS.accessMapAlias} alias${store ? ` and the ${PLATFORM_WORKERS.siteConfigurationAlias} alias` : ''}, and in each environment its configured hostname, public Worker URLs disabled, the ${PLATFORM_WORKERS.stateBinding} KV namespace and a GOOGLE_CLIENT_ID var${site.mcp?.enabled ? `; with MCP on, also the ${PLATFORM_WORKERS.oauthCompatibilityFlag} compatibility flag, the cron ${PLATFORM_WORKERS.publishSchedule}, and in each environment the ${PLATFORM_WORKERS.oauthBinding} KV namespace, the ${PLATFORM_WORKERS.documentsBinding} R2 bucket and the ${PLATFORM_WORKERS.searchBinding} AI Search instance` : ''}${site.insights?.enabled ? `; with insights on, also in each environment the ${PLATFORM_WORKERS.stateDatabaseBinding} D1 database with migrations_dir ${PLATFORM_WORKERS.stateMigrations}` : ''}${store ? `; an environment in the store binds, in place of the ${PLATFORM_WORKERS.documentsBinding} bucket, its configured bucket as ${PLATFORM_WORKERS.contentBinding}, always the ${PLATFORM_WORKERS.searchBinding} instance, its publisher ${site.deployment.workerName}-publisher-<environment> as ${PLATFORM_WORKERS.publisherBinding} and the ${PLATFORM_WORKERS.searchLimitBinding} rate limit${site.content.mode === 'git' ? `, and names main ${PLATFORM_WORKERS.store}` : ''}` : ''}: ${names}`
+        ? `${PROJECT_LAYOUT.wranglerConfigurationFile} must deploy Worker ${site.deployment.workerName} with main ${site.content.mode === 'store' ? PLATFORM_WORKERS.store : PLATFORM_WORKERS.gate}, the ASSETS binding, run_worker_first, the ${PLATFORM_WORKERS.accessMapAlias} alias${store ? ` and the ${PLATFORM_WORKERS.siteConfigurationAlias} alias` : ''}, and in each environment its configured hostname, public Worker URLs disabled, the ${PLATFORM_WORKERS.stateBinding} KV namespace and a GOOGLE_CLIENT_ID var${site.mcp?.enabled ? `; with MCP on, also the ${PLATFORM_WORKERS.oauthCompatibilityFlag} compatibility flag${site.content.mode === 'store' ? '' : `, the cron ${PLATFORM_WORKERS.publishSchedule}`}, and in each environment the ${PLATFORM_WORKERS.documentsBinding} R2 bucket and the ${PLATFORM_WORKERS.searchBinding} AI Search instance` : ''}${site.insights?.enabled ? `; with insights on, also in each environment the ${PLATFORM_WORKERS.stateDatabaseBinding} D1 database with migrations_dir ${PLATFORM_WORKERS.stateMigrations}` : ''}${store ? `; an environment in the store binds, in place of the ${PLATFORM_WORKERS.documentsBinding} bucket, its configured bucket as ${PLATFORM_WORKERS.contentBinding}, always the ${PLATFORM_WORKERS.searchBinding} instance, its publisher ${site.deployment.workerName}-publisher-<environment> as ${PLATFORM_WORKERS.publisherBinding} and the ${PLATFORM_WORKERS.searchLimitBinding} rate limit${site.content.mode === 'git' ? `, and names main ${PLATFORM_WORKERS.store}` : ''}` : ''}${site.content.mode === 'store' ? '; no cron, which the publisher runs' : ''}: ${names}`
         : `${PROJECT_LAYOUT.wranglerConfigurationFile} must deploy Worker ${site.deployment.workerName} to exactly these environments and their configured hostnames, with public Worker URLs disabled: ${names}`,
     );
   }
@@ -834,7 +853,7 @@ export async function validateRepositoryContent(
   }
 
   if (gated) {
-    errors.push(...stateScheduleErrors(wrangler));
+    errors.push(...stateScheduleErrors(site, wrangler));
     /*
      * The asset store applies `_redirects` before it serves a file, so a rule
      * there could answer one path with another file's bytes; the Worker
@@ -871,9 +890,16 @@ export async function validateRepositoryContent(
       () => undefined,
     );
     checkedFiles += 1;
-    if (directoryContent === undefined) {
+    const git = gitEnvironments(site);
+    if (git.length === 0) {
+      if (directoryContent !== undefined) {
+        errors.push(
+          `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} is not used: every environment keeps its content in the store, whose publisher refreshes the directory snapshot; delete the file and the Worker it deployed`,
+        );
+      }
+    } else if (directoryContent === undefined) {
       errors.push(
-        `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} is missing; a private deployment refreshes its directory snapshot with it`,
+        `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} is missing; a private deployment refreshes the directory snapshot of each environment in Git with it: ${git.join(', ')}`,
       );
     } else {
       try {
@@ -882,7 +908,7 @@ export async function validateRepositoryContent(
         );
       } catch {
         errors.push(
-          `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} must deploy Worker ${site.deployment.workerName}-directory with main ${PLATFORM_WORKERS.directory}, the ${PLATFORM_WORKERS.accessMapAlias} alias, the cron ${PLATFORM_WORKERS.directorySchedule}, no route or public URL, and in each environment the site Worker's ${PLATFORM_WORKERS.stateBinding} namespace: ${names}. To run the Drive probe (ADR-057), its production environment adds the crons ${PLATFORM_WORKERS.directorySchedule} and ${PLATFORM_WORKERS.probeSchedule}, the ${PLATFORM_WORKERS.probeBinding} Durable Object and the probe's variables, and the file a migration creating ${PLATFORM_WORKERS.probeClass}; its keys are secrets, never variables`,
+          `${PROJECT_LAYOUT.directoryWranglerConfigurationFile} must deploy Worker ${site.deployment.workerName}-directory with main ${PLATFORM_WORKERS.directory}, the ${PLATFORM_WORKERS.accessMapAlias} alias, the cron ${PLATFORM_WORKERS.directorySchedule}, no route or public URL, and in exactly each environment in Git the site Worker's ${PLATFORM_WORKERS.stateBinding} namespace: ${git.join(', ')}. To run the Drive probe (ADR-057), its production environment adds the crons ${PLATFORM_WORKERS.directorySchedule} and ${PLATFORM_WORKERS.probeSchedule}, the ${PLATFORM_WORKERS.probeBinding} Durable Object and the probe's variables, and the file a migration creating ${PLATFORM_WORKERS.probeClass}; its keys are secrets, never variables`,
         );
       }
     }

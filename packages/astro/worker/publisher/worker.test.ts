@@ -7,7 +7,9 @@ import {
   failureCode,
   INDEX_SYNC_TIMEOUT_MILLISECONDS,
   indexOf,
+  type PublisherEnv,
   publisherSettings,
+  publisherWorker,
 } from './worker.js';
 
 const fixture = JSON.parse(
@@ -121,5 +123,62 @@ describe('the bound index', () => {
     await vi.advanceTimersByTimeAsync(INDEX_SYNC_TIMEOUT_MILLISECONDS);
 
     await sync;
+  });
+});
+
+describe("the publisher's cron", () => {
+  const probe = (status: number) => {
+    const ticks: string[] = [];
+    const env = {
+      PROBE: {
+        idFromName: (name: string) => name,
+        get: () => ({
+          fetch: (url: string) => {
+            ticks.push(url);
+            return Promise.resolve(new Response(null, { status }));
+          },
+        }),
+      },
+    } as unknown as PublisherEnv;
+    return { env, ticks };
+  };
+  const worker = (tasks: { name: string; run: () => Promise<void> }[]) =>
+    publisherWorker({
+      configuration: store,
+      scanFiles: { configuration: '', ignore: '' },
+      drive: () => {
+        throw new Error('not read');
+      },
+      readFingerprint: () => Promise.reject(new Error('not read')),
+      scheduledTasks: tasks,
+    });
+
+  it('ticks the probe and runs every task beside it', async () => {
+    const ran: string[] = [];
+    const { env, ticks } = probe(204);
+    await worker([
+      { name: 'directory', run: () => Promise.resolve(void ran.push('d')) },
+      { name: 'state', run: () => Promise.resolve(void ran.push('s')) },
+    ]).handler.scheduled(undefined, env);
+    expect(ticks).toEqual(['https://probe/tick']);
+    expect(ran).toEqual(['d', 's']);
+  });
+
+  it('runs every task when one fails, and names the failed ones', async () => {
+    const ran: string[] = [];
+    const { env, ticks } = probe(500);
+    await expect(
+      worker([
+        {
+          name: 'directory',
+          run: () => {
+            throw new Error('KB_STATE is missing');
+          },
+        },
+        { name: 'state', run: () => Promise.resolve(void ran.push('s')) },
+      ]).handler.scheduled(undefined, env),
+    ).rejects.toThrow('The scheduled probe, directory failed.');
+    expect(ticks).toHaveLength(1);
+    expect(ran).toEqual(['s']);
   });
 });

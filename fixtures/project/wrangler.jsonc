@@ -9,9 +9,10 @@
 // SESSION_SECRET, and optionally SESSION_SECRET_PREVIOUS. Machine keys are
 // records in the KB_STATE namespace, which the deploy token cannot write.
 //
-// With MCP on (ADR-041) the Worker also keeps the OAuth library's state in
-// OAUTH_KV, publishes each document's Markdown to the KB_DOCUMENTS bucket on
-// its schedule, and searches it through the KB_SEARCH AI Search instance.
+// With MCP on (ADR-041) the Worker also keeps the OAuth library's records in
+// KB_STATE, under prefixes of the library's own, publishes each document's
+// Markdown to the KB_DOCUMENTS bucket on its schedule, and searches it
+// through the KB_SEARCH AI Search instance.
 //
 // With insights on (ADR-051) it records what is asked in the KB_STATE_DB
 // database, whose tables the platform's migrations create: apply them with
@@ -25,7 +26,8 @@
 // it, whose limit per reader is SEARCH_LIMIT, 30 searches a minute in each
 // Cloudflare location, and binds its publisher, which has no route, as the
 // PUBLISHER service for the probe's age. It copies nothing, so it binds no
-// KB_DOCUMENTS bucket.
+// KB_DOCUMENTS bucket, and the schedule does nothing for it: its publisher's
+// cron keeps its directory snapshot and its database.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "example-docs",
@@ -62,7 +64,6 @@
       ],
       "kv_namespaces": [
         { "binding": "KB_STATE", "id": "00000000000000000000000000000000" },
-        { "binding": "OAUTH_KV", "id": "11111111111111111111111111111111" },
       ],
       "r2_buckets": [
         { "binding": "KB_DOCUMENTS", "bucket_name": "example-docs-documents" },
@@ -94,7 +95,6 @@
       ],
       "kv_namespaces": [
         { "binding": "KB_STATE", "id": "33333333333333333333333333333333" },
-        { "binding": "OAUTH_KV", "id": "44444444444444444444444444444444" },
       ],
       "r2_buckets": [
         { "binding": "CONTENT", "bucket_name": "example-docs-staging-content" },
