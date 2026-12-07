@@ -39,13 +39,13 @@ with where it goes. Keep the sheet open.
 
 People, or one person with all of these:
 
-| Role                                                                                | What they do here                                               |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| **Google Workspace super administrator**                                            | One custom admin role, and creating groups (A.6, A.7)           |
-| **Someone who can create a Google Cloud project** inside the Workspace organization | The project, two service accounts, the sign-in client (A.2–A.6) |
-| **Manager of the Shared Drive**                                                     | Adds one service account as a Viewer (A.3)                      |
-| **Admin of the Cloudflare account**                                                 | Whose DNS serves the domain the site will live on (Part B)      |
-| **Admin of the GitHub organization or account**                                     | A private repository and its environments (Part E)              |
+| Role                                                                                | What they do here                                              |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| **Google Workspace super administrator**                                            | One custom admin role, and creating groups (A.5–A.7)           |
+| **Someone who can create a Google Cloud project** inside the Workspace organization | The project, its service account, the sign-in client (A.2–A.4) |
+| **Manager of the Shared Drive**                                                     | Adds one service account as a Viewer (A.3)                     |
+| **Admin of the Cloudflare account**                                                 | Whose DNS serves the domain the site will live on (Part B)     |
+| **Admin of the GitHub organization or account**                                     | A private repository and its environments (Part E)             |
 
 On the computer that sets it up:
 
@@ -70,53 +70,48 @@ results into the sheet now, so every later step can be copied as it is.
 
 With the Worker name `example-docs`, the names are:
 
-| What                          | Name                                     |
-| ----------------------------- | ---------------------------------------- |
-| Site Worker                   | `example-docs-production`                |
-| Publisher Worker              | `example-docs-publisher-production`      |
-| Directory Worker              | `example-docs-directory-production`      |
-| Publishing Workflow           | `example-docs-publish-production`        |
-| R2 bucket                     | `example-docs-production-content`        |
-| AI Search instance            | `example-docs-production-content-search` |
-| KV namespace, site state      | `example-docs-production-state`          |
-| KV namespace, assistants      | `example-docs-production-oauth`          |
-| D1 database                   | `example-docs-production-state`          |
-| Google Cloud project          | `example-docs-platform`                  |
-| Service account, Drive reader | `docs-publisher`                         |
-| Service account, groups       | `docs-directory`                         |
-| Admin group                   | `docs-admins@example.com`                |
-| GitHub environments           | `production-deploy`, `production-smoke`  |
+| What                     | Name                                     |
+| ------------------------ | ---------------------------------------- |
+| Site Worker              | `example-docs-production`                |
+| Publisher Worker         | `example-docs-publisher-production`      |
+| Publishing Workflow      | `example-docs-publish-production`        |
+| R2 bucket                | `example-docs-production-content`        |
+| AI Search instance       | `example-docs-production-content-search` |
+| KV namespace, site state | `example-docs-production-state`          |
+| D1 database              | `example-docs-production-state`          |
+| Google Cloud project     | `example-docs-platform`                  |
+| Service account          | `docs-publisher`                         |
+| Admin group              | `docs-admins@example.com`                |
+| GitHub environments      | `production-deploy`, `production-smoke`  |
 
 Wrangler adds `-production` to each Worker's name itself; the files name only
-`example-docs`, `example-docs-publisher` and `example-docs-directory`.
+`example-docs` and `example-docs-publisher`.
 
 ## The values sheet
 
 Fill it in as you go. Keep secret values in a password manager, never in the
 repository, a chat or an email.
 
-| #   | Value                      | Example                                       | Secret | Step  | It goes to                                                                                       |
-| --- | -------------------------- | --------------------------------------------- | ------ | ----- | ------------------------------------------------------------------------------------------------ |
-| 1   | Site address               | `docs.example.com`                            |        | Names | `site.config.json` (as `https://…`); `wrangler.jsonc` route; the redirect URI in A.4             |
-| 2   | Worker name                | `example-docs`                                |        | Names | `site.config.json` → `deployment.workerName`; the names of all three Workers                     |
-| 3   | Workspace domains          | `example.com`                                 |        | A.1   | `site.config.json` → `signIn.workspaceDomains`                                                   |
-| 4   | Google Cloud project ID    | `example-docs-platform`                       |        | A.2   | the commands of Part A                                                                           |
-| 5   | Shared Drive ID            | `0AbCdEfGhIjKlUk9PVA`                         |        | A.3   | `wrangler.publisher.jsonc` → `GOOGLE_DRIVE_ID`                                                   |
-| 6   | Root folder ID             | `1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345`           |        | A.3   | `wrangler.publisher.jsonc` → `GOOGLE_ROOT_FOLDER_ID`; `site.config.json` → the first access rule |
-| 7   | Publisher key file         | `~/publisher-key.json`                        | yes    | A.3   | publisher secret `PUBLISHER_DRIVE_KEY` (D.3), then a password manager; delete the file           |
-| 8   | OAuth client ID            | `123456789012-abc.apps.googleusercontent.com` |        | A.4   | `wrangler.jsonc` → `GOOGLE_CLIENT_ID`                                                            |
-| 9   | OAuth client secret        | `GOCSPX-…`                                    | yes    | A.4   | site secret `GOOGLE_CLIENT_SECRET` (D.3)                                                         |
-| 10  | Directory key file         | `~/directory-key.json`                        | yes    | A.5   | directory secret `DIRECTORY_KEY` (D.3); delete the file                                          |
-| 11  | Admin group                | `docs-admins@example.com`                     |        | A.6   | `site.config.json` → `access.admins`                                                             |
-| 12  | Cloudflare account ID      | `0123456789abcdef0123456789abcdef`            |        | B.1   | GitHub `production-deploy` → variable `CLOUDFLARE_ACCOUNT_ID`; your `.env`                       |
-| 13  | Cloudflare deploy token    | `…`                                           | yes    | B.2   | GitHub `production-deploy` → secret `CLOUDFLARE_API_TOKEN`; your `.env`                          |
-| 14  | State KV namespace ID      | 32 hex characters                             |        | B.3   | `wrangler.jsonc`, `wrangler.directory.jsonc` → `KB_STATE`                                        |
-| 15  | Assistants KV namespace ID | 32 hex characters                             |        | B.3   | `wrangler.jsonc` → `OAUTH_KV`                                                                    |
-| 16  | D1 database ID             | a UUID                                        |        | B.4   | `wrangler.jsonc`, `wrangler.publisher.jsonc` → `KB_STATE_DB`                                     |
-| 17  | Session secret             | made by `openssl`                             | yes    | D.3   | site secret `SESSION_SECRET`; nowhere else                                                       |
-| 18  | Smoke key                  | `kbk_…`                                       | yes    | E.1   | GitHub `production-smoke` → secret `CTCDOCS_MACHINE_KEY`; your `.env`                            |
-| 19  | Platform release           | `0.34.4`                                      |        | C.1   | `package.json`                                                                                   |
-| 20  | Platform release commit    | `d56072b02470f3eb365488db9034cd54e219d13e`    |        | E.3   | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                   |
+| #   | Value                   | Example                                       | Secret | Step  | It goes to                                                                                       |
+| --- | ----------------------- | --------------------------------------------- | ------ | ----- | ------------------------------------------------------------------------------------------------ |
+| 1   | Site address            | `docs.example.com`                            |        | Names | `site.config.json` (as `https://…`); `wrangler.jsonc` route; the redirect URI in A.4             |
+| 2   | Worker name             | `example-docs`                                |        | Names | `site.config.json` → `deployment.workerName`; the names of both Workers                          |
+| 3   | Workspace domains       | `example.com`                                 |        | A.1   | `site.config.json` → `signIn.workspaceDomains`                                                   |
+| 4   | Google Cloud project ID | `example-docs-platform`                       |        | A.2   | the commands of Part A                                                                           |
+| 5   | Shared Drive ID         | `0AbCdEfGhIjKlUk9PVA`                         |        | A.3   | `wrangler.publisher.jsonc` → `GOOGLE_DRIVE_ID`                                                   |
+| 6   | Root folder ID          | `1aBcDeFgHiJkLmNoPqRsTuVwXyZ012345`           |        | A.3   | `wrangler.publisher.jsonc` → `GOOGLE_ROOT_FOLDER_ID`; `site.config.json` → the first access rule |
+| 7   | Publisher key file      | `~/publisher-key.json`                        | yes    | A.3   | publisher secret `PUBLISHER_DRIVE_KEY` (D.3), then a password manager; delete the file           |
+| 8   | OAuth client ID         | `123456789012-abc.apps.googleusercontent.com` |        | A.4   | `wrangler.jsonc` → `GOOGLE_CLIENT_ID`                                                            |
+| 9   | OAuth client secret     | `GOCSPX-…`                                    | yes    | A.4   | site secret `GOOGLE_CLIENT_SECRET` (D.3)                                                         |
+| 10  | Admin group             | `docs-admins@example.com`                     |        | A.6   | `site.config.json` → `access.admins`                                                             |
+| 11  | Cloudflare account ID   | `0123456789abcdef0123456789abcdef`            |        | B.1   | GitHub `production-deploy` → variable `CLOUDFLARE_ACCOUNT_ID`; your `.env`                       |
+| 12  | Cloudflare deploy token | `…`                                           | yes    | B.2   | GitHub `production-deploy` → secret `CLOUDFLARE_API_TOKEN`; your `.env`                          |
+| 13  | State KV namespace ID   | 32 hex characters                             |        | B.3   | `wrangler.jsonc`, `wrangler.publisher.jsonc` → `KB_STATE`                                        |
+| 14  | D1 database ID          | a UUID                                        |        | B.4   | `wrangler.jsonc`, `wrangler.publisher.jsonc` → `KB_STATE_DB`                                     |
+| 15  | Session secret          | made by `openssl`                             | yes    | D.3   | site secret `SESSION_SECRET`; nowhere else                                                       |
+| 16  | Smoke key               | `kbk_…`                                       | yes    | E.1   | GitHub `production-smoke` → secret `CTCDOCS_MACHINE_KEY`; your `.env`                            |
+| 17  | Platform release        | `0.34.4`                                      |        | C.1   | `package.json`                                                                                   |
+| 18  | Platform release commit | `d56072b02470f3eb365488db9034cd54e219d13e`    |        | E.3   | every `uses: ctcstack/ctcdocs/…@` line in `.github/workflows/`                                   |
 
 ## Part A. Google
 
@@ -141,7 +136,7 @@ gcloud services enable drive.googleapis.com docs.googleapis.com \
 The organization ID is in the Cloud console under **IAM & Admin → Settings**,
 or from `gcloud organizations list`.
 
-Both service accounts below have a key. If Google refuses to create one, the
+The service account below has a key. If Google refuses to create it, the
 organization forbids keys by default: an organization policy administrator
 turns off **Disable service account key creation**
 (`iam.disableServiceAccountKeyCreation`) for this project only, under
@@ -149,15 +144,15 @@ turns off **Disable service account key creation**
 
 ### A.3 The Drive reader (rows 5, 6, 7)
 
-The publisher reads the Shared Drive with this account. It can read and nothing
-else.
+The publisher reads the Shared Drive with this account and, once A.5 gives it
+a role, who is in which group. It can read and nothing else.
 
 1. Create the account and its key. The key is written outside the repository,
    so it can never be committed:
 
    ```bash
    gcloud iam service-accounts create docs-publisher \
-     --display-name="Docs publisher (read-only Drive)"
+     --display-name="Docs publisher (read-only Drive and groups)"
    gcloud iam service-accounts keys create ~/publisher-key.json \
      --iam-account=docs-publisher@example-docs-platform.iam.gserviceaccount.com
    ```
@@ -187,29 +182,28 @@ In the same project, open **Google Auth Platform**:
    `/auth/callback`). No JavaScript origin is needed. Create it.
 5. Copy the **Client ID** (row 8) and the **Client secret** (row 9).
 
-### A.5 The groups reader (row 10)
+### A.5 The groups reader role
 
-Every ten minutes the site reads who is in which group with this account.
+Every five minutes the publisher reads who is in which group, with the account
+of A.3.
 
-1. Create the account and its key:
-
-   ```bash
-   gcloud iam service-accounts create docs-directory \
-     --display-name="Docs directory reader (read-only)"
-   gcloud iam service-accounts keys create ~/directory-key.json \
-     --iam-account=docs-directory@example-docs-platform.iam.gserviceaccount.com
-   ```
-
-2. The **super administrator** opens **Admin console → Account → Admin roles →
+1. The **super administrator** opens **Admin console → Account → Admin roles →
    Create new role**, names it `Docs directory reader`, and under **Admin API
    privileges** ticks only **Users → Read** and **Groups → Read**.
-3. On that role: **Assign service accounts** → enter
-   `docs-directory@example-docs-platform.iam.gserviceaccount.com` → **Add** →
+2. On that role: **Assign service accounts** → enter
+   `docs-publisher@example-docs-platform.iam.gserviceaccount.com` → **Add** →
    **Assign role**.
 
-No domain-wide delegation, no Drive access, no other role.
+No domain-wide delegation, no other role.
 
-### A.6 The admin group (row 11)
+To keep the groups reader apart from the Drive reader, give this role to a
+service account of its own instead, as
+[Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#the-directory-reader)
+describes, and in D.3 set its key as the publisher's secret `DIRECTORY_KEY`:
+`pnpm exec wrangler secret put DIRECTORY_KEY --config wrangler.publisher.jsonc --env production < ~/directory-key.json`.
+The publisher then reads the groups with it.
+
+### A.6 The admin group (row 10)
 
 In the **Admin console → Directory → Groups** (or Google Groups), create
 `docs-admins@example.com` and add the people who run the site, **one by one**.
@@ -235,11 +229,11 @@ Before you start: the domain uses Cloudflare DNS, the site address has no DNS
 record yet (the first deploy creates it), the account is on **Workers Paid**,
 and **your domain → SSL/TLS → Edge Certificates → Always Use HTTPS** is on.
 
-### B.1 The account ID (row 12)
+### B.1 The account ID (row 11)
 
 It is on the right of the domain's **Overview** page.
 
-### B.2 The deploy token (row 13)
+### B.2 The deploy token (row 12)
 
 **My Profile → API Tokens → Create Token → Edit Cloudflare Workers → Use
 template**, then:
@@ -250,9 +244,9 @@ template**, then:
 - **add Account → D1 → Edit**: each deployment applies the database's
   migrations with it.
 
-Create it. The token is row 13. Keep it only in GitHub and your `.env`.
+Create it. The token is row 12. Keep it only in GitHub and your `.env`.
 
-### B.3 The two KV namespaces (rows 14, 15)
+### B.3 The KV namespace (row 13)
 
 The commands from here on run in the repository of Part C with your own
 Wrangler login (`pnpm exec wrangler login`), which can create resources; the
@@ -260,19 +254,20 @@ deploy token cannot. Create the repository first (C.1) if you have not.
 
 ```bash
 pnpm exec wrangler kv namespace create example-docs-production-state
-pnpm exec wrangler kv namespace create example-docs-production-oauth
 ```
 
-Each prints its ID: rows 14 and 15. When Wrangler offers to add a binding to
-your configuration, decline: the files of C.4 already hold them.
+It prints its ID: row 13. When Wrangler offers to add a binding to your
+configuration, decline: the files of C.4 already hold it. The namespace keeps
+the site's state, the groups the publisher reads and, with `mcp` on, the
+assistants' grants and tokens.
 
-### B.4 The database (row 16)
+### B.4 The database (row 14)
 
 ```bash
 pnpm exec wrangler d1 create example-docs-production-state
 ```
 
-It prints the ID: row 16. Decline the offer to add the binding.
+It prints the ID: row 14. Decline the offer to add the binding.
 
 ### B.5 The bucket and its search
 
@@ -301,7 +296,7 @@ In the dashboard, open the instance and set:
 
 ## Part C. The repository
 
-### C.1 Create it (row 19)
+### C.1 Create it (row 17)
 
 1. Create a **private** repository on GitHub and clone it.
 2. Pin pnpm and Node:
@@ -337,7 +332,7 @@ In the dashboard, open the instance and set:
    # overrides: and auditConfig: copied from the platform's pnpm-workspace.yaml
    ```
 
-4. Install the platform (row 19) and the versions its release is tested with.
+4. Install the platform (row 17) and the versions its release is tested with.
    These are for `0.34.4`; for a later release take the numbers from
    [`fixtures/project/package.json`](https://github.com/ctcstack/ctcdocs/blob/main/fixtures/project/package.json)
    and the platform's root `package.json` at that release:
@@ -434,7 +429,7 @@ In the dashboard, open the instance and set:
      "lint": "eslint .",
      "validate": "ctcdocs-sync validate",
      "test:gate": "ctcdocs-verify-gate",
-     "deploy:dry-run": "wrangler deploy --env production --dry-run && wrangler deploy --config wrangler.directory.jsonc --env production --dry-run && wrangler deploy --config wrangler.publisher.jsonc --env production --dry-run",
+     "deploy:dry-run": "wrangler deploy --env production --dry-run && wrangler deploy --config wrangler.publisher.jsonc --env production --dry-run",
      "verify": "pnpm format:check && pnpm lint && pnpm validate && pnpm build && pnpm test:gate && pnpm deploy:dry-run"
    }
    ```
@@ -444,7 +439,7 @@ In the dashboard, open the instance and set:
 If you skipped Part B.3–B.5 to create the repository first, do them now, from
 the repository.
 
-### C.3 `site.config.json` (rows 1, 2, 3, 6, 11)
+### C.3 `site.config.json` (rows 1, 2, 3, 6, 10)
 
 ```json
 {
@@ -515,7 +510,7 @@ the repository.
 
 Every other key is in [Configuration](CONFIGURATION.md).
 
-### C.4 The three Wrangler files (rows 1, 2, 5, 6, 8, 14, 15, 16)
+### C.4 The two Wrangler files (rows 1, 2, 5, 6, 8, 13, 14)
 
 Replace every `ROW-…` with the sheet's value and every `example-docs` with
 your Worker name.
@@ -529,7 +524,6 @@ your Worker name.
   "main": "node_modules/@ctcstack/ctcdocs/worker/store/index.ts",
   "compatibility_date": "2026-07-30",
   "compatibility_flags": ["global_fetch_strictly_public"],
-  "triggers": { "crons": ["*/5 * * * *"] },
   "workers_dev": false,
   "preview_urls": false,
   "alias": {
@@ -548,10 +542,7 @@ your Worker name.
       "workers_dev": false,
       "preview_urls": false,
       "routes": [{ "pattern": "docs.example.com", "custom_domain": true }],
-      "kv_namespaces": [
-        { "binding": "KB_STATE", "id": "ROW-14" },
-        { "binding": "OAUTH_KV", "id": "ROW-15" },
-      ],
+      "kv_namespaces": [{ "binding": "KB_STATE", "id": "ROW-13" }],
       "r2_buckets": [
         {
           "binding": "CONTENT",
@@ -581,7 +572,7 @@ your Worker name.
         {
           "binding": "KB_STATE_DB",
           "database_name": "example-docs-production-state",
-          "database_id": "ROW-16",
+          "database_id": "ROW-14",
           "migrations_dir": "node_modules/@ctcstack/ctcdocs/worker/state/migrations",
         },
       ],
@@ -592,7 +583,8 @@ your Worker name.
 ```
 
 `namespace_id` of the rate limit is a number of your choice, unused by any
-other Worker in the account.
+other Worker in the account. The site has no cron: the publisher runs the
+schedule.
 
 `wrangler.publisher.jsonc`, the publisher:
 
@@ -608,6 +600,7 @@ other Worker in the account.
   // A document's conversion may take more than the default 30 seconds of CPU.
   "limits": { "cpu_ms": 300000 },
   "alias": {
+    "ctcdocs-access-map": "./.ctcdocs/access-map.json",
     "ctcdocs-site-configuration": "./site.config.json",
     "ctcdocs-gitleaks-configuration": "./.gitleaks.toml",
     "ctcdocs-gitleaks-ignore": "./.gitleaksignore",
@@ -621,8 +614,11 @@ other Worker in the account.
     "production": {
       "workers_dev": false,
       "preview_urls": false,
-      // Every five minutes the probe looks at Drive and starts a publish.
+      // Every five minutes the probe looks at Drive and starts a publish,
+      // the groups are read, and the database's expired records are deleted.
       "triggers": { "crons": ["*/5 * * * *"] },
+      // The site's namespace, where the groups that were read are kept.
+      "kv_namespaces": [{ "binding": "KB_STATE", "id": "ROW-13" }],
       "r2_buckets": [
         {
           "binding": "CONTENT",
@@ -649,7 +645,7 @@ other Worker in the account.
         {
           "binding": "KB_STATE_DB",
           "database_name": "example-docs-production-state",
-          "database_id": "ROW-16",
+          "database_id": "ROW-14",
         },
       ],
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
@@ -664,31 +660,9 @@ other Worker in the account.
 ```
 
 `GOOGLE_IGNORED_FOLDER_IDS` takes comma-separated IDs of folders under the
-root to leave out, such as drafts.
-
-`wrangler.directory.jsonc`, the groups reader:
-
-```jsonc
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "example-docs-directory",
-  "main": "node_modules/@ctcstack/ctcdocs/worker/directory/index.ts",
-  "compatibility_date": "2026-07-30",
-  "workers_dev": false,
-  "preview_urls": false,
-  "alias": {
-    "ctcdocs-access-map": "./.ctcdocs/access-map.json",
-  },
-  "triggers": { "crons": ["*/10 * * * *"] },
-  "env": {
-    "production": {
-      "workers_dev": false,
-      "preview_urls": false,
-      "kv_namespaces": [{ "binding": "KB_STATE", "id": "ROW-14" }],
-    },
-  },
-}
-```
+root to leave out, such as drafts. The cron, the `KB_STATE` namespace and the
+database are required, and must be the site's own; `pnpm validate` says so if
+they are not.
 
 ### C.5 Check and commit
 
@@ -716,18 +690,17 @@ deploy is made from your computer.
 Create `.env` in the repository (Git ignores it):
 
 ```text
-CLOUDFLARE_ACCOUNT_ID=ROW-12
-CLOUDFLARE_API_TOKEN=ROW-13
+CLOUDFLARE_ACCOUNT_ID=ROW-11
+CLOUDFLARE_API_TOKEN=ROW-12
 ```
 
-### D.2 Deploy the three Workers
+### D.2 Deploy the two Workers
 
 In this order: the site binds the publisher, and the database's tables must
 exist before anything writes to them.
 
 ```bash
 pnpm build
-pnpm exec wrangler deploy --config wrangler.directory.jsonc --env production
 pnpm exec wrangler d1 migrations apply KB_STATE_DB --env production --remote
 pnpm exec wrangler deploy --config wrangler.publisher.jsonc --env production
 pnpm exec wrangler deploy --env production --tag ctcdocs-gate-v1
@@ -735,38 +708,37 @@ pnpm exec wrangler deploy --env production --tag ctcdocs-gate-v1
 
 The site answers now, and says sign-in is not configured. That is expected.
 
-### D.3 The secrets (rows 7, 9, 10, 17)
+### D.3 The secrets (rows 7, 9, 15)
 
 The first command asks you to paste row 9:
 
 ```bash
 pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET --env production
 openssl rand -base64 48 | pnpm exec wrangler secret put SESSION_SECRET --env production
-pnpm exec wrangler secret put DIRECTORY_KEY --config wrangler.directory.jsonc --env production < ~/directory-key.json
 pnpm exec wrangler secret put PUBLISHER_DRIVE_KEY --config wrangler.publisher.jsonc --env production < ~/publisher-key.json
 ```
 
 Then put `~/publisher-key.json` into the password manager (a reinstall needs
-it) and delete both files:
+it) and delete the file:
 
 ```bash
-rm ~/directory-key.json ~/publisher-key.json
+rm ~/publisher-key.json
 ```
 
 ### D.4 Watch the first runs
 
-- Within ten minutes the directory Worker reads the groups: `pnpm exec
-wrangler tail example-docs-directory-production` shows
-  `directory-refreshed`.
-- Within about ten minutes the publisher's probe starts the first publish: it
+Follow the publisher with `pnpm exec wrangler tail
+example-docs-publisher-production`:
+
+- Within five minutes it reads the groups: it shows `directory-refreshed`.
+- Within about ten minutes its probe starts the first publish: it shows
+  `publish-requested`, then `probe` with `"action":"dispatch"`. The publish
   exports every document, so it takes about two seconds a document. Until it
-  ends, the site answers 503 for a document. `pnpm exec wrangler tail
-example-docs-publisher-production` shows `publish-requested`, then
-  `probe` with `"action":"dispatch"`.
+  ends, the site answers 503 for a document.
 
 ## Part E. GitHub
 
-### E.1 The smoke key (row 18)
+### E.1 The smoke key (row 16)
 
 After every deployment an automatic check reads the site with this key, as a
 member with no group.
@@ -777,7 +749,7 @@ member with no group.
    pnpm exec ctcdocs-machine-key --name smoke --owner you@example.com --days 90
    ```
 
-   It prints the key (row 18) once, then a record.
+   It prints the key (row 16) once, then a record.
 
 2. In Cloudflare, **Storage & databases → Workers KV →
    `example-docs-production-state` → KV Pairs**, add the key `machine-keys`
@@ -795,7 +767,7 @@ member with no group.
    ]
    ```
 
-3. Add `CTCDOCS_MACHINE_KEY=ROW-18` to your `.env`, and check the site with
+3. Add `CTCDOCS_MACHINE_KEY=ROW-16` to your `.env`, and check the site with
    it:
 
    ```bash
@@ -817,7 +789,7 @@ branches**, allow `main` only.
 | `production-deploy` | `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_TOKEN` |
 | `production-smoke`  | none                    | `CTCDOCS_MACHINE_KEY`  |
 
-### E.3 Workflows (row 20)
+### E.3 Workflows (row 18)
 
 Find the release commit of the version you installed:
 
@@ -826,8 +798,8 @@ git ls-remote https://github.com/ctcstack/ctcdocs 'refs/tags/v0.34.4*'
 ```
 
 Take the line ending in `^{}` if there is one, otherwise the only line; the
-long hex string at its start is row 20. Create these four files with it in
-place of `ROW-20`.
+long hex string at its start is row 18. Create these four files with it in
+place of `ROW-18`.
 
 `.github/workflows/ci.yml`, which checks every pull request:
 
@@ -847,7 +819,7 @@ concurrency:
 jobs:
   verify:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    uses: ctcstack/ctcdocs/.github/workflows/project-ci.yml@ROW-20
+    uses: ctcstack/ctcdocs/.github/workflows/project-ci.yml@ROW-18
     permissions:
       contents: read
 ```
@@ -867,12 +839,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    uses: ctcstack/ctcdocs/.github/workflows/project-ci.yml@ROW-20
+    uses: ctcstack/ctcdocs/.github/workflows/project-ci.yml@ROW-18
     permissions:
       contents: read
   production:
     needs: verify
-    uses: ctcstack/ctcdocs/.github/workflows/project-deploy.yml@ROW-20
+    uses: ctcstack/ctcdocs/.github/workflows/project-deploy.yml@ROW-18
     with:
       wrangler_environment: production
       deploy_environment: production-deploy
@@ -910,7 +882,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   rollback:
-    uses: ctcstack/ctcdocs/.github/workflows/project-rollback.yml@ROW-20
+    uses: ctcstack/ctcdocs/.github/workflows/project-rollback.yml@ROW-18
     with:
       version_id: ${{ inputs.version_id }}
       confirmation: ${{ inputs.confirmation }}
@@ -936,7 +908,7 @@ permissions:
   contents: read
 jobs:
   probe:
-    uses: ctcstack/ctcdocs/.github/workflows/project-probe.yml@ROW-20
+    uses: ctcstack/ctcdocs/.github/workflows/project-probe.yml@ROW-18
     permissions:
       contents: read
 ```
@@ -967,8 +939,8 @@ means the site was checked, deployed and checked again.
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Publish a change          | Edit in Drive. The publisher looks every five minutes and publishes once Drive has been still five minutes |
 | A document did not appear | `/content-health/`, as an admin: every held document with the reason (a secret found, too large, …)        |
-| Change who reads a folder | Edit `access` in `site.config.json` and merge; group membership changes apply within ten minutes           |
-| Update the platform       | Raise the versions (C.1.4) and `ROW-20` in the workflows to a new release, and merge                       |
+| Change who reads a folder | Edit `access` in `site.config.json` and merge; group membership changes apply within five minutes          |
+| Update the platform       | Raise the versions (C.1.4) and `ROW-18` in the workflows to a new release, and merge                       |
 | Renew the smoke key       | Every 90 days; [Operations](OPERATIONS.md#machine-keys)                                                    |
 | Rotate a Google key       | At least every 90 days; [Operations](OPERATIONS.md#credential-rotation)                                    |
 | Roll back                 | **Actions → Production rollback**, with the version ID from the Worker's **Deployments** tab               |
@@ -985,14 +957,14 @@ means the site was checked, deployed and checked again.
 | The format check fails on `pnpm-lock.yaml`                   | Add it to `.prettierignore`: C.1.5                                                                                                |
 | The publisher fails to deploy: a missing `.gitleaksignore`   | Create the file of C.1.6                                                                                                          |
 | The site says sign-in is not configured                      | A secret of D.3 is missing, or row 8 is not in `wrangler.jsonc`                                                                   |
-| The site says the directory has not been read yet            | Wait ten minutes; if it stays, read `wrangler tail` of the directory Worker: usually A.5.2–A.5.3 or `DIRECTORY_KEY`               |
+| The site says the directory has not been read yet            | Wait five minutes; if it stays, `wrangler tail` of the publisher shows `directory-refresh-failed`: usually A.5.2                  |
 | A document answers 503                                       | The first publish has not ended yet (D.4)                                                                                         |
 | No publish starts                                            | `wrangler tail` of the publisher: `probe-failed` means `PUBLISHER_DRIVE_KEY`, or A.3.2 (the account is not a Viewer of the Drive) |
 | The site's search answers 503                                | The AI Search instance or `SEARCH_LIMIT` is missing, or the instance does not index `md/**`: B.5                                  |
 | Google says `redirect_uri_mismatch`                          | The redirect URI in A.4.4 is not exactly `https://` + row 1 + `/auth/callback`                                                    |
 | Google says the app is for your organization only            | The account is outside the organization: that is the point                                                                        |
 | Sign-in failed its checks: Workspace domain                  | The address's domain is missing from row 3                                                                                        |
-| Signed in, but told your account is not in the directory     | The account is new or was suspended: wait ten minutes, then read the directory Worker's logs                                      |
+| Signed in, but told your account is not in the directory     | The account is new or was suspended: wait five minutes, then read the publisher's logs                                            |
 | A folder's readers see nothing                               | A group of theirs breaks a rule of A.6 (joinable, outside members, a group inside); the content health page names it              |
 | The deployment fails before deploying, at the boundary check | `CTCDOCS_MACHINE_KEY` in `production-smoke` does not match the record in `machine-keys`, or the key expired                       |
 | The deployment fails applying migrations                     | The deploy token lacks D1 Edit: B.2                                                                                               |

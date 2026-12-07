@@ -5,7 +5,10 @@
   directory Worker also runs the Drive probe. Amended by ADR-053 (revised
   2026-12-02), once its publisher lands: the probe moves into the publisher,
   and the directory Worker reads the groups its deployed configuration names
-  instead of those the site's map names
+  instead of those the site's map names. Revised 2026-12-07: in a store
+  project the publisher's cron runs the refresh, with the one key that
+  reads Drive and the directory, and no directory Worker is deployed; the
+  directory Worker keeps the snapshot of an environment in Git
 - Date: 2026-10-02
 - Owners: CTCDocs maintainers
 - Supersedes: none
@@ -46,6 +49,13 @@ else, is rotated at least every 90 days, and is created under a narrow
 exemption where the organization's policy forbids service account keys by
 default. Each environment has a key of its own.
 
+In a store project (ADR-053, revised 2026-12-07) the role is given instead to
+the service account the publisher reads Drive with, whose key is the
+publisher's secret: one read-only identity and one key, and the refresh runs
+on the publisher's cron rather than in a Worker of its own. A project that
+keeps the two apart sets this paragraph's key as the publisher's
+`DIRECTORY_KEY`.
+
 **A scheduled Worker of its own refreshes the snapshot every ten minutes.** It
 has no route, so the key never sits in the Worker that parses readers'
 requests. It signs a JWT with the key through WebCrypto and exchanges it for an
@@ -79,8 +89,9 @@ in the namespace that lets the next refresh through once.
 active users by their Google ID — the `sub` a sign-in carries — and, under each
 named group's address, its pinned ID, its members by ID and why it admits no
 one, if it does not. It holds no person's address. It and the groups' pins are
-values in the environment's own KV namespace, which only the refresh Worker
-writes; the token CI deploys with cannot write it.
+values in the environment's own KV namespace, which only the refresh writes:
+a Git environment's directory Worker, or a store environment's publisher on
+its cron (ADR-053). The token CI deploys with cannot write it.
 
 **Every request is decided against the snapshot.** The serving Worker keeps
 the snapshot in memory for at most a minute. With no snapshot, no session is

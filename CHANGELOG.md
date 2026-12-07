@@ -6,12 +6,51 @@ All three packages share a version and are released together.
 
 ### Changed
 
+- **A store project runs on two Workers (ADR-053, ADR-040).** The
+  publisher's cron, which runs the probe, now also refreshes the directory
+  snapshot and deletes the database's expired records, so a store project
+  deploys no directory Worker and its site Worker has no schedule. One
+  service account, given the directory's read-only admin role beside its
+  Drive access, reads both with the publisher's `PUBLISHER_DRIVE_KEY`; a
+  project that keeps the directory reader apart sets its key as the
+  publisher's `DIRECTORY_KEY`. Validation requires the publisher's cron,
+  the site's `KB_STATE` namespace and database and the access map alias,
+  refuses a cron in a store project's `wrangler.jsonc`, and refuses a
+  `wrangler.directory.jsonc` that covers an environment in the store.
+  `project-deploy.yml` deploys the directory Worker only for an
+  environment in Git. Every environment in the store now runs its probe.
+- **The MCP server's OAuth records live in `KB_STATE` (ADR-041).** The
+  library keeps its clients, grants and tokens under prefixes of its own in
+  the state namespace, so no project binds `OAUTH_KV`, and validation
+  refuses it. With MCP on, two environments may not share a `KB_STATE`
+  namespace.
+
 - **Setting up a site starts in the store (ADR-053).** `docs/NEW_PROJECT.md`
   now sets up a private store project from nothing: one table of names drawn
   from the Worker name, a values sheet that says where each ID and key goes,
   the Google identities, the Cloudflare resources, the three Wrangler files,
   the first deploy in order, the GitHub environments and workflows, and what
   to do when a step fails. The Git guide moved to `docs/NEW_PROJECT_GIT.md`.
+
+### Upgrade note
+
+Every project with MCP on: remove the `OAUTH_KV` binding from each
+environment in `wrangler.jsonc`. Assistants then connect again, unless the
+old namespace's `client:`, `grant:` and `token:` records (and their plural
+lists) are copied into `KB_STATE` first, keeping each record's expiry.
+Delete the old namespace afterwards.
+
+A project in the store, in `wrangler.publisher.jsonc`: add the alias
+`"ctcdocs-access-map": "./.ctcdocs/access-map.json"`, and in each
+environment the cron `*/5 * * * *`, the site environment's `KB_STATE`
+namespace and, when the site binds one, its `KB_STATE_DB` database, as
+`fixtures/project` does. Remove `triggers` from `wrangler.jsonc`. Then
+either assign the directory reader's admin role to the service account of
+`PUBLISHER_DRIVE_KEY` in the Google Admin console, or set the old directory
+key as the publisher's `DIRECTORY_KEY`. After the first deploy, delete the
+directory Worker, `wrangler.directory.jsonc` and, once nothing reads it,
+the old directory service account's key. A Git project moving an
+environment removes that environment from `wrangler.directory.jsonc`.
 
 ## 0.34.4
 

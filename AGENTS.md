@@ -73,7 +73,8 @@ library, the adapter and that step, and nothing else.
   Worker decides who may read a file; it serves pages and files as built and
   never changes one. Its state is the directory snapshot, the groups' pins and
   the machine keys in KV and, when the MCP server is on (ADR-041), the OAuth
-  library's own KV namespace and, in a Git project, a copy of each
+  library's records in the same namespace, under prefixes of its own, and,
+  in a Git project, a copy of each
   document's Markdown in R2, which AI Search indexes, beside a marker of the
   build it holds; a store project's index reads the `md/` objects of its
   content bucket, which the Worker only reads (ADR-053). Neither the bucket
@@ -84,9 +85,11 @@ library, the adapter and that step, and nothing else.
   decision, never a reader's identity, and never in the request's path: a
   failed write is dropped and logged. The platform owns the schema as
   append-only migrations and the retention of every record.
-- The Drive probe (ADR-057) watches Drive and starts the sync. It runs in the
-  directory Worker, which has no route, on a cron of its own. Its state is
-  one Durable Object: fingerprints of the Drive listing, times, the run it
+- The Drive probe (ADR-057) watches Drive and starts the sync. It runs on a
+  cron of its own in a Worker that has no route: a Git project's directory
+  Worker, or a store project's publisher, whose cron also keeps the
+  directory snapshot and the database's upkeep, so a store project deploys
+  no other scheduled Worker. Its state is one Durable Object: fingerprints of the Drive listing, times, the run it
   started and the Actions minutes spent. Never a name, a path or a
   document's text.
 - Do not broaden scope to Slides, comments, suggestions, webhooks, or
@@ -127,11 +130,13 @@ in the browser suite is a hard constraint on every visual change.
   Never make it configurable.
 - Every Google identity is read-only: no create, edit, move, delete, or
   permission change. The synchronization identity reads one Drive and has no
-  key in GitHub, which borrows it for each sync; when a project runs the probe
-  (ADR-057), that identity's key lives only in the directory Worker's
+  key in GitHub, which borrows it for each sync; when a Git project runs the
+  probe (ADR-057), that identity's key lives only in the directory Worker's
   secret, and the probe asks Google for metadata only. The
   directory reader reads groups and users through a read-only admin role, and
-  its key lives only in the directory Worker's secret.
+  its key lives only in the directory Worker's secret. A store project's
+  publisher reads Drive and the directory as one service account, given
+  both read-only roles, whose key lives only in the publisher's secret.
 - Do not log document bodies, tokens, private keys, service account JSON,
   sensitive URLs, or a reader's address, ID or group membership.
 - The Worker fails closed. A missing secret, snapshot or map entry admits no

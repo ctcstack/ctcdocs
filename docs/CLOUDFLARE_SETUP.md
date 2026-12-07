@@ -13,21 +13,26 @@ generated Markdown at `/<slug>/index.md`, originals under `/assets/generated/`
 and the `llms.txt` indexes all sit behind that one Worker. None may be exposed
 through a second hostname, a `workers.dev` address or a version preview URL.
 
-A deployment is two Workers per environment and one KV namespace:
+A deployment in Git is two Workers per environment and one KV namespace:
 
-| Piece                    | Configuration              | What it holds                                                    |
-| ------------------------ | -------------------------- | ---------------------------------------------------------------- |
-| The site Worker          | `wrangler.jsonc`           | The build, the access map, the Google client, the session secret |
-| The directory Worker     | `wrangler.directory.jsonc` | The directory reader's key; a schedule; no route                 |
-| The `KB_STATE` namespace | both files                 | The directory snapshot, the groups' pinned IDs, the machine keys |
+| Piece                    | Configuration              | What it holds                                                                                                  |
+| ------------------------ | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| The site Worker          | `wrangler.jsonc`           | The build, the access map, the Google client, the session secret                                               |
+| The directory Worker     | `wrangler.directory.jsonc` | The directory reader's key; a schedule; no route                                                               |
+| The `KB_STATE` namespace | both files                 | The directory snapshot, the groups' pinned IDs, the machine keys and, with MCP on, the OAuth library's records |
+
+A project that keeps its content in the store has a publisher Worker in
+place of the directory Worker; its cron keeps the snapshot. See
+[An environment in the store](#an-environment-in-the-store).
 
 The directory Worker may also run the Drive probe, which starts the sync when
 Drive changes, on a cron of its own; see [The Drive probe](#the-drive-probe).
 Its keys then sit beside the directory reader's: the site Worker, which
 answers readers, holds no Google service account key.
 
-With the MCP server on, the site Worker also has its OAuth namespace, a bucket
-of documents and an AI Search instance; see [The MCP server](#the-mcp-server).
+With the MCP server on, the site Worker also has a bucket of documents and an
+AI Search instance, and keeps the OAuth library's records in its `KB_STATE`
+namespace; see [The MCP server](#the-mcp-server).
 
 A deployment is gated — served through the Worker — when any of its
 environments is private. A wholly public deployment is a plain Workers Static
@@ -117,11 +122,10 @@ With `mcp.enabled` in `site.config.json`
 ([ADR-041](ADR/041-agents-read-the-site-through-an-mcp-server-as-their-reader.md)),
 the site Worker also serves `/mcp` and its OAuth routes, publishes each
 document's Markdown to an R2 bucket, and searches it through AI Search. Each
-environment needs three more resources:
+environment needs two more resources:
 
 | Piece                 | Binding        | What it holds                                                          |
 | --------------------- | -------------- | ---------------------------------------------------------------------- |
-| A KV namespace        | `OAUTH_KV`     | Registered clients, grants and tokens, hashed; the OAuth library's own |
 | An R2 bucket          | `KB_DOCUMENTS` | `docs/<short ID>.md` per document, with its class as metadata; private |
 | An AI Search instance | `KB_SEARCH`    | The index of that bucket                                               |
 
@@ -131,12 +135,17 @@ MCP is on or not, with a Rate Limiting binding `SEARCH_LIMIT` that holds
 each reader to a number of searches a minute; without either, the site's
 search answers 503. See [An environment in the store](#an-environment-in-the-store).
 
+The OAuth library keeps registered clients, grants and tokens, hashed, in the
+environment's `KB_STATE` namespace, under prefixes of its own (`client:`,
+`grant:`, `token:`). There is no separate namespace for it: validation refuses
+an `OAUTH_KV` binding.
+
 Create them once per environment. Validation refuses two environments that
-share a bucket, an instance or an `OAUTH_KV` namespace, since each one
-publishes its own build, and an `OAUTH_KV` that is the `KB_STATE` namespace:
+share a bucket or an instance, since each one publishes its own build, and,
+with MCP on, two that share a `KB_STATE` namespace, since each would honour
+the other's tokens:
 
 ```bash
-pnpm exec wrangler kv namespace create example-docs-production-oauth
 pnpm exec wrangler r2 bucket create example-docs-production-documents
 ```
 
@@ -166,7 +175,6 @@ Add to `wrangler.jsonc`:
     "production": {
       "kv_namespaces": [
         { "binding": "KB_STATE", "id": "<state namespace ID>" },
-        { "binding": "OAUTH_KV", "id": "<OAuth namespace ID>" },
       ],
       "r2_buckets": [
         {
@@ -192,6 +200,8 @@ Add to `wrangler.jsonc`:
   differ, rewrites what changed and starts a sync. A deploy or a rollback
   reaches the bucket within five minutes, and search follows once the sync
   ends.
+- A store project's site Worker has no cron, and validation refuses one: its
+  publisher's cron keeps its bucket, its snapshot and its database.
 - The directory Worker takes none of these.
 
 The Google client needs nothing new: a connection signs in through the
@@ -234,8 +244,10 @@ that `wrangler d1 migrations apply` finds them:
 
 - Validation refuses insights without the database in every environment,
   two environments that share one, a binding that names other migrations,
-  and a bound database without the site Worker's five-minute cron, which
-  deletes what is past its retention and makes the weekly report.
+  and, in an environment in Git, a bound database without the site Worker's
+  five-minute cron, which deletes what is past its retention and makes the
+  weekly report. In an environment in the store, the publisher's cron does
+  both.
 - The deploy workflow applies the migrations to the environment's database
   before it deploys the Worker, so the tables exist before anything writes
   to them. The deploy token needs D1 Edit for it
@@ -265,17 +277,16 @@ the store gives one environment other than production `"content": "store"`
 and its `bucket` in `site.config.json` first; `fixtures/project` moves its
 `staging` environment this way, and its files are the reference.
 
-Each such environment needs, beside the site Worker's KV namespace, the
-directory Worker's environment and, with insights on, its database:
+Each such environment needs, beside the site Worker's KV namespace and, with
+insights on, its database:
 
-| Piece                 | Where                                       | What it holds                                                                     |
-| --------------------- | ------------------------------------------- | --------------------------------------------------------------------------------- |
-| An R2 bucket          | `CONTENT` in both files                     | The environment's content, as the configured `bucket`; private                    |
-| An AI Search instance | `KB_SEARCH` in both files                   | The index of that bucket's `md/**`; the site searches it whether MCP is on or not |
-| A Rate Limiting entry | `SEARCH_LIMIT` in `wrangler.jsonc`          | Each reader's site searches a minute                                              |
-| The publisher Worker  | `wrangler.publisher.jsonc`, `PUBLISHER`     | `<worker>-publisher-<environment>`, bound to the site as a service; no route      |
-| A Workflow            | `PUBLISH` in `wrangler.publisher.jsonc`     | `<worker>-publish-<environment>`, created by the publisher's deploy               |
-| An OAuth KV namespace | `OAUTH_KV` in `wrangler.jsonc`, with MCP on | As above                                                                          |
+| Piece                 | Where                                   | What it holds                                                                     |
+| --------------------- | --------------------------------------- | --------------------------------------------------------------------------------- |
+| An R2 bucket          | `CONTENT` in both files                 | The environment's content, as the configured `bucket`; private                    |
+| An AI Search instance | `KB_SEARCH` in both files               | The index of that bucket's `md/**`; the site searches it whether MCP is on or not |
+| A Rate Limiting entry | `SEARCH_LIMIT` in `wrangler.jsonc`      | Each reader's site searches a minute                                              |
+| The publisher Worker  | `wrangler.publisher.jsonc`, `PUBLISHER` | `<worker>-publisher-<environment>`, bound to the site as a service; no route      |
+| A Workflow            | `PUBLISH` in `wrangler.publisher.jsonc` | `<worker>-publish-<environment>`, created by the publisher's deploy               |
 
 ```bash
 pnpm exec wrangler r2 bucket create example-docs-staging-content
@@ -295,17 +306,38 @@ names `"main": "node_modules/@ctcstack/ctcdocs/worker/store/index.ts"`: an
 environment's `main` replaces the file's, so the others go on running the
 gate. `alias` belongs to the whole file, so it names
 `"ctcdocs-site-configuration": "./site.config.json"` beside the access map;
-the gate does not read it. `wrangler.publisher.jsonc` has an environment for
-exactly each environment in the store, with the same bucket, instance and
-database, and the probe's cron where the publisher should start runs
-itself. Validation checks both files against the configuration.
+the gate does not read it. The site Worker has no cron.
+
+`wrangler.publisher.jsonc` has an environment for exactly each environment in
+the store, with the same bucket, instance, `KB_STATE` namespace and database
+as the site, and the cron `*/5 * * * *`, which every such environment
+requires. The cron runs the probe, which starts the environment's runs, the
+directory refresh, which keeps the snapshot in `KB_STATE` (ADR-040), and the
+database's upkeep: deleting expired records and the weekly report. The file
+names `"ctcdocs-access-map": "./.ctcdocs/access-map.json"` among its
+aliases, because the refresh reads the build's groups. Validation checks both
+files against the configuration.
+
+The directory Worker has no environment for it: `wrangler.directory.jsonc`
+lists only the environments in Git, and a project with every environment in
+the store has no such file, which validation refuses if it is there.
 
 The publisher's one secret is the key of the service account that reads
-Drive, which stays in Cloudflare:
+Drive and, through the read-only admin role of
+[Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#the-directory-reader), the
+directory. It stays in Cloudflare:
 
 ```bash
 pnpm exec wrangler secret put PUBLISHER_DRIVE_KEY \
   --config wrangler.publisher.jsonc --env staging
+```
+
+A project that keeps the directory reader apart puts that account's key into
+the publisher's `DIRECTORY_KEY` secret too, and the refresh reads it instead:
+
+```bash
+pnpm exec wrangler secret put DIRECTORY_KEY \
+  --config wrangler.publisher.jsonc --env staging < directory-reader.json
 ```
 
 A moving environment's empty bucket is seeded from the repository's Git
@@ -322,7 +354,7 @@ pnpm exec wrangler r2 object put \
 ## The directory Worker
 
 `wrangler.directory.jsonc` deploys the scheduled Worker that keeps the
-directory snapshot (ADR-040). It has no route, so the one credential it holds
+directory snapshot (ADR-040) of each environment in Git. It has no route, so the one credential it holds
 is never in the Worker that parses readers' requests:
 
 ```jsonc
@@ -347,7 +379,7 @@ is never in the Worker that parses readers' requests:
 ```
 
 Its name is the site Worker's with `-directory` appended, it binds the same
-namespace in each environment, and validation checks both. Its only secret is
+namespace in each environment in Git, and validation checks both. Its only secret is
 the directory reader's service account key, as the JSON file Google issued:
 
 ```bash
@@ -358,8 +390,9 @@ Delete the file afterwards. The key exists in the secret and nowhere else.
 
 ## The Drive probe
 
-The directory Worker can also run the Drive probe, which starts the sync when
-Drive changes (ADR-057). It is optional: without it, the sync runs on its
+In a project in Git, the directory Worker can also run the Drive probe, which
+starts the sync when Drive changes (ADR-057). An environment in the store has
+the publisher's probe instead. It is optional: without it, the sync runs on its
 schedule only. With it, an edit reaches the site in about 15 to 20 minutes
 instead of waiting for the next scheduled run.
 
@@ -458,8 +491,9 @@ Create one namespace per environment and put its ID in both files:
 pnpm exec wrangler kv namespace create example-docs-production-state
 ```
 
-The directory Worker writes the snapshot and the pins; an operator writes the
-machine keys. The deploy token below can do neither, so these commands, and
+The directory Worker, or in the store the publisher, writes the snapshot and
+the pins; with MCP on, the site Worker writes the OAuth library's records; an
+operator writes the machine keys. The deploy token below can do neither, so these commands, and
 the KV commands in [Operations](OPERATIONS.md), run with a login or a token of
 their own that has **Workers KV Storage** permission.
 
@@ -607,7 +641,9 @@ In the Cloudflare dashboard, also verify:
 
 - the only wiki domains are the configured ones;
 - `workers.dev` routes and Preview URLs are disabled for every Worker;
-- the directory Worker has no route and a ten-minute cron trigger;
+- in Git, the directory Worker has no route and a ten-minute cron trigger; in
+  the store, the publisher has no route and a five-minute cron trigger, and
+  the site Worker has none;
 - there is no public Pages project, GitHub Pages site, or legacy Worker route.
 
 ## Official references

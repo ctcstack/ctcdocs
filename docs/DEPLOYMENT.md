@@ -19,9 +19,10 @@ another project starts there — see [Configuration](CONFIGURATION.md).
 Both targets use Cloudflare Workers Static Assets, and both disable
 `workers.dev` and version preview URLs. A private target is served through the
 platform's Worker, which signs readers in with Google and serves each file only
-to the readers its access class names, and each private environment has a
-directory Worker beside it that keeps the snapshot of group membership. See
-[Cloudflare setup](CLOUDFLARE_SETUP.md).
+to the readers its access class names. Each private environment in Git has a
+directory Worker beside it that keeps the snapshot of group membership; an
+environment in the store has its publisher keep it, and no directory Worker.
+See [Cloudflare setup](CLOUDFLARE_SETUP.md).
 
 Local `pnpm dev` is not the remote development deployment. It is an
 unauthenticated loopback-only Astro server intended for synthetic content.
@@ -54,7 +55,8 @@ Never deploy internal content if:
 
 ## One-time setup
 
-Each private environment needs, once:
+Each private environment in Git needs, once (an environment in the store is
+set up as [Setting up a CTCDocs site](NEW_PROJECT.md) describes):
 
 1. **The sign-in client and the directory reader** in Google, following
    [Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#sign-in): a client of its
@@ -253,7 +255,8 @@ requiring `production` to exist. Whatever `site.config.json` declares,
 disagree.
 
 The workflow deploys, from the same build and therefore with the same access
-map, the directory Worker when `wrangler.directory.jsonc` exists, then, with
+map, the directory Worker when `wrangler.directory.jsonc` exists and the
+target is in Git, then, with
 insights on, the state database's migrations, then the site Worker. The
 directory Worker goes first: it only reads more groups, so the site
 is never ahead of the groups it names, and if it cannot be deployed the site is
@@ -267,8 +270,11 @@ is deployed by the same call. The build names the environment in
 moving to the store still has; the publisher, from
 `wrangler.publisher.jsonc`, is deployed after the migrations and before the
 site Worker, which binds it as a service; and the environment needs no
-corpus in the repository to deploy. A new publisher version starts a run at
-its probe's next tick. A rollback restores the site Worker only.
+corpus in the repository to deploy. The directory Worker is not deployed for
+it: the publisher, bundled with the same access map, keeps its snapshot, so
+going before the site Worker it too keeps the site from being ahead of the
+groups it names. A new publisher version starts a run at its probe's next
+tick. A rollback restores the site Worker only.
 
 ## The anonymous probe
 
@@ -391,7 +397,8 @@ is reserved for an approved incident procedure:
 
 ```bash
 pnpm exec ctcdocs-access-smoke --preflight
-pnpm exec wrangler deploy --config wrangler.directory.jsonc --env production
+pnpm exec wrangler deploy --config wrangler.directory.jsonc --env production  # in Git
+pnpm exec wrangler deploy --config wrangler.publisher.jsonc --env production  # in the store
 pnpm exec wrangler deploy --env production --tag ctcdocs-gate-v1
 pnpm exec ctcdocs-access-smoke --post-deploy
 ```
@@ -428,7 +435,8 @@ restored version if they were rotated for a reason. Machine keys are in KV and
 are not touched by a rollback.
 
 A rollback restores the site Worker with its own access map; the directory
-Worker keeps reading the groups of the latest build, so a group only the older
+Worker, or in the store the publisher, keeps reading the groups of the latest
+build, so a group only the older
 map names admits no one until the next deployment.
 
 If the boundary itself is failing, stop deployments and follow the security
@@ -460,8 +468,9 @@ record and `CTCDOCS_MACHINE_KEY`; see [Operations](OPERATIONS.md#machine-keys).
 
 ### The site says the directory has not been read yet
 
-There is no snapshot in the environment's namespace: the directory Worker has
-not run, or every run has failed. Its logs say why; see
+There is no snapshot in the environment's namespace: the directory Worker, or
+in the store the publisher, has not refreshed it, or every refresh has failed.
+Its logs say why; see
 [Operations](OPERATIONS.md#the-directory-snapshot).
 
 ### `production-deploy` does not exist
@@ -484,7 +493,8 @@ and any test-corpus environment do not flow into it.
 ### Deployment stops at the state database migrations
 
 With insights on, **Apply the state database migrations** runs after the
-directory Worker and before the site Worker, and the site Worker is not
+directory Worker (in Git) and before the publisher (in the store) and the site
+Worker, and the site Worker is not
 deployed when it fails. An authentication or permission error means the
 deploy token lacks D1 Edit: add it to the token, whose value stays the same
 ([Deploy API token](CLOUDFLARE_SETUP.md#deploy-api-token)), and run the

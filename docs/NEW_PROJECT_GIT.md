@@ -760,10 +760,12 @@ People can then read the site from claude.ai, ChatGPT, Claude Code, Cursor and
 other assistants, each seeing what they may open here.
 
 1. Add `"mcp": { "enabled": true }` to `site.config.json`.
-2. In Cloudflare, create the OAuth namespace, the documents bucket, the
-   account's AI Search service token once, and the AI Search instance, and add
-   their bindings, the compatibility flag and the cron to `wrangler.jsonc`, as
-   [Cloudflare setup](CLOUDFLARE_SETUP.md#the-mcp-server) shows.
+2. In Cloudflare, create the documents bucket, the account's AI Search service
+   token once, and the AI Search instance, and add their bindings, the
+   compatibility flag and the cron to `wrangler.jsonc`, as
+   [Cloudflare setup](CLOUDFLARE_SETUP.md#the-mcp-server) shows. The
+   assistants' grants and tokens are kept in the `KB_STATE` namespace of
+   step 8: there is no namespace of their own to create.
 3. Commit and push. Within five minutes of the deploy the Worker publishes the
    documents and starts the first index.
 4. Connect an assistant to `https://<host>/mcp`, as
