@@ -822,7 +822,30 @@ It reads `evaluation/search-questions.json`, searches the instance
 `wrangler.jsonc` binds, or the one `--instance` names, through the Worker's own
 code, and writes a run to `evaluation/results/<date>-<label>/` without any
 document text. `CLOUDFLARE_API_TOKEN` needs AI Search Read and Run
-([ADR-044](ADR/044-assistants-list-a-folder-and-recent-changes-and-narrow-a-search.md)).
+([ADR-044](ADR/044-assistants-list-a-folder-and-recent-changes-and-narrow-a-search.md)),
+and in a store project Workers R2 Storage Read: its documents are those of
+the map the publisher last wrote to the content bucket, read as the site
+Worker reads it, or, before any publish, the `md/` objects a project's own
+script wrote.
+
+- `--runs <n>` repeats every search, up to five times, and compares each
+  variant with the built settings question by question, by its median rank;
+  the report names the questions whose rank moved between runs.
+- `--variants <name,...>` runs only those variants beside the built
+  settings, to keep the number of queries down. Besides the project's own
+  settings, `keyword-only`, `vector-only`, `fusion-max` and
+  `keyword-only-no-reranking` change how AI Search retrieves, in the request
+  alone; `reranking-on` measures a project that turned reranking off. A
+  variant that would search with the built settings, such as `no-reranking`
+  where reranking is already off, is left out.
+- A question's optional `section` is the anchor of the primary document's
+  section that answers it; a run reports whether the first five chunks show
+  it ([ADR-058](ADR/058-ai-search-indexes-each-section-as-an-object-of-its-own.md)).
+  `--propose-sections` prints, for each question without one, the section
+  that holds its `answers`, for a person to check before copying it in.
+- A store project's run also ranks the sections of every document a member
+  may read by plain BM25, offline, as a reference for the index.
+
 The Worker checks every passage against the person asking, so the instance's
 similarity cache, on by default, cannot show one person another's results.
 

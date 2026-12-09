@@ -2,6 +2,25 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Added
+
+- **`ctcdocs-eval-search` measures a store project (ADR-053, ADR-058).** It
+  reads the documents of the map the publisher last wrote to the content
+  bucket, or a bucket's `md/` objects before any publish, and its token then
+  needs Workers R2 Storage Read. `--runs` repeats every search and compares
+  each variant with the built settings question by question; `--variants`
+  picks the variants to run; four new variants change how AI Search
+  retrieves (`keyword-only`, `vector-only`, `fusion-max`,
+  `keyword-only-no-reranking`), and `reranking-on` measures a project that
+  turned reranking off; a variant that would repeat the built settings is
+  left out. A question may name the `section` that
+  answers it, and a run reports whether the first five chunks show it;
+  `--propose-sections` suggests one from the question's answer words. A
+  store project's run adds an offline BM25 ranking of sections as a
+  reference.
+
 ## 0.35.0
 
 ### Changed

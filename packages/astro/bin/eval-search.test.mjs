@@ -5,13 +5,21 @@ import { MCP_DEFAULTS } from '@ctcstack/ctcdocs-core';
 
 import {
   answerShown,
+  BM25_REFERENCE,
+  bm25Rows,
+  chosenVariants,
   evaluate,
+  EvaluationError,
   metrics,
+  pairedWithBuilt,
   passagesOf,
   scored,
+  seededAccess,
+  sectionShownIn,
   summarize,
   VARIANTS,
 } from './eval-search.mjs';
+import { sectionsOf } from './eval-sections.mjs';
 
 /* A synthetic project: two documents members read, one only admins read. */
 const map = {
@@ -197,4 +205,241 @@ test('writes no document text into a run', async () => {
 
 test('reports nothing for questions it was not asked', () => {
   assert.deepEqual(metrics([], questions).questions, 0);
+});
+
+/* The documents' text, for the section measure. */
+const leaveText = [
+  'Intro.',
+  '',
+  '## Holidays',
+  '',
+  'Holidays are listed by country.',
+  '',
+  '## Requests',
+  '',
+  'Leave is requested in the HR portal.',
+  '',
+].join('\n');
+const texts = new Map([
+  ['bbbbbb', { text: leaveText, sections: sectionsOf(leaveText) }],
+]);
+const catalogOf = (ids) => ({
+  documents: new Map(ids.map((id) => [id, { id }])),
+  idOf: (key) => key.slice('docs/'.length, -'.md'.length),
+});
+
+test('tells whether the first chunks show the section that answers', () => {
+  const question = { ...questions[0], section: 'requests' };
+  const catalog = catalogOf(['aaaaaa', 'bbbbbb']);
+  const holidays = chunk('bbbbbb', 'Holidays are listed by country.');
+  const requests = chunk('bbbbbb', 'Leave is requested in the HR portal.');
+  assert.deepEqual(
+    sectionShownIn(question, [holidays, requests], catalog, texts),
+    { shown: true, located: { found: 2, missed: 0 } },
+  );
+  // Only the first five chunks of listed documents count.
+  const others = Array.from({ length: 5 }, () => chunk('aaaaaa', 'Other.'));
+  assert.equal(
+    sectionShownIn(question, [...others, requests], catalog, texts).shown,
+    false,
+  );
+  // A document the catalog does not list takes no place among the five.
+  const unlisted = Array.from({ length: 5 }, () => chunk('zzzzzz', 'Gone.'));
+  assert.equal(
+    sectionShownIn(question, [...unlisted, requests], catalog, texts).shown,
+    true,
+  );
+  // A chunk whose place is not found does not show its section.
+  assert.deepEqual(
+    sectionShownIn(
+      question,
+      [chunk('bbbbbb', 'Rewritten by the index.')],
+      catalog,
+      texts,
+    ),
+    { shown: false, located: { found: 0, missed: 1 } },
+  );
+  // No section named, or no text at hand: not measured.
+  assert.equal(
+    sectionShownIn(questions[0], [requests], catalog, texts).shown,
+    null,
+  );
+  assert.equal(
+    sectionShownIn(question, [requests], catalog, undefined).shown,
+    null,
+  );
+});
+
+test('compares a variant with the built settings by median rank', () => {
+  const asked = [
+    { id: 'q1', primary: 'a', expected: ['a'] },
+    { id: 'q2', primary: 'b', expected: ['b'] },
+    { id: 'q3', primary: 'c', expected: ['c'] },
+    { id: 'q4', primary: null, expected: [] },
+  ];
+  const rows = (ranks) =>
+    ranks.flatMap(([id, list]) => list.map((rank) => ({ id, rank })));
+  const built = rows([
+    ['q1', [2, 2, 2]],
+    ['q2', [1, 1, 1]],
+    ['q3', [null, 3, null]],
+  ]);
+  const variant = rows([
+    ['q1', [1, 1, 5]],
+    ['q2', [2, 2, 1]],
+    ['q3', [null, null, 3]],
+  ]);
+  assert.deepEqual(pairedWithBuilt(variant, built, asked), {
+    better: ['q1'],
+    worse: ['q2'],
+  });
+});
+
+test('runs the variants it is asked for, the built settings always', () => {
+  assert.deepEqual(chosenVariants(undefined), VARIANTS);
+  assert.deepEqual(
+    chosenVariants('keyword-only, fusion-max').map((variant) => variant.name),
+    ['built', 'keyword-only', 'fusion-max'],
+  );
+  assert.throws(() => chosenVariants('nope'), EvaluationError);
+});
+
+test('leaves out a variant that would search as the built settings do', () => {
+  const on = { reranking: { enabled: true, threshold: 0 } };
+  const off = { reranking: { enabled: false, threshold: 0 } };
+  const namesFor = (built) =>
+    chosenVariants('no-reranking,reranking-on', built).map(
+      (variant) => variant.name,
+    );
+  assert.deepEqual(namesFor(on), ['built', 'no-reranking']);
+  assert.deepEqual(namesFor(off), ['built', 'reranking-on']);
+  assert.ok(
+    chosenVariants(undefined, off).every(
+      (variant) => variant.name !== 'no-reranking',
+    ),
+  );
+});
+
+test('asks AI Search with the retrieval a variant sets', async () => {
+  const seen = [];
+  const recording = {
+    search: async (query, classes, settings) => {
+      seen.push(settings);
+      return index.search(query, classes);
+    },
+  };
+  await evaluate({
+    map,
+    questions: [questions[0]],
+    index: recording,
+    origin: 'https://docs.example.com',
+    variants: chosenVariants('keyword-only-no-reranking'),
+  });
+  const variant = seen.find((settings) => settings.retrievalType);
+  assert.equal(variant.retrievalType, 'keyword');
+  assert.equal(variant.reranking.enabled, false);
+});
+
+test('repeats the runs and records the spread and the questions that moved', async () => {
+  let reversed = false;
+  // An index whose answer to q1 changes on the second run.
+  const shifting = {
+    search: async (query, classes) => {
+      const found = await index.search(query, classes);
+      return reversed && query.includes('leave') ? [...found].reverse() : found;
+    },
+  };
+  const variants = chosenVariants('no-reranking');
+  const runs = [];
+  for (const run of [1, 2]) {
+    reversed = run === 2;
+    runs.push(
+      ...(await evaluate({
+        map,
+        questions,
+        index: shifting,
+        origin: 'https://docs.example.com',
+        variants,
+        run,
+      })),
+    );
+  }
+  // The admin's view is measured once.
+  assert.equal(runs.filter((row) => row.view === 'admin').length, 2);
+  const summary = summarize({
+    runs,
+    questions,
+    map,
+    instance: { name: 'example' },
+    platform: '0.0.0',
+    documents: 3,
+  });
+  assert.equal(summary.runs, 2);
+  assert.deepEqual(summary.unstable, ['q1']);
+  assert.deepEqual(summary.variants.built.spread.mrr, [0.5, 1]);
+  assert.ok(summary.variants['no-reranking'].paired);
+  assert.equal(summary.variants.built.paired, undefined);
+});
+
+test('ranks the readable documents’ sections by BM25 as a reference', () => {
+  const holidaysText = '## Holidays\n\nHolidays are listed by country.\n';
+  const all = new Map([
+    ...texts,
+    ['aaaaaa', { text: holidaysText, sections: sectionsOf(holidaysText) }],
+  ]);
+  const [row] = bm25Rows({
+    questions: [{ ...questions[0], section: 'requests' }],
+    texts: all,
+    documents: [{ id: 'aaaaaa' }, { id: 'bbbbbb' }],
+    settings: { results: 10, passagesPerResult: 3, passageCharacters: 1000 },
+  });
+  assert.equal(row.variant, BM25_REFERENCE);
+  assert.deepEqual(row.documents, ['bbbbbb']);
+  assert.equal(row.rank, 1);
+  assert.equal(row.sectionShown, true);
+  assert.equal(row.answerShown, true);
+});
+
+test('reads a bucket seeded without a map as its objects describe it', async () => {
+  const objects = {
+    'md/abc123.md': {
+      text: 'Text of abc.',
+      metadata: { class: 'support', title: 'About', hash: 'h1' },
+    },
+    'md/def456.md': {
+      text: 'Stale text.',
+      metadata: { class: 'support', title: 'Old', hash: 'h2' },
+    },
+    'md/no-class.md': { text: '', metadata: {} },
+  };
+  const content = {
+    listed: async () =>
+      new Map(Object.entries(objects).map(([key, o]) => [key, o.metadata])),
+    read: async (key) =>
+      objects[key] && {
+        body: new Response(objects[key].text).body,
+        metadata:
+          key === 'md/def456.md' ? { hash: 'newer' } : objects[key].metadata,
+      },
+  };
+  const { access } = await seededAccess(content);
+  const decided = access(map);
+  assert.deepEqual([...decided.catalog.documents.keys()], ['abc123', 'def456']);
+  assert.deepEqual(decided.catalog.indexClasses, ['support']);
+  assert.equal(decided.catalog.idOf('md/abc123.md'), 'abc123');
+  assert.deepEqual(decided.map.classes.support, {
+    id: 'support',
+    readers: '*',
+  });
+  const [abc, def] = decided.catalog.documents.values();
+  assert.equal(await decided.catalog.text(abc), 'Text of abc.');
+  // An object whose hash moved since the listing is not read.
+  assert.equal(await decided.catalog.text(def), undefined);
+  await assert.rejects(
+    seededAccess({
+      listed: async () => new Map(),
+      read: async () => undefined,
+    }),
+    EvaluationError,
+  );
 });
