@@ -70,6 +70,54 @@ questions: a difference of one or two questions is noise. The span of
 sections is a property of the chunker and the section lengths, not of the
 questions, and does not depend on them.
 
+**What both corpora showed on today's index, measured on 2026-12-09.**
+Before anything is built, both deployments' questions were run through the
+Worker's own search with `ctcdocs-eval-search`, which now reads a store
+project (steps 0 to 2 below). ADR-042's corpus, now 313 documents in the
+store, with 31 questions that have an answering document (13 in Russian,
+18 in English); the second deployment's 20 documents, with 38 such
+questions of 46, all in English. Each question names the section that
+answers it, proposed from its answer words and checked by hand against
+the document. Both instances have production's settings: 800-token
+chunks, 10% overlap, hybrid search with reciprocal-rank fusion. Every
+variant but the last two changes one request setting; the section column
+counts questions whose answering section one of the first five chunks
+overlaps, and better / worse counts questions whose answer a variant
+ranks higher or lower than today's settings:
+
+| Variant                           | ADR-042's corpus: first, top 3, MRR | Section | Better / worse | Second deployment: first, top 3, MRR | Section | Better / worse |
+| --------------------------------- | ----------------------------------- | ------- | -------------- | ------------------------------------ | ------- | -------------- |
+| Today's settings                  | 17, 23, 0.655                       | 24 / 31 | —              | 30, 36, 0.871                        | 32 / 38 | —              |
+| Reranking off                     | 17, 19, 0.600                       | 19      | 5 / 6          | 36, 37, 0.962                        | 34      | 7 / 2          |
+| Keyword search only               | 16, 20, 0.575                       | 20      | 1 / 7          | 30, 36, 0.869                        | 34      | 0 / 1          |
+| Vector search only                | 17, 23, 0.654                       | 24      | 4 / 3          | 30, 36, 0.871                        | 32      | 1 / 1          |
+| Fusion by `max`                   | 18, 23, 0.663                       | 23      | 2 / 3          | 30, 36, 0.871                        | 32      | 0 / 0          |
+| Keyword only, reranking off       | 11, 17, 0.459                       | 16      | 1 / 14         | 25, 34, 0.786                        | 31      | 5 / 11         |
+| Plain BM25 over sections, offline | 10, 13, 0.410                       | 7       | 2 / 16         | 27, 33, 0.804                        | 22      | 6 / 9          |
+
+- **AI Search answers alike every time.** Three runs of every variant on
+  both corpora, with its cache off, ranked every question the same, so a
+  question that moves between variants moved because of the variant. The
+  sets are still small, and a difference of one or two questions says
+  little about questions not asked.
+- **The reranker splits the corpora.** On ADR-042's corpus it holds the
+  Russian questions up (MRR 0.570 with it, 0.423 without) and shows five
+  more answering sections; on the second it costs six answers first and
+  two sections, and turning it off moves one answer down (k06, from first
+  to second). Measured over today's chunks, then, no default suits both.
+- **How AI Search retrieves is not a lever.** Keyword or vector search
+  alone and fusion by `max` change one to three questions either way.
+- **The engine is not the bottleneck.** Plain BM25, without stemming,
+  over the very sections this record would index ranks worse than AI
+  Search on both corpora, and far worse across languages, so the second
+  deployment's own retriever
+  gains from what it adds (a language model choosing among sections), not
+  from BM25. What remains is the chunk: on today's index the answering
+  section reaches the first five chunks for 24 of 31 and 32 of 38
+  questions, the numbers this record has to raise.
+- **A projection opens with its title.** `md/` begins with the document's
+  title as a first-level heading, so section `0` always holds the title.
+
 **What AI Search offers, checked on 2026-12-09.** An instance indexes the
 keys its `include_items` patterns match, so one bucket can hold an indexed
 and an unindexed copy of a text (ADR-053). Chunk size is set per instance,
@@ -102,10 +150,12 @@ idx/<short ID>/<n>.md
   under its heading gets no object, since AI Search refuses a file of
   headings alone.
 - **Its text opens with where it sits:** the document's title as a
-  first-level heading, then the section's heading as it stands, then the
-  section's text, byte for byte as in the projection. Two lines, about
-  fifteen tokens, so the reranker's window keeps almost all of the
-  section, where ADR-048's lines took a share of every chunk.
+  first-level heading, then the section's text, byte for byte as in the
+  projection, which opens with the section's own heading. Two lines,
+  about fifteen tokens, so the reranker's window keeps almost all of the
+  section, where ADR-048's lines took a share of every chunk. Section `0`
+  gets no title line, since the projection's own first line is the title;
+  a section `0` that holds the title alone gets no object.
 - **Its metadata** is `class`, the store class its document carries, so a
   section is held to the readers its document is; `short_id`, so the
   search's narrowing filter (ADR-044) is unchanged; `hash`, the document's
@@ -194,39 +244,72 @@ platform.
 
 The default of `mcp.search.reranking.enabled` becomes `false` for an
 index of sections, decided by the measurement below before this record is
-accepted: on the second deployment the reranker put six fewer needed
-documents first, on ADR-042's corpus it gained most across languages, and
-neither was measured over sections. If the two corpora still disagree over
-sections, the default stays on and the setting stays the project's, as it
-is today.
+accepted. Over today's chunks the two corpora disagree (above): the
+reranker holds ADR-042's Russian questions up and costs the second
+deployment six answers first. If they still disagree over sections, the
+default stays on and the setting stays the project's, as it is today; a
+project whose own measurement shows the reranker costing answers turns it
+off in its `mcp.search` without waiting for this record. The second
+deployment did so on 2026-12-09, in its configuration and in the request
+its assistant's Worker sends.
 
 ### Measurement before acceptance
 
 Nothing in this record is built or switched until a measurement shows it
-ranks at least as well. The plan:
+ranks at least as well. Steps 0 to 2 are done; their numbers are in the
+context above, and their runs in each project's
+`evaluation/results/2026-12-09-adr058-*`.
 
-1. **Two instances over one bucket**, in a staging environment of each
-   corpus: today's (`md/**`, the project's current chunking) and the
-   proposal's (`idx/**`, 512 tokens, 10% overlap), the other settings
-   equal. The `idx/` objects are written by a one-off script from the
-   bucket's `md/` objects with the section function above, so the
-   publisher is not changed for the measurement.
-2. **Both reranking on and off on each,** as request settings, so four
-   variants.
-3. **Two sets of questions:** the set of ADR-042's first measurement and
-   the second deployment's 38, each kept in its project's repository.
-   `ctcdocs-eval-search` runs them; it reads a Git build's catalog today,
-   so it first learns a store project's map and `idx/` keys, and a
-   question learns an optional `section`, the anchor that answers it.
-4. **Metrics:** needed document first, in the top 3, MRR, and section hit
-   (the answering section among the top 5 passages), by language where a
-   set has more than one. Three runs of each variant, with AI Search's
-   cache off.
+0. **One tool for both corpora.** `ctcdocs-eval-search` reads a store
+   project's map from its bucket, or a bucket seeded before any publish
+   from its `md/` objects; repeats every search (`--runs`) and compares
+   each variant with the built settings question by question; and reports
+   whether a question's answering `section` is among the first five
+   chunks. Done.
+1. **Questions with their sections.** Both sets are kept in their
+   projects' repositories, each question with the anchor of the section
+   that answers it, proposed by `--propose-sections` and checked by hand.
+   A question whose document left the corpus is moved to the document
+   that now answers it, or kept as one nothing answers. Done.
+2. **What request settings alone can do,** with no new instance:
+   reranking, keyword or vector search alone, fusion by `max`, and plain
+   BM25 over sections as a reference. Done: none of them suits both
+   corpora, and none raises the section count on both.
+3. **Instances over one bucket**, in a staging environment of each corpus,
+   the other settings equal to today's: (a) `md/**` at 512 tokens, the
+   smaller chunk alone; (b) `idx/**` at 512 tokens with the title line;
+   (c) `idx/**` at 512 tokens without it, so the title line is judged on
+   its own, as ADR-048's lines were. The `idx/` objects are written by a
+   one-off script from the bucket's `md/` objects with the section
+   function above, so the publisher is not changed for the measurement.
+   Each is run with reranking on and off, as a request setting, against
+   today's instance with the project's own settings as the baseline:
+   reranking on for ADR-042's corpus, off for the second deployment's.
+   `ctcdocs-eval-search` runs the other as `no-reranking` or
+   `reranking-on`. AI Search answered alike on every
+   run, so one run of each variant is enough, and the deciding pair is
+   run a second time to confirm it.
+
+**The decision rule, fixed before the numbers.** A variant is adopted
+only if, on each corpus and for each language a set holds, compared with
+the project's settings on today's instance, on the same questions:
+
+- answers first, in the top 3 and MRR are no lower;
+- no more questions rank their answer lower than higher;
+- no question's answer leaves the top 5 it was in;
+- recall at 10 and answers shown are no lower;
+- the section count rises on both corpora, which is what this record is
+  for.
+
+Every question a variant ranks lower is read and named here with the
+numbers. A variant that fails one corpus is not adopted for both; what it
+gains on the other may become that project's setting, as reranking may.
 
 **Cost.** Indexing both corpora's sections, with the title and heading
 lines and the overlap, is well under a million tokens by `cl100k_base`,
-within the 5 million included a month. Four variants × about 72 questions × two views × three
-runs is about 1,700 hybrid queries; past the 1,000 included, about $1.
+within the 5 million included a month. Six variants × 77 questions,
+with the deciding pair repeated, is about 650 hybrid queries, at $0.75 per
+1,000 past the 1,000 included; steps 0 to 2 ran a few thousand.
 Storage is a few megabytes; a second instance costs nothing within the
 account's 5,000. In all, under $5 if the account's included usage is
 already spent, and nothing otherwise. Creating the instances and running
@@ -286,10 +369,11 @@ mode has the measurement.
 
 ### Follow-up
 
-- Run the measurement above once the owner approves the instances and the
-  queries; record its numbers here and accept, revise or reject.
-- Extend `ctcdocs-eval-search` to store projects, `idx/` keys and section
-  hit.
+- Run step 3 above once the owner approves the instances; record its
+  numbers here and accept, revise or reject.
+- Teach `ctcdocs-eval-search` the `idx/` keys and the `anchor` field when
+  the section objects exist; it measures store projects and section hits
+  already.
 - If accepted: the section function and the `idx/` layout, the manifest's
   count, the store check, the search's key mapping and anchor links, and
   the setup's instance settings, in that order of slices; then each
