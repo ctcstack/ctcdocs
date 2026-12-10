@@ -88,6 +88,24 @@ test('places a chunk in its document, and the sections it spans', () => {
     start: 27,
     end: 53,
   });
+  // A tail that recurs, as a closing line repeated in every section does,
+  // is placed where the whole chunk ends, not at its first repeat.
+  const closing =
+    'Handled by staff: the assistant collects the order number and the photos, then hands off without promising anything.';
+  const boilerplate = [
+    '## First',
+    `One.\n\n${closing}`,
+    '## Second',
+    `${'Two words. '.repeat(12)}\n\n${closing}`,
+    '## Third',
+    `Three.\n\n${closing}`,
+    '',
+  ].join('\n\n');
+  const spanning = boilerplate.slice(0, boilerplate.indexOf('## Third')).trim();
+  assert.deepEqual(chunkSpan(boilerplate, spanning), {
+    start: 0,
+    end: spanning.length,
+  });
   assert.equal(chunkSpan(document, '   '), undefined);
 });
 

@@ -168,6 +168,11 @@ on. Against today's instance with reranking off (first 36, top 3 37, MRR
   another; answers shown can.
 - **The title line does not matter:** with it and without it rank within
   one question of each other.
+- **The section counts above are low by about one question.** On
+  2026-12-10 the tool was found to drop a chunk whose closing line recurs
+  in other sections, as a repeated "Handled by staff" line does; fixed,
+  today's count is 35, not 34, and no rank changed. The variants were not
+  measured again, since the decision rests on ranks.
 
 ## Decision
 
@@ -180,7 +185,7 @@ document, and the index reads it at the chunk size the project sets.
 - The second deployment's search already ranks the answering document
   first for 36 of 38 questions with reranking off, which it turned off on
   2026-12-09. What it still lacks is the passage: the answering section
-  reaches the first five chunks for 34. That gap is a few questions, to be
+  reaches the first five chunks for 35. That gap is a few questions, to be
   read one by one, not a change of every project's index.
 - The test instances and buckets were deleted on 2026-12-10.
 

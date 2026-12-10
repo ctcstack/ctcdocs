@@ -66,22 +66,25 @@ export function chunkSpan(documentText, chunkText) {
   }
   const head = text.slice(0, PROBE);
   const tail = text.slice(-PROBE);
-  // A head that recurs, as boilerplate does, is placed where its tail ends
-  // the chunk at the length it has; none that fits leaves it unplaced.
+  // A head or a tail that recurs, as boilerplate does, is paired with the
+  // other where the chunk has the length it has; none that fits leaves it
+  // unplaced.
   let best;
   for (
     let start = documentText.indexOf(head);
     start >= 0;
     start = documentText.indexOf(head, start + 1)
   ) {
-    const tailAt = documentText.indexOf(tail, start);
-    if (tailAt < 0) {
-      break;
-    }
-    const end = tailAt + tail.length;
-    const misfit = Math.abs(end - start - text.length);
-    if (best === undefined || misfit < best.misfit) {
-      best = { start, end, misfit };
+    for (
+      let tailAt = documentText.indexOf(tail, start);
+      tailAt >= 0 && tailAt - start <= text.length * 2;
+      tailAt = documentText.indexOf(tail, tailAt + 1)
+    ) {
+      const end = tailAt + tail.length;
+      const misfit = Math.abs(end - start - text.length);
+      if (best === undefined || misfit < best.misfit) {
+        best = { start, end, misfit };
+      }
     }
   }
   return best && best.misfit <= text.length / 2
