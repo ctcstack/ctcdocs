@@ -110,7 +110,6 @@ Rejected
 - ADR-057: a Drive probe starts the sync when Drive changes. Supersedes
   ADR-009 in part and amends ADR-040; amended by ADR-053.
 - ADR-058: AI Search indexes each section as an object of its own.
-  Proposed; would supersede ADR-042 and ADR-053 in part, and takes up
-  ADR-048's follow-up.
+  Rejected after measuring a lower ranking on one corpus.
 
 Create a new ADR by copying `000-template.md`.

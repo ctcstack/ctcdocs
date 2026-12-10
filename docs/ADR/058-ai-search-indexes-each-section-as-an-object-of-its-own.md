@@ -1,12 +1,11 @@
 # ADR-058: AI Search indexes each section as an object of its own
 
-- Status: Proposed
+- Status: Rejected, revised on 2026-12-10 after step 3 of its measurement
 - Date: 2026-12-09
 - Owners: CTCDocs maintainers
-- Supersedes: once accepted, ADR-053 in part (the bucket's layout, the
-  prefix the index reads and its metadata fields) and ADR-042 in part (the
-  chunk size the platform's setup leaves at AI Search's default, and what
-  a passage says of where it comes from); takes up ADR-048's follow-up
+- Supersedes: none. Had it been accepted: ADR-053 in part (the bucket's
+  layout, the prefix the index reads and its metadata fields) and ADR-042
+  in part (the chunk size and what a passage says of where it comes from)
 
 ## Context
 
@@ -130,7 +129,62 @@ queries. Embedding and reranking are included in AI Search's usage
 (<https://developers.cloudflare.com/ai-search/platform/limits-pricing/>,
 <https://developers.cloudflare.com/ai-search/configuration/indexing/chunking/>).
 
+**What step 3 showed, measured on 2026-12-09.** The second deployment's
+bucket was copied into a test bucket with its section objects written
+beside `md/` by a one-off script, as step 3 below describes, and three
+instances were built over it with today's settings but 512-token chunks.
+Each ran its 38 questions with reranking off, the project's setting, and
+on. Against today's instance with reranking off (first 36, top 3 37, MRR
+0.962, answers shown 35, section 34, recall at 10 0.974):
+
+| Variant, reranking   | First, top 3, MRR | Answers shown | Section | Better / worse |
+| -------------------- | ----------------- | ------------- | ------- | -------------- |
+| `md/**` at 512, off  | 33, 36, 0.917     | 37            | 33      | 1 / 4          |
+| `md/**` at 512, on   | 33, 37, 0.923     | 37            | 33      | 2 / 4          |
+| `idx/**` at 512, off | 31, 36, 0.891     | 35            | 26      | 1 / 6          |
+| `idx/**` at 512, on  | 33, 36, 0.913     | 38            | 34      | 2 / 4          |
+| No title line, off   | 32, 36, 0.899     | 34            | 25      | 1 / 5          |
+| No title line, on    | 33, 37, 0.915     | 37            | 33      | 2 / 4          |
+
+- **Every variant fails the rule,** on answers first and MRR, and on more
+  questions ranked lower than higher. No answer left the top 5, and
+  recall at 10 rose to 1.0 with reranking on over sections.
+- **The questions ranked lower** are k02, k04, k05, k06, k07, k08, k10,
+  k19, k25, k26, k27, k31 and k36, each by one to three places, most
+  from first to second. k46 is raised in every variant, and k06 with
+  reranking on.
+- **Section `0` competes with every section.** This deployment opens each
+  document with an overview that names all of its topics. Indexed as an
+  object of its own, that overview matches a question about any of them
+  and outranks the answering document's own section, which is what moved
+  k05 and k08.
+- **Smaller chunks show answers more often:** with reranking on, the
+  answer words reach the passages for 37 or 38 questions at 512 tokens,
+  sections or not, against 35 today. It is bought with the ranking the
+  rule protects.
+- **The section count favours large chunks.** It asks whether one of the
+  first five chunks overlaps the answering section, and an 800-token
+  chunk overlaps two or three, so it cannot compare one chunking with
+  another; answers shown can.
+- **The title line does not matter:** with it and without it rank within
+  one question of each other.
+
 ## Decision
+
+**Rejected.** The publisher keeps one `md/<short ID>.md` object per
+document, and the index reads it at the chunk size the project sets.
+
+- A variant that fails one corpus is not adopted for both, by the rule
+  fixed before the numbers, so ADR-042's corpus was not measured: its
+  instances were deleted while they indexed, at no cost to the decision.
+- The second deployment's search already ranks the answering document
+  first for 36 of 38 questions with reranking off, which it turned off on
+  2026-12-09. What it still lacks is the passage: the answering section
+  reaches the first five chunks for 34. That gap is a few questions, to be
+  read one by one, not a change of every project's index.
+- The test instances and buckets were deleted on 2026-12-10.
+
+## The proposal that was measured
 
 ### The publisher writes an index object for each section
 
@@ -344,41 +398,22 @@ mode has the measurement.
 
 ### Positive
 
-- A chunk is one section, so its vector and keywords describe one topic.
-- A hit names its document and section exactly: the site links to the
-  passage, an assistant gets a passage that says where it sits, and a
-  consumer needs no mapping of its own.
-- `md/` stays the one clean text of a document; ADR-048's objection does
-  not apply.
-- Deterministic and repaired by the store check, so a script or a run cut
-  short leaves nothing the next run does not set right.
+- The bucket's layout, the manifest, the store check and the index's
+  settings stay as ADR-053 set them; no corpus is reindexed.
+- `ctcdocs-eval-search` measures a store project, so the next change to
+  search is judged on both corpora's questions before it is built.
 
 ### Negative
 
-- More objects: about ten per document, written again whenever the
-  document changes, and listed on every run. R2 writes and one more list
-  per run are a small cost; the store check takes longer on a large corpus.
-- More vectors and one more metadata field in use, leaving one free.
-- Changing the instance's include pattern and chunk size reindexes the
-  corpus once.
-- The manifest gains a field, so the schema version rises.
-- A section longer than 512 tokens is still cut, inside itself; a
-  document without second-level headings gains nothing.
-- The evidence is one deployment's; ADR-042's corpus may answer
-  differently, which is why the measurement decides.
+- A hit still names its document but not its section, and a passage may
+  begin mid-section, as ADR-048 found.
+- The reranker still splits the corpora: it stays a setting of each
+  project, measured on its own questions.
 
 ### Follow-up
 
-- Run step 3 above once the owner approves the instances; record its
-  numbers here and accept, revise or reject.
-- Teach `ctcdocs-eval-search` the `idx/` keys and the `anchor` field when
-  the section objects exist; it measures store projects and section hits
-  already.
-- If accepted: the section function and the `idx/` layout, the manifest's
-  count, the store check, the search's key mapping and anchor links, and
-  the setup's instance settings, in that order of slices; then each
-  deployment's instance moved to `idx/**` with a full reindex.
-- Mark ADR-042 and ADR-053 as superseded in part, and ADR-048's follow-up
-  as taken up.
+- Read the second deployment's questions whose answering section misses
+  the first five chunks, one by one, and fix each where it lies: often in
+  the document itself, such as an overview that names every topic.
 - Revisit reranking when AI Search offers a reranker that reads the
   corpora's languages.

@@ -841,6 +841,8 @@ script wrote.
 - A question's optional `section` is the anchor of the primary document's
   section that answers it; a run reports whether the first five chunks show
   it ([ADR-058](ADR/058-ai-search-indexes-each-section-as-an-object-of-its-own.md)).
+  A larger chunk overlaps more sections, so compare this count only between
+  runs with the same chunk size; answers shown compares any two.
   `--propose-sections` prints, for each question without one, the section
   that holds its `answers`, for a person to check before copying it in.
 - A store project's run also ranks the sections of every document a member
