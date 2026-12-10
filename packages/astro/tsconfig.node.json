@@ -23,7 +23,10 @@
     "worker/*.ts",
     "worker/agents/*.ts",
     "worker/insights/*.ts",
-    "worker/state/*.ts"
+    "worker/state/*.ts",
+    // The search measurement reads a store project's map as the site does.
+    "worker/store/agents.ts",
+    "worker/store/state.ts"
   ],
   "exclude": [
     "node_modules",
