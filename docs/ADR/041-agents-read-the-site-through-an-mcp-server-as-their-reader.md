@@ -8,6 +8,8 @@
   the OAuth library keeps its records in the environment's `KB_STATE`
   namespace, under prefixes of its own, so no project binds a namespace for
   them; and a store project's site Worker has no schedule
+- Amended by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a store project that takes its access from
+  Drive: a grant reads with its person's Drive token
 - Date: 2026-10-03
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-038 in part: what may be specific to Cloudflare (an OAuth

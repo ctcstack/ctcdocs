@@ -1,6 +1,9 @@
 # ADR-039: Open a folder only to the Google groups its rule names
 
 - Status: Accepted
+- Superseded in part by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a store project that takes its
+  access from Drive: no rules, classes or readers history; each document is
+  a class of its own, read by whoever Drive lets read its file
 - Date: 2026-10-02
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-033 in part: what `llms.txt` may say about a document of

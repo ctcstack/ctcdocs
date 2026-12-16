@@ -4,6 +4,9 @@
   [ADR-041](041-agents-read-the-site-through-an-mcp-server-as-their-reader.md),
   under which the OAuth library, the documents bucket and the AI Search
   instance join the four adapters, and any MCP client may connect
+- Amended by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a store project that takes its access from
+  Drive: the sign-in also asks for `drive.metadata.readonly`, and the Worker
+  keeps each reader's refresh token, encrypted, in KV
 - Date: 2026-10-02
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-004; ADR-016 in part: how a private deployment
