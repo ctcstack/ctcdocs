@@ -126,14 +126,18 @@ memory and the Cache API; never in KV, D1 or a log. A document the map
 lists and the set has not seen, such as one just published, is checked on
 its own, so a publish does not make every reader wait for a full check. A
 set older than ten minutes is checked again whole. The Cache API is per
-data center, so a reader served by another one is checked there.
+data center, so a reader served by another one is checked there, and it
+keeps nothing on a `workers.dev` address. A check that failed is not
+repeated for that reader for thirty seconds, and requests for the site's
+own assets, or made while the snapshot is stale, ask Drive nothing.
 
 **The Worker fails closed.** With no token, a token Google refuses, a
 reader who refused the scope, or Drive unreachable, the reader reads no
-document. The gate still serves them its assets and the home page, which
-lists nothing and says why: the Drive permission missing, with the sign-in
+document. The gate still serves them the site's own assets, and any page
+they open says why instead: the Drive permission missing, with the sign-in
 to grant it, or the check failing, with a retry. A set older than ten
-minutes is never used.
+minutes is never used, and no machine key can hold a document's Drive
+reader.
 
 **Each document is a class of its own.** The class is the document's short
 ID, so the gate, the listings, the navigation, the corpus and the index's

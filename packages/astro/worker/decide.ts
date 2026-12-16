@@ -37,6 +37,20 @@ export function isAdmin(map: AccessMapFile, reader: Reader): boolean {
   );
 }
 
+/**
+ * Each reader's groups as a set, made once: when Drive decides, a person may
+ * hold a group for every document they can open (ADR-059).
+ */
+const groupSets = new WeakMap<readonly string[], ReadonlySet<string>>();
+function groupSet(groups: readonly string[]): ReadonlySet<string> {
+  let found = groupSets.get(groups);
+  if (found === undefined) {
+    found = new Set(groups);
+    groupSets.set(groups, found);
+  }
+  return found;
+}
+
 function mayReadClass(
   map: AccessMapFile,
   reader: Reader,
@@ -62,9 +76,11 @@ function mayReadClass(
   if (readers === undefined) {
     return false;
   }
-  return (
-    readers === '*' || reader.groups.some((group) => readers.includes(group))
-  );
+  if (readers === '*') {
+    return true;
+  }
+  const groups = groupSet(reader.groups);
+  return readers.some((group) => groups.has(group));
 }
 
 export function mayRead(

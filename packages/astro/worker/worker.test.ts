@@ -1188,3 +1188,170 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
     expect(at.searchParams.has('access_type')).toBe(false);
   });
 });
+
+describe('reading what Drive lets a reader open (ADR-059)', () => {
+  const docMap: AccessMapFile = {
+    ...map,
+    site: { ...map.site, driveAccess: true },
+    fromDrive: true,
+    classes: {
+      ...map.classes,
+      drivedoc: { id: 'drivedoc', readers: ['drive:abc123'] },
+    },
+    files: { ...map.files, '/doc/': 'drivedoc' },
+  };
+
+  function memory(initial: Record<string, string> = {}) {
+    const values = new Map(Object.entries(initial));
+    return {
+      values,
+      get: async (key: string) => values.get(key) ?? null,
+      put: async (key: string, value: string) => {
+        values.set(key, value);
+      },
+      delete: async (key: string) => {
+        values.delete(key);
+      },
+    };
+  }
+
+  /** Google answering the token and a batch: `readable` gets 200. */
+  function drive(readable: boolean, down = false): typeof fetch {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === 'https://oauth2.googleapis.com/token') {
+        return Response.json({ access_token: 'access', expires_in: 3600 });
+      }
+      if (down) {
+        return new Response('down', { status: 503 });
+      }
+      const status = readable ? '200 OK' : '404 Not Found';
+      return new Response(
+        `--b\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 ${status}\r\n\r\n{}\r\n--b--\r\n`,
+        { headers: { 'Content-Type': 'multipart/mixed; boundary=b' } },
+      );
+    }) as typeof fetch;
+  }
+
+  async function gateWith(fetcher: typeof fetch, withToken = true) {
+    const { driveTokenStore } = await import('./drive-tokens.js');
+    const { forgetDriveSets } = await import('./drive-access.js');
+    forgetDriveSets();
+    const tokens = memory();
+    if (withToken) {
+      await (await driveTokenStore(tokens, SECRET)).put('user-team', 'refresh');
+    }
+    return context({
+      map: docMap,
+      fetch: fetcher,
+      driveTokens: tokens,
+      store: {
+        serve: async () => new Response('store', { status: 404 }),
+        agentDocuments: async () => undefined,
+        driveFiles: async () => new Map([['abc123', 'google-file']]),
+      },
+    });
+  }
+
+  it('serves a document Drive opens to the reader, and refuses one it does not', async () => {
+    const session = await sessionCookie('user-team');
+    const open = await handle(
+      get('/doc/', { ...page, Cookie: session }),
+      await gateWith(drive(true)),
+    );
+    expect(open.status).toBe(200);
+    expect(await open.text()).toBe('asset /doc/');
+
+    const closed = await handle(
+      get('/doc/', { ...page, Cookie: session }),
+      await gateWith(drive(false)),
+    );
+    expect(closed.status).not.toBe(200);
+    expect(await closed.text()).not.toBe('asset /doc/');
+  });
+
+  it('asks a reader with no token kept to allow Drive, returning them where they were', async () => {
+    const answer = await handle(
+      get('/doc/', { ...page, Cookie: await sessionCookie('user-team') }),
+      await gateWith(drive(true), false),
+    );
+    expect(answer.status).toBe(403);
+    const body = await answer.text();
+    expect(body).toContain('/auth/sign-in?return=%2Fdoc%2F');
+  });
+
+  it('fails closed, saying so, when Drive cannot be asked', async () => {
+    const answer = await handle(
+      get('/doc/', { ...page, Cookie: await sessionCookie('user-team') }),
+      await gateWith(drive(true, true)),
+    );
+    expect(answer.status).toBe(503);
+    expect(await answer.text()).not.toContain('asset /doc/');
+  });
+
+  it('serves no document to a request that is not a page while Drive cannot be asked', async () => {
+    const answer = await handle(
+      get('/doc/', { Cookie: await sessionCookie('user-team') }),
+      await gateWith(drive(true, true)),
+    );
+    expect(answer.status).toBe(403);
+    expect(await answer.text()).not.toContain('asset /doc/');
+  });
+
+  it('gives an admin no document Drive does not open to them', async () => {
+    const answer = await handle(
+      get('/doc/', { ...page, Cookie: await sessionCookie('user-admin') }),
+      await gateWith(drive(false)),
+    );
+    expect(answer.status).toBe(403);
+  });
+
+  it('refuses a Drive document while the snapshot is stale, without asking Drive', async () => {
+    let asked = 0;
+    const counting = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked += 1;
+      return drive(true)(input, init);
+    }) as typeof fetch;
+    const gate = {
+      ...(await gateWith(counting)),
+      snapshot: async () =>
+        snapshot({
+          takenAt: new Date(NOW - 48 * 60 * 60 * 1000).toISOString(),
+        }),
+    };
+    const answer = await handle(
+      get('/doc/', { ...page, Cookie: await sessionCookie('user-team') }),
+      gate,
+    );
+    expect(answer.status).not.toBe(200);
+    expect(asked).toBe(0);
+  });
+
+  it('lets no machine key claim a Drive reader', async () => {
+    const key = `${MACHINE_KEY_PREFIX}${'D'.repeat(43)}`;
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(key),
+    );
+    const hash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    const gate = {
+      ...(await gateWith(drive(true))),
+      machineKeys: async () => [
+        {
+          name: 'agent',
+          owner: 'ops@example.com',
+          hash,
+          groups: ['drive:abc123'],
+          expires: new Date(NOW + 24 * 60 * 60 * 1000).toISOString(),
+        },
+      ],
+    };
+    const answer = await handle(
+      get('/doc/', { Authorization: `Bearer ${key}` }),
+      gate,
+    );
+    expect(answer.status).toBe(403);
+  });
+});

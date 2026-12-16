@@ -19,6 +19,7 @@ import {
   environmentOf,
   INSIGHTS_ROUTE,
   INSIGHTS_SEARCH_ROUTE,
+  PLATFORM_FILE,
   READER_ROUTE,
   SITE_SEARCH_ROUTE,
   PUBLISHER_STATUS_ROUTE,
@@ -75,6 +76,13 @@ import {
   type TokenNamespace,
 } from './drive-tokens.js';
 import {
+  driveAccess,
+  type DriveAccess,
+  type DriveSetCache,
+} from './drive-access.js';
+import { driveReader } from '@ctcstack/ctcdocs-sync/store';
+import {
+  driveNotGrantedPage,
   notInDirectoryPage,
   refusalPage,
   signedOutPage,
@@ -197,6 +205,12 @@ export interface StoreContent {
    * `undefined` while the map cannot be read.
    */
   agentDocuments(): Promise<AgentDocuments | undefined>;
+  /**
+   * When Drive decides who reads (ADR-059): each document Drive is asked
+   * about, short ID to Google file ID; `undefined` while the map cannot be
+   * read.
+   */
+  driveFiles(): Promise<ReadonlyMap<string, string> | undefined>;
 }
 
 export interface WorkerContext {
@@ -216,6 +230,8 @@ export interface WorkerContext {
    * document (ADR-059): the environment's state namespace.
    */
   readonly driveTokens?: TokenNamespace | undefined;
+  /** Where readers' Drive sets are shared between isolates (ADR-059). */
+  readonly driveSets?: DriveSetCache | undefined;
   /** Present when the deployment runs the MCP server and has its bindings. */
   readonly agents?: AgentContext | undefined;
   readonly state?: StateContext | undefined;
@@ -635,6 +651,53 @@ async function agentRoute(
 type Identified = Reader | 'no-directory' | 'not-in-directory' | undefined;
 
 /**
+ * The reader of a document Drive decides (ADR-059), as the publisher names
+ * it: a group no directory or machine key can hold.
+ */
+const DRIVE_GROUP = driveReader('');
+const driveGroup = driveReader;
+
+const DRIVE_UNREACHABLE =
+  'Google Drive could not be asked which documents you can open. Try again in a minute.';
+
+/**
+ * The documents Drive lets a signed-in person open (ADR-059), or why none:
+ * no token kept, or Drive unreachable. Fails closed.
+ */
+async function readerDriveAccess(
+  gate: Gate,
+  sub: string,
+): Promise<DriveAccess> {
+  const { context } = gate;
+  if (gate.driveTokens === undefined || context.store === undefined) {
+    // A deployment that cannot keep tokens: signing in again would not help.
+    context.log({ event: 'drive-check', outcome: 'not-configured' });
+    return { kind: 'failed' };
+  }
+  try {
+    const files = await context.store.driveFiles();
+    if (files === undefined) {
+      return { kind: 'failed' };
+    }
+    return await driveAccess({
+      sub,
+      files,
+      tokens: await gate.driveTokens(),
+      clientId: gate.clientId,
+      clientSecret: gate.clientSecret,
+      fetch: context.fetch,
+      now: gate.now,
+      cache: context.driveSets,
+      schedule: context.schedule,
+      log: context.log,
+    });
+  } catch {
+    context.log({ event: 'drive-check', outcome: 'failed' });
+    return { kind: 'failed' };
+  }
+}
+
+/**
  * A person signed in with Google, as the directory has them: the one place
  * the site, its sign-in and the MCP server decide who a `sub` is.
  */
@@ -668,7 +731,11 @@ async function identify(
       ? {
           kind: 'machine',
           name: record.name,
-          groups: record.groups.filter((group) => !map.admins.includes(group)),
+          // Neither an admin group nor a Drive reader, which only Drive names.
+          groups: record.groups.filter(
+            (group) =>
+              !map.admins.includes(group) && !group.startsWith(DRIVE_GROUP),
+          ),
         }
       : undefined;
   }
@@ -841,11 +908,11 @@ async function route(
   }
 
   const snapshot = await context.snapshot();
-  const reader = await identify(gate, request, snapshot);
-  if (reader === 'no-directory') {
+  const identified = await identify(gate, request, snapshot);
+  if (identified === 'no-directory') {
     return noStore(unavailablePage(site, NO_DIRECTORY));
   }
-  if (reader === 'not-in-directory') {
+  if (identified === 'not-in-directory') {
     return noStore(
       isNavigation(request)
         ? notInDirectoryPage(site)
@@ -854,7 +921,7 @@ async function route(
           }),
     );
   }
-  if (!reader) {
+  if (!identified) {
     if (isNavigation(request)) {
       const back = encodeURIComponent(`${url.pathname}${url.search}`);
       return noStore(redirect(`/auth/sign-in?return=${back}`));
@@ -866,7 +933,32 @@ async function route(
       }),
     );
   }
+  let reader: Reader = identified;
   const stale = !snapshot || isStale(snapshot, now);
+  const checked = canonicalPath(url);
+  if (
+    reader.kind === 'person' &&
+    map.site.driveAccess === true &&
+    // A stale snapshot refuses every Drive class; the site's own assets
+    // need no Drive.
+    !stale &&
+    !(checked !== undefined && map.files[checked] === PLATFORM_FILE)
+  ) {
+    const drive = await readerDriveAccess(gate, reader.sub);
+    if (drive.kind === 'checked') {
+      reader = {
+        ...reader,
+        groups: [...reader.groups, ...[...drive.readable].map(driveGroup)],
+      };
+    } else if (isNavigation(request)) {
+      // The reader reads no document: say why rather than list nothing.
+      return noStore(
+        drive.kind === 'no-token'
+          ? driveNotGrantedPage(site, `${url.pathname}${url.search}`)
+          : unavailablePage(site, DRIVE_UNREACHABLE),
+      );
+    }
+  }
 
   if (isSearchReport) {
     // Sent by a person's page on this site: never by a machine, or another site.

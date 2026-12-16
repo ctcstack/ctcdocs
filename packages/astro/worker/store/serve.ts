@@ -630,6 +630,10 @@ export function storeContent(options: StoreContentOptions): StoreContent {
   }
 
   return {
+    async driveFiles() {
+      return (await options.view())?.driveFiles;
+    },
+
     async agentDocuments() {
       const view = await options.view();
       return view === undefined
