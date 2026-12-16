@@ -1,13 +1,15 @@
 /**
  * Who may read which folder (ADR-039), or that Drive says (ADR-059).
  *
- * A project names its admin groups and, per Drive folder, the Google groups
- * that may read it. A store project may instead take access from Drive
- * (`"source": "drive"`): it names its admin groups and no rules, and a
- * reader reads a document when Drive lets them read its file. The folder is named by its Drive ID, so a rename moves
- * nothing, and the rule carries the folder's name as a label a reviewer can
- * read; the label is checked against the corpus and reported when it drifts,
- * never failing a sync.
+ * A store project may take access from Drive (`"source": "drive"`): it
+ * names its admin groups and no rules, and a reader reads a document when
+ * Drive lets them read its file.
+ *
+ * Otherwise a project names its admin groups and, per Drive folder, the
+ * Google groups that may read it. The folder is named by its Drive ID, so a
+ * rename moves nothing, and the rule carries the folder's name as a label a
+ * reviewer can read; the label is checked against the corpus and reported
+ * when it drifts, never failing a sync.
  *
  * Group addresses are compared case-insensitively by Google, so they are
  * lowercased here once and compared exactly everywhere else.

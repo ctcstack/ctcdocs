@@ -365,6 +365,44 @@ describe('assemblePublish', () => {
     ).toEqual(assembled.manifest);
   });
 
+  it("refuses a document filed under another document's Drive class", async () => {
+    const drive = {
+      source: 'drive' as const,
+      admins: ACCESS.admins,
+      rules: [],
+    };
+    const { assembled } = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      access: drive,
+    });
+    const alpha = document(assembled.manifest, 'doc-a');
+    const beta = document(assembled.manifest, 'doc-b');
+    const problems = await checkPublishedState({
+      manifest: {
+        ...assembled.manifest,
+        documents: {
+          ...assembled.manifest.documents,
+          'doc-b': { ...beta, class: alpha.class },
+        },
+      },
+      map: {
+        ...assembled.map,
+        documents: {
+          ...assembled.map.documents,
+          [beta.shortId]: {
+            ...(assembled.map.documents[beta.shortId] as NonNullable<
+              (typeof assembled.map.documents)[string]
+            >),
+            class: alpha.class,
+          },
+        },
+      },
+      access: drive,
+    });
+    expect(problems).toContain(`document-readers:${beta.shortId}`);
+  });
+
   it('holds nothing back when a project goes from Drive back to rules', async () => {
     const drive = {
       source: 'drive' as const,

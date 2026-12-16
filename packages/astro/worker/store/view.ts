@@ -524,7 +524,12 @@ export function storeView(
     const storeClass = Object.hasOwn(map.classes, document.class)
       ? map.classes[document.class]
       : undefined;
-    const readers = deployed.readers(document.folder, storeClass);
+    // A Drive class admits its own document's reader, so filed under
+    // another document it would invent readers: admins only (ADR-059).
+    const readers =
+      access?.source === 'drive' && storeClass?.document !== shortId
+        ? []
+        : deployed.readers(document.folder, storeClass);
     const cls = gateClass(readers, document.class);
     if (cls.startsWith(STORE_CLASS_PREFIX)) {
       // Every document of a class that matches its place has its readers.

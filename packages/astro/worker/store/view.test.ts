@@ -592,7 +592,29 @@ describe('a store view when Drive decides access (ADR-059)', () => {
     expect(recordedClasses(decisions, admin, false)).toEqual([]);
     const sharing = person(['admins@example.com', driveReader(SHORT_ID.beta)]);
     expect(mayRead(decisions, sharing, beta, false)).toBe(true);
-    expect(recordedClasses(decisions, sharing, false)).toEqual([beta]);
+    // A record of use never lists a reader's Drive access.
+    expect(recordedClasses(decisions, sharing, false)).toEqual([]);
+  });
+
+  it("admits admins only to a document filed under another document's class", () => {
+    const misfiled = storeView(
+      {
+        ...driveMap,
+        documents: {
+          ...driveMap.documents,
+          [SHORT_ID.beta]: {
+            ...(driveMap.documents[SHORT_ID.beta] as MapDocument),
+            class: classOf(SHORT_ID.alpha),
+          },
+        },
+      },
+      DRIVE,
+      VIEW_NAVIGATION,
+    );
+    expect(misfiled.entries.get('/guides/team/beta/')?.class).toBe(
+      ADMINS_CLASS,
+    );
+    expect(misfiled.entries.get('/guides/alpha/')?.class).toBe(alpha);
   });
 
   it('admits admins only to a map whose classes rules filed', () => {
