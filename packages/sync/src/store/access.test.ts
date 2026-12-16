@@ -5,9 +5,11 @@ import {
   type AccessRules,
   classId,
   deployedAccess,
+  driveReader,
   type FolderTree,
   rulesOnChain,
 } from './access.js';
+import { classSchema } from './schema-parts.js';
 
 const TREE: FolderTree = {
   root: 'root',
@@ -153,5 +155,66 @@ describe('deployedAccess', () => {
     const open = deployedAccess(TREE, undefined);
     expect(open.readers('loose', { rules: [] })).toBe('*');
     expect(open.readers('missing', undefined)).toBe('*');
+  });
+});
+
+describe('deployedAccess from Drive (ADR-059)', () => {
+  const drive = deployedAccess(TREE, {
+    source: 'drive',
+    admins: ['admins@example.com'],
+    rules: [],
+  });
+
+  it("admits to a document's class its own Drive reader, wherever it sits", () => {
+    expect(drive.readers('loose', { rules: [], document: 'abc123' })).toEqual([
+      'drive:abc123',
+    ]);
+    expect(drive.readers('deep', { rules: [], document: 'abc123' })).toEqual([
+      'drive:abc123',
+    ]);
+  });
+
+  it('admits admins only to a class of rules, of held groups, or none', () => {
+    expect(drive.readers('open', { rules: ['open'] })).toEqual([]);
+    expect(drive.readers('loose', { rules: [] })).toEqual([]);
+    expect(
+      drive.readers('loose', { rules: [], held: TEAM, document: 'abc123' }),
+    ).toEqual([]);
+    expect(drive.readers('loose', undefined)).toEqual([]);
+  });
+
+  it("admits admins only to a document's class under rules", () => {
+    const rules = deployedAccess(TREE, ACCESS);
+    expect(rules.readers('open', { rules: [], document: 'abc123' })).toEqual(
+      [],
+    );
+    expect(rules.readers('loose', { rules: [], document: 'abc123' })).toEqual(
+      [],
+    );
+  });
+
+  it('names readers no group address can equal, one per document', async () => {
+    expect(driveReader('abc123')).not.toContain('@');
+    expect(await classId({ rules: [], document: 'abc123' })).not.toBe(
+      await classId({ rules: [], document: 'abc124' }),
+    );
+  });
+});
+
+describe('a class Drive decides, as stored', () => {
+  it('names one document and no rule or held group', () => {
+    expect(
+      classSchema.safeParse({ rules: [], document: 'abc123' }).success,
+    ).toBe(true);
+    expect(
+      classSchema.safeParse({ rules: ['open'], document: 'abc123' }).success,
+    ).toBe(false);
+    expect(
+      classSchema.safeParse({ rules: [], held: TEAM, document: 'abc123' })
+        .success,
+    ).toBe(false);
+    expect(
+      classSchema.safeParse({ rules: [], document: 'Doc 1' }).success,
+    ).toBe(false);
   });
 });

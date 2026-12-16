@@ -6,7 +6,9 @@
  * its class's readers. An optimized image shown on several pages takes their
  * classes, and is admitted for any of them. A stale snapshot serves the members
  * class and platform files only, to everyone, admins included. A machine key
- * reads as the groups it was issued and never as an admin.
+ * reads as the groups it was issued and never as an admin. When Drive decides
+ * who reads each document (ADR-059), an admin reads the admins class and,
+ * like anyone, what Drive lets them read.
  */
 import {
   ADMINS_CLASS,
@@ -47,7 +49,10 @@ function mayReadClass(
   if (stale) {
     return false;
   }
-  if (isAdmin(map, reader)) {
+  if (
+    isAdmin(map, reader) &&
+    (map.fromDrive !== true || cls === ADMINS_CLASS)
+  ) {
     return true;
   }
   if (cls === ADMINS_CLASS) {
@@ -85,7 +90,8 @@ export function readableClasses(
 
 /**
  * The classes a record of use names (ADR-051): those the reader may read.
- * An admin reads every class, and is named by the admins class alone; while
+ * An admin reads every class, and is named by the admins class alone, unless
+ * Drive decides who reads (ADR-059); while
  * the snapshot is stale an admin reads what every member reads, and is
  * named as one.
  */
@@ -94,7 +100,7 @@ export function recordedClasses(
   reader: Reader,
   stale: boolean,
 ): string[] {
-  return !stale && isAdmin(map, reader)
+  return !stale && isAdmin(map, reader) && map.fromDrive !== true
     ? [ADMINS_CLASS]
     : readableClasses(map, reader, stale);
 }

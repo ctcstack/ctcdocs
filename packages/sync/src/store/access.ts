@@ -16,6 +16,11 @@
  *   admins only. A rule added, removed or moved at a deploy narrows at once,
  *   and the next publish settles the class.
  *
+ * With access from Drive (ADR-059) a class is one document's, and its one
+ * reader is that document's Drive reader: a name no group address can take,
+ * which the site Worker gives a reader for each document Drive lets them
+ * read. Rules and held groups play no part.
+ *
  * Web-standard only: the site Worker and the publisher both run it.
  */
 import { canonicalJson, sha256Hex } from './canonical.js';
@@ -32,6 +37,8 @@ export type Readers = typeof EVERY_MEMBER | readonly string[];
  * `["*"]` alone for every member.
  */
 export interface AccessRules {
+  /** `"drive"` when Drive decides who reads each document (ADR-059). */
+  readonly source?: 'drive';
   readonly admins: readonly string[];
   readonly rules: readonly {
     readonly folder: string;
@@ -45,6 +52,20 @@ export interface StoreClass {
   readonly rules: readonly string[];
   /** While a move waits: the groups the documents had, sorted. */
   readonly held?: readonly string[];
+  /** With access from Drive: the short ID of its one document (ADR-059). */
+  readonly document?: string;
+}
+
+/** What starts the reader name of a document Drive decides (ADR-059). */
+const DRIVE_READER_PREFIX = 'drive:';
+
+/**
+ * The reader name a document's class admits with access from Drive: the
+ * site Worker gives it to a reader Drive lets read the document. It has no
+ * `@`, so no group address is ever equal to one.
+ */
+export function driveReader(shortId: string): string {
+  return `${DRIVE_READER_PREFIX}${shortId}`;
 }
 
 /** A folder as the map's tree draws it. */
@@ -74,6 +95,9 @@ export function normalClass(storeClass: StoreClass): StoreClass {
     ...(storeClass.held === undefined
       ? {}
       : { held: sortedUnique(storeClass.held) }),
+    ...(storeClass.document === undefined
+      ? {}
+      : { document: storeClass.document }),
   };
 }
 
@@ -164,6 +188,17 @@ export function deployedAccess(
 ): DeployedAccess {
   if (access === undefined) {
     return { readers: () => EVERY_MEMBER };
+  }
+  if (access.source === 'drive') {
+    // A class of another kind decides nothing, so admits admins only.
+    return {
+      readers: (_folder, storeClass) =>
+        storeClass?.document === undefined ||
+        storeClass.rules.length > 0 ||
+        storeClass.held !== undefined
+          ? []
+          : [driveReader(storeClass.document)],
+    };
   }
   const rules = new Map<string, Readers>(
     access.rules.map((rule) => [

@@ -110,7 +110,11 @@ const decisionMaps = new WeakMap<StoreView, AccessMapFile>();
 function decisionMap(map: AccessMapFile, view: StoreView): AccessMapFile {
   let found = decisionMaps.get(view);
   if (found === undefined) {
-    found = { ...map, classes: { ...map.classes, ...view.classes } };
+    found = {
+      ...map,
+      classes: { ...map.classes, ...view.classes },
+      ...(view.fromDrive ? { fromDrive: true } : {}),
+    };
     decisionMaps.set(view, found);
   }
   return found;

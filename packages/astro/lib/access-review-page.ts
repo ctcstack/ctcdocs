@@ -39,6 +39,8 @@ export interface AccessReviewPageInput {
   readonly review: AccessReview | undefined;
   /** Whether the site has an MCP server, which the rules decide too. */
   readonly mcp: boolean;
+  /** Whether Drive decides who reads each document (ADR-059). */
+  readonly fromDrive?: boolean;
 }
 
 /** Above this many folders, the tree opens on its top level. */
@@ -122,7 +124,11 @@ export function accessReviewBody(input: AccessReviewPageInput): string {
   return toHtml(accessReviewTree(input));
 }
 
-function accessReviewTree({ review, mcp }: AccessReviewPageInput): Element {
+function accessReviewTree({
+  review,
+  mcp,
+  fromDrive,
+}: AccessReviewPageInput): Element {
   const root = (children: Child[]) =>
     e(
       'access-review.not-content',
@@ -132,6 +138,14 @@ function accessReviewTree({ review, mcp }: AccessReviewPageInput): Element {
       },
       children,
     );
+  if (fromDrive === true) {
+    return root([
+      e(
+        'p.review-intro',
+        'Google Drive decides who reads each document: a signed-in member reads here what Drive lets them open. Review who has access in Drive.',
+      ),
+    ]);
+  }
   if (!review) {
     return root([
       e(

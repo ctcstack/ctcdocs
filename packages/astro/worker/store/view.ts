@@ -174,6 +174,8 @@ export interface ViewNavigation {
 }
 
 export interface StoreView {
+  /** Whether Drive decides who reads each document (ADR-059). */
+  readonly fromDrive: boolean;
   /** The readers of each class the entries name beyond members and admins. */
   readonly classes: Readonly<
     Record<string, { readonly id: string; readonly readers: Readers }>
@@ -732,6 +734,7 @@ export function storeView(
     }
   }
   return {
+    fromDrive: access?.source === 'drive',
     classes,
     entries,
     navigation: tree,

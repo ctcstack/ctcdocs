@@ -372,3 +372,55 @@ describe('MCP configuration', () => {
     ).toThrow(/mcp must not be enabled while the production environment/u);
   });
 });
+
+describe('access from Drive', () => {
+  const store = (access: unknown) => {
+    const raw = configuration(access) as Record<string, unknown> & {
+      deployment: { environments: { production: Record<string, unknown> } };
+    };
+    raw.content = { mode: 'store' };
+    raw.deployment.environments.production.bucket = 'example-docs';
+    return raw;
+  };
+
+  it('names admin groups and no rules', () => {
+    const parsed = parseSiteConfiguration(
+      store({ source: 'drive', admins: ['Docs-Admins@Example.com'] }),
+    );
+    expect(parsed.access).toEqual({
+      source: 'drive',
+      admins: ['docs-admins@example.com'],
+      rules: [],
+    });
+  });
+
+  it.each([
+    [
+      { source: 'drive', admins: ['a@example.com'], rules: [] },
+      /access\.rules must not be set/u,
+    ],
+    [
+      { source: 'groups', admins: ['a@example.com'], rules: [] },
+      /access\.source must be "drive"/u,
+    ],
+    [{ source: 'drive' }, /access\.admins must be a non-empty array/u],
+  ])('rejects %j', (access, message) => {
+    expect(() => parseSiteConfiguration(store(access))).toThrow(message);
+  });
+
+  it('is refused in a Git project', () => {
+    expect(() =>
+      parseSiteConfiguration(
+        configuration({ source: 'drive', admins: ['a@example.com'] }),
+      ),
+    ).toThrow(/access\.source needs content\.mode "store"/u);
+  });
+
+  it('is refused while an environment is public', () => {
+    const raw = store({ source: 'drive', admins: ['a@example.com'] });
+    raw.deployment.environments.production.visibility = 'public';
+    expect(() => parseSiteConfiguration(raw)).toThrow(
+      /access must not be set while the production environment is public/u,
+    );
+  });
+});

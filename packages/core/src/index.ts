@@ -27,6 +27,7 @@ export { findProjectRoot, ProjectRootError } from './project-root.js';
 export { inlineMarkdown } from './inline-markdown.js';
 export { linearAutolinkLiterals } from './linear-autolinks.js';
 export {
+  DRIVE_SOURCE,
   EVERY_MEMBER,
   parseAccessConfiguration,
 } from './access-configuration.js';

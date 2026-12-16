@@ -27,6 +27,7 @@
 import {
   type AccessConfiguration,
   type AccessRule,
+  DRIVE_SOURCE,
   parseCorpusStructure,
   permanentLinkPath,
   type PublishedReaders,
@@ -341,18 +342,23 @@ export async function assemblePublish(
       corpus,
     );
     const { published } = next;
-    if (access !== undefined && next.held) {
+    // With access from Drive, Drive decides each document alone (ADR-059):
+    // no rule, no held group, and no move waits.
+    const fromDrive = access?.source === DRIVE_SOURCE;
+    if (access !== undefined && !fromDrive && next.held) {
       widened.push(fileId);
     }
     const storeClass: StoreClass =
       access === undefined
         ? { rules: [] }
-        : {
-            rules: next.chain.filter((folder) => rules.has(folder)).sort(),
-            ...(published.held === undefined || published.readers === '*'
-              ? {}
-              : { held: [...published.readers].sort() }),
-          };
+        : fromDrive
+          ? { rules: [], document: planned.shortId }
+          : {
+              rules: next.chain.filter((folder) => rules.has(folder)).sort(),
+              ...(published.held === undefined || published.readers === '*'
+                ? {}
+                : { held: [...published.readers].sort() }),
+            };
     const id = await classId(storeClass);
     classes[id] = storeClass;
     const { objects, ...converted } = facts;
@@ -366,19 +372,25 @@ export async function assemblePublish(
       readers:
         access === undefined
           ? { groups: '*', chain: [...next.chain] }
-          : {
-              groups:
-                published.readers === '*' ? '*' : [...published.readers].sort(),
-              chain: [...published.chain],
-              ...(published.held === undefined
-                ? {}
-                : {
-                    held: {
-                      chain: [...published.held.chain],
-                      rules: published.held.rules,
-                    },
-                  }),
-            },
+          : fromDrive
+            ? // Drive is the boundary, so a later publish under rules judges
+              // no move by this history: every member, from this place.
+              { groups: '*', chain: [...next.chain] }
+            : {
+                groups:
+                  published.readers === '*'
+                    ? '*'
+                    : [...published.readers].sort(),
+                chain: [...published.chain],
+                ...(published.held === undefined
+                  ? {}
+                  : {
+                      held: {
+                        chain: [...published.held.chain],
+                        rules: published.held.rules,
+                      },
+                    }),
+              },
       class: id,
       folderPath: selected.path
         .slice(1, -1)

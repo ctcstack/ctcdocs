@@ -107,6 +107,16 @@ describe('accessReviewBody', () => {
     expect(root?.properties.dataAdmins).toBeUndefined();
   });
 
+  it('says Drive decides when access comes from Drive, and lists no rule', () => {
+    const tree = parse(
+      accessReviewBody({ review: undefined, mcp: false, fromDrive: true }),
+    );
+
+    expect(hastToString(tree)).toBe(
+      'Google Drive decides who reads each document: a signed-in member reads here what Drive lets them open. Review who has access in Drive.',
+    );
+  });
+
   it('sets every name from Drive as text, never as markup', () => {
     // In a quoted attribute `<` is text; only a quote could end it.
     const tree = parse(accessReviewBody({ review, mcp: false }));

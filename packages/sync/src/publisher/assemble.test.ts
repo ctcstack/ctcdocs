@@ -13,7 +13,11 @@ import { classId } from '../store/access.js';
 import { sha256Hex } from '../store/canonical.js';
 import { htmlKey } from '../store/layout.js';
 import { checkPublishedState } from '../store/check.js';
-import type { PublishedManifest } from '../store/manifest.js';
+import { parseStoreMap } from '../store/map.js';
+import {
+  parsePublishedManifest,
+  type PublishedManifest,
+} from '../store/manifest.js';
 import { isMdObject } from '../store/publish.js';
 import {
   type AssembledPublish,
@@ -319,6 +323,65 @@ describe('assemblePublish', () => {
       groups: '*',
       chain: ['team', 'guides', 'root'],
     });
+  });
+
+  it('files each document under a class of its own when Drive decides access', async () => {
+    const drive = {
+      source: 'drive' as const,
+      admins: ACCESS.admins,
+      rules: [],
+    };
+    const { assembled } = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      access: drive,
+    });
+    await expectChecked(assembled, drive);
+    expect(assembled.widened).toEqual([]);
+    const documents = Object.values(assembled.manifest.documents);
+    expect(
+      Object.values(assembled.manifest.classes).sort((a, b) =>
+        String(a.document).localeCompare(String(b.document)),
+      ),
+    ).toEqual(
+      documents
+        .map((entry) => ({ rules: [], document: entry.shortId }))
+        .sort((a, b) => a.document.localeCompare(b.document)),
+    );
+    for (const entry of documents) {
+      expect(assembled.manifest.classes[entry.class]).toEqual({
+        rules: [],
+        document: entry.shortId,
+      });
+      expect(entry.readers.groups).toBe('*');
+      expect(entry.readers.held).toBeUndefined();
+    }
+    // What a deployed Worker and the next publish read back.
+    expect(parseStoreMap(JSON.parse(JSON.stringify(assembled.map)))).toEqual(
+      assembled.map,
+    );
+    expect(
+      parsePublishedManifest(JSON.parse(JSON.stringify(assembled.manifest))),
+    ).toEqual(assembled.manifest);
+  });
+
+  it('holds nothing back when a project goes from Drive back to rules', async () => {
+    const drive = {
+      source: 'drive' as const,
+      admins: ACCESS.admins,
+      rules: [],
+    };
+    const first = await publishRun({
+      previous: EMPTY,
+      items: BASE,
+      access: drive,
+    });
+    const second = await publishRun(
+      { previous: first.assembled.manifest, items: BASE },
+      first.bucket,
+    );
+    expect(second.assembled.widened).toEqual([]);
+    await expectChecked(second.assembled, ACCESS);
   });
 
   it('projects every document again under a new projection, and puts only what changed', async () => {

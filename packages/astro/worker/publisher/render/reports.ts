@@ -13,6 +13,7 @@
 import {
   accessFindings,
   computeAccessModel,
+  DRIVE_SOURCE,
   parseCorpusStructure,
   parseSiteConfiguration,
   type CorpusStructure,
@@ -181,6 +182,9 @@ function parsed(text: string): unknown {
 export function reportPages(configuration: unknown): ReportPages {
   const site = parseSiteConfiguration(configuration);
   const { access } = site;
+  // With access from Drive there are no rules to find fault with or review.
+  const fromDrive = access?.source === DRIVE_SOURCE;
+  const ruled = fromDrive ? undefined : access;
   // The section on what people could not find is drawn only with insights on.
   const insights =
     site.mcp?.enabled === true && site.insights?.enabled === true;
@@ -188,7 +192,7 @@ export function reportPages(configuration: unknown): ReportPages {
   return {
     draw({ titleReport, syncReport, manifest }) {
       const corpus = publishedCorpus(manifest);
-      const findings = access ? accessFindings(access, corpus) : [];
+      const findings = ruled ? accessFindings(ruled, corpus) : [];
       return {
         contentHealth: contentHealthBody({
           report: asHealthReport(parsed(titleReport)),
@@ -198,10 +202,10 @@ export function reportPages(configuration: unknown): ReportPages {
           rootFolderId: corpus.rootFolderId,
         }),
         accessReview: accessReviewBody({
-          review: access
+          review: ruled
             ? buildAccessReview({
-                access,
-                model: computeAccessModel(access, corpus),
+                access: ruled,
+                model: computeAccessModel(ruled, corpus),
                 corpus,
                 findings,
                 order: publishedOrder(
@@ -215,6 +219,7 @@ export function reportPages(configuration: unknown): ReportPages {
               })
             : undefined,
           mcp,
+          fromDrive,
         }),
       };
     },

@@ -50,13 +50,23 @@ export function storeKey(prefix: 'files/' | 'html/' | 'text/') {
   });
 }
 
-/** A class: the rules its readers come from, and a waiting move's groups. */
+/**
+ * A class: the rules its readers come from, and a waiting move's groups; or,
+ * with access from Drive, the one document Drive decides it for (ADR-059).
+ */
 export const classSchema = z
   .object({
     rules: sortedList(z.string().regex(DRIVE_ID)),
     held: sortedList(z.string().regex(GROUP)).optional(),
+    document: z.string().regex(PUBLISHED_SHORT_ID).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (storeClass) =>
+      storeClass.document === undefined ||
+      (storeClass.rules.length === 0 && storeClass.held === undefined),
+    { message: 'A class Drive decides names no rule and holds no group.' },
+  );
 
 /** The first field of each issue, never a value, which can be a title. */
 export function issueFields(error: z.ZodError): string {
