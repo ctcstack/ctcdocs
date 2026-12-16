@@ -33,6 +33,17 @@ overrides:
   # fixture project's local image service; 0.35.5 is the fix on the same line.
   # Drop this once Miniflare pins another.
   'miniflare>sharp@0.35.4': 0.35.5
+  # GHSA-p4f5-76q4-ffq7 (critical) reports Vite's development server from
+  # 8.3.0 up to 8.3.6; 8.3.7 is the fix on the same line. Vite reaches only
+  # tooling: Vitest and the Astro build. Drop this once the lockfile
+  # resolves 8.3.7 or later on its own.
+  'vite@>=8.3.0 <8.3.7': 8.3.7
+  # Rolldown 1.2.19, which Vite 8.3.7 takes, asks a beta of `@emnapi` for its
+  # WebAssembly build, which no CI or development machine installs; left
+  # alone, pnpm hands that beta to `astro check` too, which then crashes.
+  # Drop both with the Vite override.
+  '@rolldown/binding-wasm32-wasi@1.2.19>@emnapi/core': 1.11.3
+  '@rolldown/binding-wasm32-wasi@1.2.19>@emnapi/runtime': 1.11.3
   # Miniflare pins `ws` to exactly 8.21.0, whose automatic pong replies can
   # exhaust memory, GHSA-37g9-w4hg-h9qr (high). It reaches only the fixture
   # project's local Worker runtime; 8.23.0 fixes it on the same line and

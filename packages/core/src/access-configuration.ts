@@ -1,11 +1,15 @@
 /**
- * Who may read which folder (ADR-039).
+ * Who may read which folder (ADR-039), or that Drive says (ADR-059).
  *
- * A project names its admin groups and, per Drive folder, the Google groups
- * that may read it. The folder is named by its Drive ID, so a rename moves
- * nothing, and the rule carries the folder's name as a label a reviewer can
- * read; the label is checked against the corpus and reported when it drifts,
- * never failing a sync.
+ * A store project may take access from Drive (`"source": "drive"`): it
+ * names its admin groups and no rules, and a reader reads a document when
+ * Drive lets them read its file.
+ *
+ * Otherwise a project names its admin groups and, per Drive folder, the
+ * Google groups that may read it. The folder is named by its Drive ID, so a
+ * rename moves nothing, and the rule carries the folder's name as a label a
+ * reviewer can read; the label is checked against the corpus and reported
+ * when it drifts, never failing a sync.
  *
  * Group addresses are compared case-insensitively by Google, so they are
  * lowercased here once and compared exactly everywhere else.
@@ -35,9 +39,22 @@ export interface AccessRule {
   readonly readers: readonly string[];
 }
 
+/** Where readers come from: rules, or Drive itself (ADR-059). */
+export const DRIVE_SOURCE = 'drive';
+
 export interface AccessConfiguration {
-  /** Groups that read every folder, including folders without a rule. */
+  /**
+   * `"drive"` when Drive decides who reads each document (ADR-059); absent
+   * when the rules do.
+   */
+  readonly source?: typeof DRIVE_SOURCE;
+  /**
+   * Groups that read every folder, including folders without a rule; with
+   * access from Drive, the groups that read the admins' pages and no
+   * document Drive does not let them read.
+   */
   readonly admins: readonly string[];
+  /** Always empty with access from Drive. */
   readonly rules: readonly AccessRule[];
 }
 
@@ -119,8 +136,23 @@ export function parseAccessConfiguration(
   fail: Fail,
 ): AccessConfiguration {
   const source = object(value, 'access', fail);
-  knownKeys(source, ['admins', 'rules'], 'access', fail);
+  knownKeys(source, ['source', 'admins', 'rules'], 'access', fail);
   const admins = groupList(source.admins, 'access.admins', fail, false);
+
+  if (source.source !== undefined) {
+    if (source.source !== DRIVE_SOURCE) {
+      fail('access.source', `must be "${DRIVE_SOURCE}" when set`);
+    }
+    // Rules beside Drive would be a second statement of access (ADR-059).
+    if (source.rules !== undefined) {
+      fail('access.rules', `must not be set with "source": "${DRIVE_SOURCE}"`);
+    }
+    return Object.freeze({
+      source: DRIVE_SOURCE,
+      admins,
+      rules: Object.freeze([]),
+    });
+  }
 
   if (!Array.isArray(source.rules)) {
     fail('access.rules', 'must be an array');

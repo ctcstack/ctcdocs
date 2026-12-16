@@ -8,6 +8,7 @@ export {
   classId,
   type DeployedAccess,
   deployedAccess,
+  driveReader,
   EVERY_MEMBER,
   type FolderTree,
   intersectReaders,

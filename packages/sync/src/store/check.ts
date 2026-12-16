@@ -16,6 +16,7 @@ import {
   type AccessRules,
   classId,
   deployedAccess,
+  driveReader,
   EVERY_MEMBER,
   intersectReaders,
   type Readers,
@@ -358,7 +359,22 @@ export async function checkPublishedState(input: {
       problems.push(`document-place:${document.shortId}`);
     }
     let readers: Readers = EVERY_MEMBER;
-    if (expected !== undefined) {
+    if (access?.source === 'drive') {
+      // Drive decides each document alone (ADR-059): its own class, every
+      // member as its history from its place, and no move waiting.
+      readers = [driveReader(document.shortId)];
+      if (
+        document.readers.groups !== EVERY_MEMBER ||
+        document.readers.held !== undefined ||
+        (expected !== undefined &&
+          !sameList(
+            document.readers.chain,
+            expected.chain(document.googleParentId),
+          ))
+      ) {
+        problems.push(`document-history:${document.shortId}`);
+      }
+    } else if (expected !== undefined) {
       const place = document.googleParentId;
       const chain = expected.chain(place);
       const ruleReaders = expected.chainReaders(place);

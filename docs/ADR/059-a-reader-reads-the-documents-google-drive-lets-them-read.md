@@ -164,8 +164,9 @@ server instead.
 reader suspended or removed, deletes their token, and resolves the admin
 groups.
 
-**The access review is not drawn** (ADR-045): the publisher cannot read
-permissions, and Drive's own sharing dialog is where they are reviewed.
+**The access review lists no rule** (ADR-045): the publisher cannot read
+permissions, so the page says Drive decides and that access is reviewed
+in Drive's own sharing dialog.
 
 ## Consequences
 

@@ -188,6 +188,12 @@ export interface AccessMapFile {
   };
   readonly enabled: boolean;
   readonly admins: readonly string[];
+  /**
+   * Set when Drive decides who reads each document (ADR-059): the admin
+   * groups then read the admins' pages and no document Drive does not let
+   * them read. Only a store project's decisions carry it.
+   */
+  readonly fromDrive?: true;
   readonly classes: Readonly<
     Record<string, { readonly id: string; readonly readers: Readers }>
   >;

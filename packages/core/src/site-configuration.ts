@@ -16,6 +16,7 @@ import { resolve } from 'node:path';
 
 import {
   isDriveFolderId,
+  DRIVE_SOURCE,
   parseAccessConfiguration,
   type AccessConfiguration,
 } from './access-configuration.js';
@@ -1226,6 +1227,13 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
       );
     }
     access = parseAccessConfiguration(root.access, fail);
+    /*
+     * Drive decides per reader (ADR-059), which a Git project's search,
+     * split into a Pagefind bundle per class at build time, cannot follow.
+     */
+    if (access.source === DRIVE_SOURCE && content.mode !== 'store') {
+      fail('access.source', 'needs content.mode "store"');
+    }
   }
 
   let signIn: SignInConfiguration | undefined;

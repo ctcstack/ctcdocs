@@ -1,7 +1,16 @@
-import type { MapDocument } from '@ctcstack/ctcdocs-sync/store';
+import {
+  driveReader,
+  type MapDocument,
+  type StoreMap,
+} from '@ctcstack/ctcdocs-sync/store';
 import { describe, expect, it } from 'vitest';
 
-import { ADMINS_CLASS, MEMBERS_CLASS } from '../access-map.js';
+import {
+  ADMINS_CLASS,
+  MEMBERS_CLASS,
+  type AccessMapFile,
+} from '../access-map.js';
+import { mayRead, recordedClasses, type Reader } from '../decide.js';
 import {
   ACCESS,
   ALPHA_IMAGE,
@@ -523,5 +532,97 @@ describe('agent indexes', () => {
     });
     expect(off.entries.get('/llms.txt')?.class).toBe(MEMBERS_CLASS);
     expect(off.entries.get('/guides/llms.txt')).toBeUndefined();
+  });
+});
+
+describe('a store view when Drive decides access (ADR-059)', () => {
+  // Each document in a class of its own, as a publish files it.
+  const ids = Object.keys(STORE_MAP.documents).sort();
+  const classOf = (shortId: string) =>
+    (ids.indexOf(shortId) + 1).toString(16).padStart(16, '0');
+  const driveMap: StoreMap = {
+    ...STORE_MAP,
+    classes: Object.fromEntries(
+      ids.map((id) => [classOf(id), { rules: [], document: id }]),
+    ),
+    documents: Object.fromEntries(
+      Object.entries(STORE_MAP.documents).map(([id, entry]) => [
+        id,
+        { ...entry, class: classOf(id) },
+      ]),
+    ),
+  };
+  const DRIVE = { source: 'drive' as const, admins: ACCESS.admins, rules: [] };
+  const view = storeView(driveMap, DRIVE, VIEW_NAVIGATION);
+  const decisions = {
+    admins: ACCESS.admins,
+    classes: view.classes,
+    fromDrive: true,
+  } as unknown as AccessMapFile;
+  const person = (groups: string[]): Reader => ({
+    kind: 'person',
+    sub: 'reader',
+    groups,
+  });
+  const pageClass = (path: string): string => {
+    const found = view.entries.get(path)?.class;
+    return typeof found === 'string' ? found : '';
+  };
+  const alpha = pageClass('/guides/alpha/');
+  const beta = pageClass('/guides/team/beta/');
+
+  it("puts each document in its own class, read by its document's Drive reader", () => {
+    expect(view.fromDrive).toBe(true);
+    expect(alpha).toBe(`store-${classOf(SHORT_ID.alpha)}`);
+    expect(view.classes[alpha]?.readers).toEqual([driveReader(SHORT_ID.alpha)]);
+    expect(beta).not.toBe(alpha);
+  });
+
+  it('admits a reader to the documents Drive lets them read, and no other', () => {
+    const reader = person([driveReader(SHORT_ID.alpha)]);
+    expect(mayRead(decisions, reader, alpha, false)).toBe(true);
+    expect(mayRead(decisions, reader, beta, false)).toBe(false);
+    expect(mayRead(decisions, reader, alpha, true)).toBe(false);
+  });
+
+  it("keeps admins to the admins' pages and what Drive lets them read", () => {
+    const admin = person(['admins@example.com']);
+    expect(mayRead(decisions, admin, ADMINS_CLASS, false)).toBe(true);
+    expect(mayRead(decisions, admin, alpha, false)).toBe(false);
+    expect(recordedClasses(decisions, admin, false)).toEqual([]);
+    const sharing = person(['admins@example.com', driveReader(SHORT_ID.beta)]);
+    expect(mayRead(decisions, sharing, beta, false)).toBe(true);
+    // A record of use never lists a reader's Drive access.
+    expect(recordedClasses(decisions, sharing, false)).toEqual([]);
+  });
+
+  it("admits admins only to a document filed under another document's class", () => {
+    const misfiled = storeView(
+      {
+        ...driveMap,
+        documents: {
+          ...driveMap.documents,
+          [SHORT_ID.beta]: {
+            ...(driveMap.documents[SHORT_ID.beta] as MapDocument),
+            class: classOf(SHORT_ID.alpha),
+          },
+        },
+      },
+      DRIVE,
+      VIEW_NAVIGATION,
+    );
+    expect(misfiled.entries.get('/guides/team/beta/')?.class).toBe(
+      ADMINS_CLASS,
+    );
+    expect(misfiled.entries.get('/guides/alpha/')?.class).toBe(alpha);
+  });
+
+  it('admits admins only to a map whose classes rules filed', () => {
+    const ruled = storeView(STORE_MAP, DRIVE, VIEW_NAVIGATION);
+    expect(
+      [...ruled.entries.values()]
+        .filter((found) => found.target.kind === 'page')
+        .every((found) => found.class === ADMINS_CLASS),
+    ).toBe(true);
   });
 });
