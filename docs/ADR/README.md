@@ -111,5 +111,9 @@ Rejected
   ADR-009 in part and amends ADR-040; amended by ADR-053.
 - ADR-058: AI Search indexes each section as an object of its own.
   Rejected after measuring a lower ranking on one corpus.
+- ADR-059: a reader reads the documents Google Drive lets them read.
+  Proposed; once accepted, supersedes ADR-039, ADR-045 and ADR-053 in part
+  and amends ADR-038 and ADR-041, in a store project that takes its access
+  from Drive.
 
 Create a new ADR by copying `000-template.md`.
