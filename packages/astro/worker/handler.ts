@@ -64,10 +64,16 @@ import {
   authorizationUrl,
   codeChallenge,
   exchangeCode,
+  type CodeExchange,
   SignInError,
   verifyIdToken,
   type GoogleKeys,
 } from './oidc.js';
+import {
+  driveTokenStore,
+  type DriveTokenStore,
+  type TokenNamespace,
+} from './drive-tokens.js';
 import {
   notInDirectoryPage,
   refusalPage,
@@ -205,6 +211,11 @@ export interface WorkerContext {
   readonly googleKeys: GoogleKeys;
   /** Structured events; never an address, a token or a document. */
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
+  /**
+   * Where readers' Drive tokens are kept, when Drive decides who reads each
+   * document (ADR-059): the environment's state namespace.
+   */
+  readonly driveTokens?: TokenNamespace | undefined;
   /** Present when the deployment runs the MCP server and has its bindings. */
   readonly agents?: AgentContext | undefined;
   readonly state?: StateContext | undefined;
@@ -225,6 +236,12 @@ export interface WorkerContext {
    * it the write runs on, unawaited.
    */
   readonly schedule?: ((write: Promise<void>) => void) | undefined;
+}
+
+/** `make`, run at most once, on the first call. */
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
+  return () => (made ??= make());
 }
 
 function cookies(request: Request): Map<string, string> {
@@ -267,9 +284,27 @@ interface Gate {
   readonly transaction: SealKeys;
   readonly clientId: string;
   readonly clientSecret: string;
+  /**
+   * Readers' Drive tokens, when Drive decides who reads (ADR-059) and the
+   * deployment binds where they are kept; opened once, when first needed.
+   */
+  readonly driveTokens: (() => Promise<DriveTokenStore>) | undefined;
 }
 
-async function startSignIn(gate: Gate, url: URL): Promise<Response> {
+/** How a sign-in asks Google about Drive, when Drive decides who reads. */
+interface DriveRequest {
+  readonly consent: boolean;
+  readonly loginHint?: string;
+}
+
+async function startSignIn(
+  gate: Gate,
+  url: URL,
+  // Without a place to keep the token, asking for consent would be in vain.
+  drive: DriveRequest | undefined = gate.driveTokens
+    ? { consent: false }
+    : undefined,
+): Promise<Response> {
   const { map } = gate.context;
   const state = randomToken();
   const nonce = randomToken();
@@ -282,6 +317,7 @@ async function startSignIn(gate: Gate, url: URL): Promise<Response> {
     nonce,
     verifier,
     back,
+    ...(drive?.consent ? { consent: true } : {}),
   });
   const domains = map.site.workspaceDomains;
   return redirect(
@@ -292,6 +328,7 @@ async function startSignIn(gate: Gate, url: URL): Promise<Response> {
       nonce,
       challenge: await codeChallenge(verifier),
       domainHint: domains.length === 1 ? domains[0] : undefined,
+      ...(drive ? { drive } : {}),
     }),
     302,
     [
@@ -302,6 +339,48 @@ async function startSignIn(gate: Gate, url: URL): Promise<Response> {
       ),
     ],
   );
+}
+
+/**
+ * Keeps the reader's Drive token when Drive decides who reads (ADR-059).
+ * `consent` when Google gave no refresh token, none is kept for the person,
+ * and the sign-in has not asked for consent yet: it is asked once. A
+ * person who refused the scope, or a token that cannot be kept, still signs
+ * in, and reads no document until a later sign-in keeps one.
+ */
+async function keepDriveToken(
+  gate: Gate,
+  sub: string,
+  exchange: CodeExchange,
+  consentAsked: boolean,
+): Promise<'kept' | 'consent' | 'none'> {
+  const { log } = gate.context;
+  if (!exchange.driveGranted) {
+    log({ event: 'drive-scope-refused' });
+    return 'none';
+  }
+  if (gate.driveTokens === undefined) {
+    log({ event: 'drive-token-not-kept', reason: 'no state namespace' });
+    return 'none';
+  }
+  try {
+    const tokens = await gate.driveTokens();
+    if (exchange.refreshToken !== undefined) {
+      await tokens.put(sub, exchange.refreshToken);
+      return 'kept';
+    }
+    if ((await tokens.get(sub)) !== undefined) {
+      return 'kept';
+    }
+  } catch {
+    log({ event: 'drive-token-not-kept', reason: 'state namespace failed' });
+    return 'none';
+  }
+  if (consentAsked) {
+    log({ event: 'drive-token-not-kept', reason: 'no refresh token' });
+    return 'none';
+  }
+  return 'consent';
 }
 
 async function finishSignIn(
@@ -357,7 +436,7 @@ async function finishSignIn(
     );
   }
   try {
-    const token = await exchangeCode({
+    const exchange = await exchangeCode({
       fetch: gate.context.fetch,
       clientId: gate.clientId,
       clientSecret: gate.clientSecret,
@@ -365,7 +444,7 @@ async function finishSignIn(
       code,
       verifier: transaction.verifier,
     });
-    const who = await verifyIdToken(token, {
+    const who = await verifyIdToken(exchange.idToken, {
       keys: gate.context.googleKeys,
       clientId: gate.clientId,
       nonce: transaction.nonce,
@@ -380,6 +459,26 @@ async function finishSignIn(
     if (person === 'not-in-directory') {
       log({ event: 'sign-in-refused', reason: 'not in the directory' });
       return ending(notInDirectoryPage(site));
+    }
+    if (
+      map.site.driveAccess === true &&
+      (await keepDriveToken(
+        gate,
+        who.sub,
+        exchange,
+        transaction.consent === true,
+      )) === 'consent'
+    ) {
+      // Google keeps one refresh token per grant: ask for consent once more,
+      // for the account just verified, and come back to the same place.
+      const again = new URL('/auth/sign-in', gate.origin);
+      again.searchParams.set('return', String(transaction.back ?? '/'));
+      return ending(
+        await startSignIn(gate, again, {
+          consent: true,
+          loginHint: who.email,
+        }),
+      );
     }
     const seconds = Math.floor(gate.now / 1000);
     const session = await seal(gate.session, {
@@ -704,6 +803,16 @@ async function route(
     ),
     clientId: googleClientId,
     clientSecret: googleClientSecret,
+    driveTokens:
+      map.site.driveAccess === true && context.driveTokens !== undefined
+        ? once(() =>
+            driveTokenStore(
+              context.driveTokens as TokenNamespace,
+              sessionSecret,
+              context.secrets.previousSessionSecret,
+            ),
+          )
+        : undefined,
   };
 
   if (agents && agentMethods) {

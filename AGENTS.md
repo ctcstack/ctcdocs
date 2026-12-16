@@ -74,6 +74,9 @@ library, the adapter and that step, and nothing else.
   never changes one. Its state is the directory snapshot, the groups' pins and
   the machine keys in KV and, when the MCP server is on (ADR-041), the OAuth
   library's records in the same namespace, under prefixes of its own, and,
+  when Drive decides who reads (ADR-059), each reader's Drive refresh token,
+  encrypted, under a prefix of its own and deleted once the directory no
+  longer lists them as active, and,
   in a Git project, a copy of each
   document's Markdown in R2, which AI Search indexes, beside a marker of the
   build it holds; a store project's index reads the `md/` objects of its
@@ -137,6 +140,9 @@ in the browser suite is a hard constraint on every visual change.
   its key lives only in the directory Worker's secret. A store project's
   publisher reads Drive and the directory as one service account, given
   both read-only roles, whose key lives only in the publisher's secret.
+  When Drive decides who reads (ADR-059), each reader grants the site
+  Drive's metadata scope alone, and their refresh token is kept only
+  encrypted, in the site's state namespace.
 - Do not log document bodies, tokens, private keys, service account JSON,
   sensitive URLs, or a reader's address, ID or group membership.
 - The Worker fails closed. A missing secret, snapshot or map entry admits no

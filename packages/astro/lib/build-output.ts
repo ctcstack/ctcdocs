@@ -552,6 +552,7 @@ export async function writeBuildOutput({
         ),
       ),
       workspaceDomains: site.signIn?.workspaceDomains ?? [],
+      ...(site.access?.source === 'drive' ? { driveAccess: true } : {}),
       title: site.brand.siteTitle,
       description: site.brand.siteDescription,
       // Served before sign-in, and named by the MCP server (ADR-052).

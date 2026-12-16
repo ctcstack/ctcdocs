@@ -7,6 +7,7 @@
  * issuer, its audience, its age, its nonce, a verified address, and a
  * Workspace domain the deployment accepts.
  */
+import { DRIVE_SCOPE } from './drive-tokens.js';
 import { base64url, fromBase64url } from './seal.js';
 
 const GOOGLE = {
@@ -40,21 +41,40 @@ export function authorizationUrl(options: {
   challenge: string;
   /** Google's account chooser narrows to this domain; a hint, not a check. */
   domainHint: string | undefined;
+  /**
+   * When Drive decides who reads (ADR-059): ask for Drive's metadata with
+   * offline access as well. Google returns a refresh token only when the
+   * person consents, so `consent` asks again, for the account `loginHint`
+   * names, when the Worker holds no token for them.
+   */
+  drive?: { readonly consent: boolean; readonly loginHint?: string };
 }): string {
+  const { drive } = options;
   const url = new URL(GOOGLE.authorization);
   url.search = new URLSearchParams({
     client_id: options.clientId,
     redirect_uri: options.redirectUri,
     response_type: 'code',
-    scope: 'openid email',
+    scope: drive ? `openid email ${DRIVE_SCOPE}` : 'openid email',
     state: options.state,
     nonce: options.nonce,
     code_challenge: options.challenge,
     code_challenge_method: 'S256',
-    prompt: 'select_account',
+    prompt: drive?.consent ? 'consent' : 'select_account',
+    ...(drive ? { access_type: 'offline' } : {}),
+    ...(drive?.loginHint ? { login_hint: drive.loginHint } : {}),
     ...(options.domainHint ? { hd: options.domainHint } : {}),
   }).toString();
   return url.toString();
+}
+
+/** What Google's token endpoint answers a sign-in code with. */
+export interface CodeExchange {
+  readonly idToken: string;
+  /** Returned only when the person consented to offline access. */
+  readonly refreshToken?: string;
+  /** Whether the person granted Drive's metadata scope. */
+  readonly driveGranted: boolean;
 }
 
 export async function exchangeCode(options: {
@@ -64,7 +84,7 @@ export async function exchangeCode(options: {
   redirectUri: string;
   code: string;
   verifier: string;
-}): Promise<string> {
+}): Promise<CodeExchange> {
   const response = await options.fetch(GOOGLE.token, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -79,6 +99,8 @@ export async function exchangeCode(options: {
   });
   const body = (await response.json().catch(() => ({}))) as {
     id_token?: unknown;
+    refresh_token?: unknown;
+    scope?: unknown;
     error?: unknown;
   };
   if (!response.ok || typeof body.id_token !== 'string') {
@@ -86,7 +108,14 @@ export async function exchangeCode(options: {
       `Google refused the sign-in code (${typeof body.error === 'string' ? body.error : response.status}).`,
     );
   }
-  return body.id_token;
+  const scopes = typeof body.scope === 'string' ? body.scope.split(' ') : [];
+  return {
+    idToken: body.id_token,
+    ...(typeof body.refresh_token === 'string' && body.refresh_token !== ''
+      ? { refreshToken: body.refresh_token }
+      : {}),
+    driveGranted: scopes.includes(DRIVE_SCOPE),
+  };
 }
 
 interface Jwk extends JsonWebKey {

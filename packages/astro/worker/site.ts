@@ -18,6 +18,7 @@
 import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
+import type { TokenNamespace } from './drive-tokens.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
 import {
   gitCatalog,
@@ -69,7 +70,12 @@ interface AiSearch {
 
 export interface SiteEnv {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
-  readonly KB_STATE: { get(key: string, type: 'json'): Promise<unknown> };
+  readonly KB_STATE: {
+    get(key: string, type: 'json' | 'text'): Promise<unknown>;
+    /** Written to only for readers' Drive tokens (ADR-059). */
+    put?(key: string, value: string): Promise<void>;
+    delete?(key: string): Promise<void>;
+  };
   /**
    * Bound only by a local run (`ctcdocs-store-dev`), whose state namespace
    * is the environment's own, read remotely: the OAuth library's records
@@ -96,6 +102,24 @@ export interface SiteEnv {
 }
 
 const accessMap: AccessMapFile = builtMap;
+
+/** The state namespace as readers' Drive tokens use it, if it can write. */
+function driveTokenNamespace(
+  state: SiteEnv['KB_STATE'],
+): TokenNamespace | undefined {
+  const { put, delete: remove } = state;
+  if (put === undefined || remove === undefined) {
+    return undefined;
+  }
+  return {
+    get: async (key) => {
+      const value = await state.get(key, 'text');
+      return typeof value === 'string' ? value : null;
+    },
+    put: (key, value) => put.call(state, key, value),
+    delete: (key) => remove.call(state, key),
+  };
+}
 
 /** The snapshot and the machine keys are read at most once a minute per isolate. */
 const STATE_CACHE_MS = 60_000;
@@ -265,6 +289,9 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
         now: () => Date.now(),
         googleKeys,
         log,
+        driveTokens: accessMap.site.driveAccess
+          ? driveTokenNamespace(env.KB_STATE)
+          : undefined,
         agents: agentsFor(env, ctx, store),
         state: env.KB_STATE_DB
           ? {

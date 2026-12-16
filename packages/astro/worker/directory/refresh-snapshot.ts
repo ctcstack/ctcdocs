@@ -8,6 +8,7 @@
  * publisher runs it on the probe's (ADR-053). Either holds the key, and
  * neither answers readers.
  */
+import { DRIVE_TOKEN_PREFIX, driveTokenKey } from '../drive-tokens.js';
 import type { AccessMapFile } from '../access-map.js';
 import {
   isSnapshot,
@@ -31,6 +32,50 @@ export interface SnapshotNamespace {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
+  /** KV's listing, used to forget departed readers' Drive tokens. */
+  list?(options: { prefix: string; cursor?: string }): Promise<{
+    keys: readonly { name: string }[];
+    list_complete: boolean;
+    cursor?: string;
+  }>;
+}
+
+/**
+ * Deletes the Drive token of every person the snapshot no longer lists as
+ * active (ADR-059), and returns how many it deleted. Tokens are kept under
+ * digests, so the active people's keys are worked out and every other key
+ * under the prefix goes.
+ */
+export async function forgetDepartedTokens(
+  state: SnapshotNamespace,
+  users: Readonly<Record<string, boolean>>,
+): Promise<number> {
+  if (state.list === undefined) {
+    return 0;
+  }
+  const keep = new Set(
+    await Promise.all(
+      Object.entries(users)
+        .filter(([, active]) => active)
+        .map(([sub]) => driveTokenKey(sub)),
+    ),
+  );
+  let deleted = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await state.list({
+      prefix: DRIVE_TOKEN_PREFIX,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const { name } of page.keys) {
+      if (!keep.has(name)) {
+        await state.delete(name);
+        deleted += 1;
+      }
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor !== undefined);
+  return deleted;
 }
 
 /** Where the Google ID first seen for each named group is kept. */
@@ -82,10 +127,16 @@ export async function refreshSnapshot({
       return;
     }
     await state.put(PINS_KEY, JSON.stringify(nextPins));
-    await state.put(SNAPSHOT_KEY, JSON.stringify(snapshotOf(read, now)));
+    const written = snapshotOf(read, now);
+    await state.put(SNAPSHOT_KEY, JSON.stringify(written));
     if (acceptNext) {
       await state.delete(ACCEPT_NEXT_KEY);
     }
+    // Only after a reading the checks above accepted.
+    const forgotten =
+      map.site.driveAccess === true
+        ? await forgetDepartedTokens(state, written.users)
+        : 0;
     console.log(
       JSON.stringify({
         event: 'directory-refreshed',
@@ -97,6 +148,7 @@ export async function refreshSnapshot({
           return reason ? [{ group: index, reason }] : [];
         }),
         ...(acceptNext ? { accepted: true } : {}),
+        ...(forgotten > 0 ? { driveTokensForgotten: forgotten } : {}),
         milliseconds: Date.now() - started,
       }),
     );
