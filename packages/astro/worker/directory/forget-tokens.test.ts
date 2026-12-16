@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { driveTokenKey, DRIVE_TOKEN_PREFIX } from '../drive-tokens.js';
 import {
+  FORGET_PER_RUN,
   forgetDepartedTokens,
   type SnapshotNamespace,
 } from './refresh-snapshot.js';
@@ -57,6 +58,16 @@ describe('forgetting departed readers’ Drive tokens (ADR-059)', () => {
       [await driveTokenKey('active-1'), await driveTokenKey('active-2')].sort(),
     );
     expect(state.values.has('directory-snapshot')).toBe(true);
+  });
+
+  it('deletes at most its share a run, and the rest on the next', async () => {
+    const state = memory(1000);
+    for (let index = 0; index < FORGET_PER_RUN + 3; index += 1) {
+      state.values.set(await driveTokenKey(`gone-${index}`), 'sealed');
+    }
+    expect(await forgetDepartedTokens(state, {})).toBe(FORGET_PER_RUN);
+    expect(await forgetDepartedTokens(state, {})).toBe(3);
+    expect(state.values.size).toBe(0);
   });
 
   it('deletes nothing where the namespace cannot list', async () => {

@@ -1112,6 +1112,42 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
     }
   });
 
+  it('clears the first transaction and keeps the return path safe through the consent leg', async () => {
+    const { callback } = await signInWith(
+      () => ({ scope: `openid email ${DRIVE}` }),
+      memory(),
+      '/auth/sign-in?return=//evil.example/x',
+    );
+    const cookies = callback.headers.getSetCookie();
+    expect(
+      cookies.filter((value) => value.startsWith('__Host-kb-sign-in-')),
+    ).toHaveLength(2);
+    expect(cookies.some((value) => /Max-Age=0/u.test(value))).toBe(true);
+    expect(JSON.stringify(cookies)).not.toContain('evil.example');
+    const again = new URL(callback.headers.get('Location') ?? '');
+    expect(again.searchParams.get('prompt')).toBe('consent');
+  });
+
+  it('signs a reader in, keeping nothing, when the state namespace fails', async () => {
+    const broken = {
+      ...memory(),
+      put: async () => {
+        throw new Error('KV down');
+      },
+    };
+    const { callback, gate } = await signInWith(
+      () => ({ refresh_token: 'refresh-1', scope: `openid email ${DRIVE}` }),
+      broken,
+    );
+    expect(callback.headers.get('Location')).toBe('/team/plan/');
+    expect(callback.headers.getSetCookie()[0]).toMatch(/^__Host-kb-session=/u);
+    expect(gate.events).toContainEqual({
+      event: 'drive-token-not-kept',
+      reason: 'state namespace failed',
+    });
+    expect(JSON.stringify(gate.events)).not.toContain('KV down');
+  });
+
   it('signs in without asking again when a token is already kept', async () => {
     const tokens = memory();
     await signInWith(

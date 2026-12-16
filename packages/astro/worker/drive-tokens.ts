@@ -8,7 +8,8 @@
  * environment's session secret for this purpose alone, with the record's
  * KV key as additional data, so a record moved to another person's key does
  * not open. The previous secret still opens a record while a new one rolls
- * out; a record neither opens is no token at all.
+ * out, and the record is sealed again under the new one when it is read; a
+ * record neither opens is no token at all.
  *
  * Nothing here logs a token, a `sub` or an address. Web-standard only.
  */
@@ -34,6 +35,31 @@ export interface TokenNamespace {
   get(key: string): Promise<string | null>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
+}
+
+/** A KV namespace as Workers bind it, read as text. */
+export interface KeyValueNamespace {
+  get(key: string, type: 'text'): Promise<unknown>;
+  put?(key: string, value: string): Promise<void>;
+  delete?(key: string): Promise<void>;
+}
+
+/** `kv` as the store uses it, or `undefined` when it cannot write. */
+export function tokenNamespace(
+  kv: KeyValueNamespace,
+): TokenNamespace | undefined {
+  const { put, delete: remove } = kv;
+  if (put === undefined || remove === undefined) {
+    return undefined;
+  }
+  return {
+    get: async (key) => {
+      const value = await kv.get(key, 'text');
+      return typeof value === 'string' ? value : null;
+    },
+    put: (key, value) => put.call(kv, key, value),
+    delete: (key) => remove.call(kv, key),
+  };
 }
 
 export interface DriveTokenStore {
@@ -126,7 +152,7 @@ export async function driveTokenStore(
 ): Promise<DriveTokenStore> {
   const current = await tokenKey(secret);
   const previous = previousSecret ? await tokenKey(previousSecret) : undefined;
-  return {
+  const store: DriveTokenStore = {
     async get(sub) {
       const name = await driveTokenKey(sub);
       const sealed = parseSealed(await namespace.get(name));
@@ -147,7 +173,16 @@ export async function driveTokenStore(
           fromBase64url(sealed.data),
         );
         const token = decoder.decode(plain);
-        return token.length > 0 ? token : undefined;
+        if (token.length === 0) {
+          return undefined;
+        }
+        if (opener !== current) {
+          // Sealed under the previous secret: seal it under the current one,
+          // so a second rotation does not lose it. A failed write is retried
+          // on the next read.
+          await store.put(sub, token).catch(() => undefined);
+        }
+        return token;
       } catch {
         return undefined;
       }
@@ -173,4 +208,5 @@ export async function driveTokenStore(
       await namespace.delete(await driveTokenKey(sub));
     },
   };
+  return store;
 }

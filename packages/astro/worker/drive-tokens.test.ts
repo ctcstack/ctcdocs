@@ -4,6 +4,7 @@ import {
   DRIVE_TOKEN_PREFIX,
   driveTokenKey,
   driveTokenStore,
+  tokenNamespace,
   type TokenNamespace,
 } from './drive-tokens.js';
 
@@ -57,9 +58,14 @@ describe('readers’ Drive tokens (ADR-059)', () => {
     expect(
       await (await driveTokenStore(namespace, NEXT, SECRET)).get('sub-1'),
     ).toBe('kept');
-    expect(await (await driveTokenStore(namespace, NEXT)).get('sub-1')).toBe(
-      undefined,
-    );
+    expect(
+      await (
+        await driveTokenStore(
+          namespace,
+          'an-unrelated-secret-of-thirty-two-characters-or-more',
+        )
+      ).get('sub-1'),
+    ).toBeUndefined();
   });
 
   it('opens nothing from a record that is not one, and forgets on delete', async () => {
@@ -70,6 +76,53 @@ describe('readers’ Drive tokens (ADR-059)', () => {
     await store.put('sub-1', 'token');
     await store.delete('sub-1');
     expect(namespace.values.size).toBe(0);
+  });
+
+  it('seals a record again under the current secret when the previous one opens it', async () => {
+    const namespace = memory();
+    await (await driveTokenStore(namespace, SECRET)).put('sub-1', 'kept');
+    await (await driveTokenStore(namespace, NEXT, SECRET)).get('sub-1');
+    // A second rotation: the old secret is gone, the record still opens.
+    const third = 'a-third-session-secret-of-thirty-two-characters-or-more';
+    expect(
+      await (await driveTokenStore(namespace, third, NEXT)).get('sub-1'),
+    ).toBe('kept');
+  });
+
+  it('reads a Workers KV binding as text, keeping its `this`, and refuses one that cannot write', async () => {
+    const values = new Map<string, string>();
+    const calls: string[] = [];
+    const kv = {
+      values,
+      async get(
+        this: { values: Map<string, string> },
+        key: string,
+        type: 'text',
+      ) {
+        calls.push(type);
+        return this.values.get(key) ?? null;
+      },
+      async put(
+        this: { values: Map<string, string> },
+        key: string,
+        value: string,
+      ) {
+        this.values.set(key, value);
+      },
+      async delete(this: { values: Map<string, string> }, key: string) {
+        this.values.delete(key);
+      },
+    };
+    const namespace = tokenNamespace(kv);
+    expect(namespace).toBeDefined();
+    const store = await driveTokenStore(namespace as TokenNamespace, SECRET);
+    await store.put('sub-1', 'token');
+    expect(await store.get('sub-1')).toBe('token');
+    expect(calls).toEqual(['text']);
+    await store.delete('sub-1');
+    expect(values.size).toBe(0);
+
+    expect(tokenNamespace({ get: async () => null })).toBeUndefined();
   });
 
   it('refuses a guessable secret', async () => {

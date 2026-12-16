@@ -42,10 +42,17 @@ export interface SnapshotNamespace {
 
 /**
  * Deletes the Drive token of every person the snapshot no longer lists as
- * active (ADR-059), and returns how many it deleted. Tokens are kept under
+ * active (ADR-059), at most `FORGET_PER_RUN` a run, and returns how many it
+ * deleted. Tokens are kept under
  * digests, so the active people's keys are worked out and every other key
  * under the prefix goes.
  */
+/**
+ * Deletes one run makes at most, within KV's operations per invocation; the
+ * rest go on the next runs.
+ */
+export const FORGET_PER_RUN = 500;
+
 export async function forgetDepartedTokens(
   state: SnapshotNamespace,
   users: Readonly<Record<string, boolean>>,
@@ -67,14 +74,14 @@ export async function forgetDepartedTokens(
       prefix: DRIVE_TOKEN_PREFIX,
       ...(cursor === undefined ? {} : { cursor }),
     });
-    for (const { name } of page.keys) {
-      if (!keep.has(name)) {
-        await state.delete(name);
-        deleted += 1;
-      }
-    }
+    const departed = page.keys
+      .map(({ name }) => name)
+      .filter((name) => !keep.has(name))
+      .slice(0, FORGET_PER_RUN - deleted);
+    await Promise.all(departed.map((name) => state.delete(name)));
+    deleted += departed.length;
     cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor !== undefined);
+  } while (cursor !== undefined && deleted < FORGET_PER_RUN);
   return deleted;
 }
 
@@ -132,11 +139,16 @@ export async function refreshSnapshot({
     if (acceptNext) {
       await state.delete(ACCEPT_NEXT_KEY);
     }
-    // Only after a reading the checks above accepted.
-    const forgotten =
-      map.site.driveAccess === true
-        ? await forgetDepartedTokens(state, written.users)
-        : 0;
+    // Only after a reading the checks above accepted; a failure here is not
+    // the refresh's, which has written its snapshot.
+    let forgotten = 0;
+    if (map.site.driveAccess === true) {
+      try {
+        forgotten = await forgetDepartedTokens(state, written.users);
+      } catch {
+        console.error(JSON.stringify({ event: 'drive-tokens-forget-failed' }));
+      }
+    }
     console.log(
       JSON.stringify({
         event: 'directory-refreshed',

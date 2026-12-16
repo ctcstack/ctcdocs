@@ -18,7 +18,7 @@
 import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
-import type { TokenNamespace } from './drive-tokens.js';
+import { tokenNamespace, type KeyValueNamespace } from './drive-tokens.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
 import {
   gitCatalog,
@@ -79,7 +79,7 @@ export interface SiteEnv {
   /**
    * Bound only by a local run (`ctcdocs-store-dev`), whose state namespace
    * is the environment's own, read remotely: the OAuth library's records
-   * then stay on the machine. A deployment binds none, and validation
+   * and readers' Drive tokens then stay on the machine. A deployment binds none, and validation
    * refuses one.
    */
   readonly OAUTH_KV?: unknown;
@@ -102,24 +102,6 @@ export interface SiteEnv {
 }
 
 const accessMap: AccessMapFile = builtMap;
-
-/** The state namespace as readers' Drive tokens use it, if it can write. */
-function driveTokenNamespace(
-  state: SiteEnv['KB_STATE'],
-): TokenNamespace | undefined {
-  const { put, delete: remove } = state;
-  if (put === undefined || remove === undefined) {
-    return undefined;
-  }
-  return {
-    get: async (key) => {
-      const value = await state.get(key, 'text');
-      return typeof value === 'string' ? value : null;
-    },
-    put: (key, value) => put.call(state, key, value),
-    delete: (key) => remove.call(state, key),
-  };
-}
 
 /** The snapshot and the machine keys are read at most once a minute per isolate. */
 const STATE_CACHE_MS = 60_000;
@@ -289,8 +271,12 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
         now: () => Date.now(),
         googleKeys,
         log,
+        // A local run binds the environment's namespace remotely, and a
+        // namespace of its own as OAUTH_KV: tokens it is given stay there.
         driveTokens: accessMap.site.driveAccess
-          ? driveTokenNamespace(env.KB_STATE)
+          ? tokenNamespace(
+              (env.OAUTH_KV as KeyValueNamespace | undefined) ?? env.KB_STATE,
+            )
           : undefined,
         agents: agentsFor(env, ctx, store),
         state: env.KB_STATE_DB

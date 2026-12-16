@@ -355,12 +355,13 @@ async function keepDriveToken(
   consentAsked: boolean,
 ): Promise<'kept' | 'consent' | 'none'> {
   const { log } = gate.context;
-  if (!exchange.driveGranted) {
-    log({ event: 'drive-scope-refused' });
+  if (gate.driveTokens === undefined) {
+    // The sign-in asked for no Drive scope: there is nowhere to keep it.
+    log({ event: 'drive-token-not-kept', reason: 'no state namespace' });
     return 'none';
   }
-  if (gate.driveTokens === undefined) {
-    log({ event: 'drive-token-not-kept', reason: 'no state namespace' });
+  if (!exchange.driveGranted) {
+    log({ event: 'drive-scope-refused' });
     return 'none';
   }
   try {
