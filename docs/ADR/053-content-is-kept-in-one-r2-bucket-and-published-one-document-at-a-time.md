@@ -108,6 +108,9 @@
   store runs its probe on that cron; and the OAuth library keeps its
   records in the state namespace, so no project binds a namespace of its
   own for them.
+- Amended by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a project that takes its access from Drive:
+  each document is a class of its own, and the caches kept per set of
+  classes are bounded
 - Date: 2026-12-07
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the

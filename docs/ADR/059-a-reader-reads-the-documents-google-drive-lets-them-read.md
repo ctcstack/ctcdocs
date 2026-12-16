@@ -1,10 +1,10 @@
 # ADR-059: A reader reads the documents Google Drive lets them read
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-16
 - Owners: CTCStack
-- Supersedes: once accepted, in a store project that takes its access from
-  Drive: ADR-039's rules, classes, readers history and admin reading;
+- Supersedes: in a store project that takes its access from Drive:
+  ADR-039's rules, classes, readers history and admin reading;
   ADR-045's access review; and ADR-053's classes and its navigation kept
   per set of classes. Amends ADR-038: the sign-in asks for one more scope
   and the Worker keeps a token per reader; and ADR-041: a grant reads with

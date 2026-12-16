@@ -1,6 +1,8 @@
 # ADR-045: An access review page shows admins who may read each folder
 
 - Status: Proposed
+- Set aside by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a store project that takes its access from
+  Drive, whose publisher cannot read permissions
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-037 and ADR-011 in part, once accepted: status colors are
