@@ -120,9 +120,11 @@ for what it could not settle. Asking for each file, rather than listing
 the drive, answers the same way for every reader, member of the shared
 drive or not.
 
-**The set is kept by reader, for ten minutes.** It holds short IDs and the
-time it was checked, under a digest of the reader's `sub`, in the isolate's
-memory and the Cache API; never in KV, D1 or a log. A document the map
+**The set is kept by reader, for ten minutes.** It holds Google file IDs,
+never short IDs, which name a file only within one map while the Cache API
+is shared by every Worker of the zone, and the time it was checked, under a
+digest of the reader's `sub`, in the isolate's memory and the Cache API;
+never in KV, D1 or a log. A document the map
 lists and the set has not seen, such as one just published, is checked on
 its own, so a publish does not make every reader wait for a full check. A
 set older than ten minutes is checked again whole. The Cache API is per

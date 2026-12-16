@@ -40,9 +40,13 @@ const encoder = new TextEncoder();
 export interface DriveSet {
   /** When the set was last asked whole, in milliseconds. */
   readonly checkedAt: number;
-  /** Short IDs Drive answered `200` for. */
+  /**
+   * Google file IDs Drive answered `200` for. Never short IDs: a short ID
+   * names a file only within one map, and the cache is shared by every
+   * Worker of the zone, while Drive's answer holds for the file anywhere.
+   */
   readonly readable: readonly string[];
-  /** Short IDs Drive settled, either way. */
+  /** Google file IDs Drive settled, either way. */
   readonly settled: readonly string[];
 }
 
@@ -140,6 +144,14 @@ let accessTokens = new Bounded<{ token: string; until: number }>(READERS_KEPT);
 let failures = new Bounded<number>(READERS_KEPT);
 /** A check under way for a reader, shared by the requests that wait for it. */
 const checking = new Map<string, Promise<DriveAccess>>();
+
+/**
+ * Forgets that a reader's last check failed: they just signed in and kept
+ * a token, so the next request asks Drive again.
+ */
+export async function forgetDriveFailure(sub: string): Promise<void> {
+  failures.delete(await readerKey(sub));
+}
 
 /** Forgets every reader's set and token: for tests. */
 export function forgetDriveSets(): void {
@@ -253,29 +265,25 @@ export function batchStatuses(
   return statuses;
 }
 
-/** Asks Drive about `shortIds`: the readable and the settled among them. */
+/** Asks Drive about `fileIds`: the readable and the settled among them. */
 async function askDrive(
-  shortIds: readonly string[],
+  fileIds: readonly string[],
   token: string,
   options: DriveAccessOptions,
 ): Promise<{ readable: string[]; settled: string[]; refused: boolean }> {
   const chunks: string[][] = [];
-  for (let start = 0; start < shortIds.length; start += BATCH_SIZE) {
-    chunks.push(shortIds.slice(start, start + BATCH_SIZE));
+  for (let start = 0; start < fileIds.length; start += BATCH_SIZE) {
+    chunks.push(fileIds.slice(start, start + BATCH_SIZE));
   }
   const readable: string[] = [];
   const settled: string[] = [];
   let refused = false;
   const askChunk = async (chunk: readonly string[]) => {
-    // A document without a Google ID would make the call a listing.
-    if (chunk.some((shortId) => !options.files.get(shortId))) {
-      return;
-    }
     const boundary = `ctcdocs-${crypto.randomUUID()}`;
     const body = `${chunk
       .map(
-        (shortId, position) =>
-          `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <${position}>\r\n\r\nGET /drive/v3/files/${encodeURIComponent(options.files.get(shortId) ?? '')}?fields=id&supportsAllDrives=true\r\n\r\n`,
+        (fileId, position) =>
+          `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <${position}>\r\n\r\nGET /drive/v3/files/${encodeURIComponent(fileId)}?fields=id&supportsAllDrives=true\r\n\r\n`,
       )
       .join('')}--${boundary}--\r\n`;
     let response: Response;
@@ -302,13 +310,13 @@ async function askDrive(
       await response.text(),
       response.headers.get('Content-Type'),
     );
-    chunk.forEach((shortId, position) => {
+    chunk.forEach((fileId, position) => {
       const status = statuses.get(position);
       if (status === 200) {
-        readable.push(shortId);
-        settled.push(shortId);
+        readable.push(fileId);
+        settled.push(fileId);
       } else if (status === 404) {
-        settled.push(shortId);
+        settled.push(fileId);
       } else if (status === 401) {
         refused = true;
       }
@@ -336,18 +344,39 @@ async function check(
   options: DriveAccessOptions,
 ): Promise<DriveAccess> {
   const { now, files } = options;
+  // A document without a Google ID would make its call a listing.
+  const wanted = new Set([...files.values()].filter((fileId) => fileId !== ''));
+  if (wanted.size === 0) {
+    // Nothing for Drive to decide: no need to ask Google anything.
+    return { kind: 'checked', readable: new Set() };
+  }
+  const readableOf = (readable: readonly string[]): DriveAccess => {
+    const open = new Set(readable);
+    return {
+      kind: 'checked',
+      readable: new Set(
+        [...files].flatMap(([shortId, fileId]) =>
+          open.has(fileId) ? [shortId] : [],
+        ),
+      ),
+    };
+  };
   let set =
     sets.get(key) ?? (await options.cache?.get(key).catch(() => undefined));
   if (set !== undefined && now - set.checkedAt >= DRIVE_SET_MS) {
     set = undefined;
   }
+  // Drive just failed for this reader: do not ask again on every request,
+  // and answer the fresh set, if there is one, meanwhile.
+  const failedUntil = failures.get(key);
+  if (failedUntil !== undefined && failedUntil > now) {
+    return set === undefined ? { kind: 'failed' } : readableOf(set.readable);
+  }
   const settled = new Set(set?.settled ?? []);
-  const unsettled = [...files.keys()].filter(
-    (shortId) => !settled.has(shortId),
-  );
+  const unsettled = [...wanted].filter((fileId) => !settled.has(fileId));
   if (set !== undefined && unsettled.length === 0) {
     sets.set(key, set);
-    return { kind: 'checked', readable: new Set(set.readable) };
+    return readableOf(set.readable);
   }
 
   let answer: Awaited<ReturnType<typeof askDrive>>;
@@ -355,10 +384,21 @@ async function check(
     let token = await accessToken(key, options);
     answer = await askDrive(unsettled, token, options);
     if (answer.refused) {
-      // The access token lapsed early: renew it once and ask again.
+      // The access token lapsed early: renew it once and ask again about
+      // what is still unsettled.
       accessTokens.delete(key);
       token = await accessToken(key, options);
-      answer = await askDrive(unsettled, token, options);
+      const done = new Set(answer.settled);
+      const again = await askDrive(
+        unsettled.filter((fileId) => !done.has(fileId)),
+        token,
+        options,
+      );
+      answer = {
+        readable: [...answer.readable, ...again.readable],
+        settled: [...answer.settled, ...again.settled],
+        refused: again.refused,
+      };
     }
   } catch (error) {
     if (error instanceof Refused) {
@@ -367,31 +407,30 @@ async function check(
       return { kind: 'no-token' };
     }
     options.log({ event: 'drive-check', outcome: 'failed' });
-    if (set === undefined) {
-      failures.set(key, now + FAILED_MS);
-      return { kind: 'failed' };
-    }
-    return { kind: 'checked', readable: new Set(set.readable) };
+    failures.set(key, now + FAILED_MS);
+    return set === undefined ? { kind: 'failed' } : readableOf(set.readable);
   }
-  if (
-    set === undefined &&
-    answer.settled.length === 0 &&
-    unsettled.length > 0
-  ) {
+  if (answer.settled.length === 0) {
+    // Drive settled nothing it was asked: a failure, whatever the set.
     options.log({ event: 'drive-check', outcome: 'failed' });
     failures.set(key, now + FAILED_MS);
-    return { kind: 'failed' };
+    return set === undefined ? { kind: 'failed' } : readableOf(set.readable);
   }
-  failures.delete(key);
+  if (answer.settled.length < unsettled.length) {
+    // Some left unsettled: asked again in half a minute, not on every request.
+    failures.set(key, now + FAILED_MS);
+  } else {
+    failures.delete(key);
+  }
 
   const next: DriveSet = {
     checkedAt: set?.checkedAt ?? now,
     readable: [...new Set([...(set?.readable ?? []), ...answer.readable])]
-      // A document the map no longer lists is no longer kept.
-      .filter((shortId) => files.has(shortId))
+      // A file the map no longer lists is no longer kept.
+      .filter((fileId) => wanted.has(fileId))
       .sort(),
     settled: [...new Set([...settled, ...answer.settled])]
-      .filter((shortId) => files.has(shortId))
+      .filter((fileId) => wanted.has(fileId))
       .sort(),
   };
   sets.set(key, next);
@@ -410,7 +449,7 @@ async function check(
     asked: unsettled.length,
     unsettled: unsettled.length - answer.settled.length,
   });
-  return { kind: 'checked', readable: new Set(next.readable) };
+  return readableOf(next.readable);
 }
 
 /** The documents Drive lets the reader open, as fresh as ten minutes. */
@@ -418,11 +457,6 @@ export async function driveAccess(
   options: DriveAccessOptions,
 ): Promise<DriveAccess> {
   const key = await readerKey(options.sub);
-  // Drive just failed for this reader: do not ask again on every request.
-  const failedUntil = failures.get(key);
-  if (failedUntil !== undefined && failedUntil > options.now) {
-    return { kind: 'failed' };
-  }
   const under = checking.get(key);
   if (under !== undefined) {
     return under;
@@ -431,5 +465,8 @@ export async function driveAccess(
     checking.delete(key);
   });
   checking.set(key, running);
+  // Other requests may wait for this check: it must outlive this request,
+  // which the reader may cancel by leaving the page.
+  options.schedule?.(running.then(() => undefined));
   return running;
 }

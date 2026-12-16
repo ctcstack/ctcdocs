@@ -174,6 +174,72 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
     expect(calls.token).toBe(2);
   });
 
+  it('makes one check for concurrent requests, kept alive past the request that started it', async () => {
+    const { fetcher, calls } = google({ readable: new Set(['g0']) });
+    const scheduled: Promise<void>[] = [];
+    const schedule = (write: Promise<void>) => {
+      scheduled.push(write);
+    };
+    const [first, second] = await Promise.all([
+      readableOf(options({ fetch: fetcher, schedule })),
+      readableOf(options({ fetch: fetcher, schedule })),
+    ]);
+    expect([first, second]).toEqual([['doc0'], ['doc0']]);
+    expect(calls.token).toBe(1);
+    expect(calls.batches).toBe(1);
+    expect(scheduled.length).toBeGreaterThan(0);
+  });
+
+  it('asks Google nothing when Drive decides no document', async () => {
+    const { fetcher, calls } = google({ readable: new Set() });
+    expect(
+      await readableOf(options({ fetch: fetcher, files: new Map() })),
+    ).toEqual([]);
+    expect(calls.token + calls.batches).toBe(0);
+  });
+
+  it('remembers a failed check of new documents, still answering the fresh set', async () => {
+    const up = google({ readable: new Set(['g0']) });
+    await readableOf(options({ fetch: up.fetcher }));
+    const down = google({ readable: new Set(['g0']), down: true });
+    for (const at of [1000, 2000, 3000]) {
+      expect(
+        await readableOf(
+          options({ fetch: down.fetcher, files: files(4), now: NOW + at }),
+        ),
+      ).toEqual(['doc0']);
+    }
+    expect(down.calls.batches).toBe(1);
+  });
+
+  it('admits nothing for a short ID another map gives to another file', async () => {
+    const shared = new Map<string, DriveSet>();
+    const cache = {
+      get: async (key: string) => shared.get(key),
+      put: async (key: string, set: DriveSet) => {
+        shared.set(key, set);
+      },
+    };
+    const first = google({ readable: new Set(['g0']) });
+    expect(await readableOf(options({ fetch: first.fetcher, cache }))).toEqual([
+      'doc0',
+    ]);
+    // Another deployment of the zone, where doc0 is a file the reader cannot open.
+    forgetDriveSets();
+    const other = google({ readable: new Set(['g0']) });
+    expect(
+      await readableOf(
+        options({
+          fetch: other.fetcher,
+          cache,
+          files: new Map([['doc0', 'other-file']]),
+          now: NOW + 1000,
+        }),
+      ),
+    ).toEqual([]);
+    expect(other.calls.asked.at(-1)).toEqual(['other-file']);
+  });
+
   it('asks in batches of 100, at most six at a time', async () => {
     const { fetcher, calls } = google({ readable: new Set(['g0', 'g999']) });
     expect(
@@ -205,13 +271,13 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
     expect(calls.asked.at(-1)).toHaveLength(4);
   });
 
-  it('asks again for what Drive did not settle', async () => {
+  it('asks again for what Drive did not settle, after half a minute', async () => {
     const { fetcher, calls } = google({
       readable: new Set(['g0', 'g1']),
       failing: new Set(['g1']),
     });
     expect(await readableOf(options({ fetch: fetcher }))).toEqual(['doc0']);
-    await readableOf(options({ fetch: fetcher, now: NOW + 1000 }));
+    await readableOf(options({ fetch: fetcher, now: NOW + 31_000 }));
     expect(calls.asked.at(-1)).toEqual(['g1']);
   });
 

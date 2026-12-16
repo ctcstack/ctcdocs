@@ -11,7 +11,7 @@
  * filled, never parsed: labels and addresses are written escaped, as text.
  * Web-standard only.
  */
-import { keep } from './bounded.js';
+import { keep, recall } from './bounded.js';
 import {
   NAVIGATION_TEMPLATE_TOKENS,
   navigationTemplate,
@@ -145,7 +145,7 @@ export function readerNavigation(
     byClasses = new Map();
     kept.set(view, byClasses);
   }
-  let found = byClasses.get(key);
+  let found = recall(byClasses, key);
   if (found === undefined) {
     const nodes = filtered(view.navigation, new Set(readable));
     found = { nodes, links: linksOf(nodes), hash: treeHash(nodes) };

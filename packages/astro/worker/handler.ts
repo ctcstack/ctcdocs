@@ -77,6 +77,7 @@ import {
 } from './drive-tokens.js';
 import {
   driveAccess,
+  forgetDriveFailure,
   type DriveAccess,
   type DriveSetCache,
 } from './drive-access.js';
@@ -384,6 +385,7 @@ async function keepDriveToken(
     const tokens = await gate.driveTokens();
     if (exchange.refreshToken !== undefined) {
       await tokens.put(sub, exchange.refreshToken);
+      await forgetDriveFailure(sub);
       return 'kept';
     }
     if ((await tokens.get(sub)) !== undefined) {
@@ -657,6 +659,9 @@ type Identified = Reader | 'no-directory' | 'not-in-directory' | undefined;
 const DRIVE_GROUP = driveReader('');
 const driveGroup = driveReader;
 
+/** Whether this isolate has said its deployment keeps no Drive tokens. */
+let notConfiguredLogged = false;
+
 const DRIVE_UNREACHABLE =
   'Google Drive could not be asked which documents you can open. Try again in a minute.';
 
@@ -671,12 +676,16 @@ async function readerDriveAccess(
   const { context } = gate;
   if (gate.driveTokens === undefined || context.store === undefined) {
     // A deployment that cannot keep tokens: signing in again would not help.
-    context.log({ event: 'drive-check', outcome: 'not-configured' });
+    if (!notConfiguredLogged) {
+      notConfiguredLogged = true;
+      context.log({ event: 'drive-check', outcome: 'not-configured' });
+    }
     return { kind: 'failed' };
   }
   try {
     const files = await context.store.driveFiles();
     if (files === undefined) {
+      context.log({ event: 'drive-check', outcome: 'store-unavailable' });
       return { kind: 'failed' };
     }
     return await driveAccess({
@@ -942,7 +951,9 @@ async function route(
     // A stale snapshot refuses every Drive class; the site's own assets
     // need no Drive.
     !stale &&
-    !(checked !== undefined && map.files[checked] === PLATFORM_FILE)
+    // A path that is not one answers 400 below, without Drive.
+    checked !== undefined &&
+    map.files[checked] !== PLATFORM_FILE
   ) {
     const drive = await readerDriveAccess(gate, reader.sub);
     if (drive.kind === 'checked') {
@@ -950,8 +961,9 @@ async function route(
         ...reader,
         groups: [...reader.groups, ...[...drive.readable].map(driveGroup)],
       };
-    } else if (isNavigation(request)) {
-      // The reader reads no document: say why rather than list nothing.
+    } else if (isNavigation(request) && !isAdmin(map, reader)) {
+      // The reader reads no document: say why rather than list nothing. An
+      // admin still opens the admin pages, which need no Drive.
       return noStore(
         drive.kind === 'no-token'
           ? driveNotGrantedPage(site, `${url.pathname}${url.search}`)

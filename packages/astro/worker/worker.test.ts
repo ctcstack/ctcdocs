@@ -1327,6 +1327,18 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
     expect(asked).toBe(0);
   });
 
+  it('still lets an admin open the admin pages while Drive cannot be asked', async () => {
+    const answer = await handle(
+      get('/content-health/', {
+        ...page,
+        Cookie: await sessionCookie('user-admin'),
+      }),
+      await gateWith(drive(true, true)),
+    );
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).toBe('asset /content-health/');
+  });
+
   it('lets no machine key claim a Drive reader', async () => {
     const key = `${MACHINE_KEY_PREFIX}${'D'.repeat(43)}`;
     const digest = await crypto.subtle.digest(
