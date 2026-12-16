@@ -18,6 +18,7 @@
 import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
+import { tokenNamespace, type KeyValueNamespace } from './drive-tokens.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
 import {
   gitCatalog,
@@ -69,11 +70,16 @@ interface AiSearch {
 
 export interface SiteEnv {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
-  readonly KB_STATE: { get(key: string, type: 'json'): Promise<unknown> };
+  readonly KB_STATE: {
+    get(key: string, type: 'json' | 'text'): Promise<unknown>;
+    /** Written to only for readers' Drive tokens (ADR-059). */
+    put?(key: string, value: string): Promise<void>;
+    delete?(key: string): Promise<void>;
+  };
   /**
    * Bound only by a local run (`ctcdocs-store-dev`), whose state namespace
    * is the environment's own, read remotely: the OAuth library's records
-   * then stay on the machine. A deployment binds none, and validation
+   * and readers' Drive tokens then stay on the machine. A deployment binds none, and validation
    * refuses one.
    */
   readonly OAUTH_KV?: unknown;
@@ -265,6 +271,13 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
         now: () => Date.now(),
         googleKeys,
         log,
+        // A local run binds the environment's namespace remotely, and a
+        // namespace of its own as OAUTH_KV: tokens it is given stay there.
+        driveTokens: accessMap.site.driveAccess
+          ? tokenNamespace(
+              (env.OAUTH_KV as KeyValueNamespace | undefined) ?? env.KB_STATE,
+            )
+          : undefined,
         agents: agentsFor(env, ctx, store),
         state: env.KB_STATE_DB
           ? {

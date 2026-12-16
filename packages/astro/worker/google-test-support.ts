@@ -8,8 +8,14 @@ import { base64url } from './seal.js';
 export interface FakeGoogle {
   /** An ID token with these claims, signed under `kid`. */
   idToken(claims: Record<string, unknown>, kid?: string): Promise<string>;
-  /** Google's endpoints; the token endpoint answers with `token()`. */
-  fetch(token: () => Promise<string>): typeof fetch;
+  /**
+   * Google's endpoints; the token endpoint answers with `token()` as the ID
+   * token, beside what `extra()` adds, such as a refresh token and scopes.
+   */
+  fetch(
+    token: () => Promise<string>,
+    extra?: () => Record<string, unknown>,
+  ): typeof fetch;
 }
 
 export async function fakeGoogle(): Promise<FakeGoogle> {
@@ -40,7 +46,7 @@ export async function fakeGoogle(): Promise<FakeGoogle> {
       );
       return `${unsigned}.${base64url(signature)}`;
     },
-    fetch(token) {
+    fetch(token, extra) {
       return (async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/oauth2/v3/certs')) {
@@ -50,7 +56,10 @@ export async function fakeGoogle(): Promise<FakeGoogle> {
           );
         }
         if (url.includes('oauth2.googleapis.com/token')) {
-          return Response.json({ id_token: await token() });
+          return Response.json({
+            id_token: await token(),
+            ...(extra?.() ?? {}),
+          });
         }
         return new Response('unexpected', { status: 500 });
       }) as typeof fetch;

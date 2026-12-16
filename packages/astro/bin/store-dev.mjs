@@ -17,8 +17,9 @@
  * drawn anew for every run. None of them is written to a file: Wrangler reads
  * them from this process's environment.
  *
- * Records of use are not written (the database is not bound) and the MCP
- * server's OAuth records are kept in a local namespace of their own, which a
+ * Records of use are not written (the database is not bound), and the MCP
+ * server's OAuth records and, when Drive decides who reads (ADR-059),
+ * readers' Drive tokens are kept in a local namespace of their own, which a
  * deployment keeps in its state namespace, so nothing the developer does
  * here lands in the environment.
  */

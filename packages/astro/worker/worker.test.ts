@@ -108,7 +108,10 @@ beforeAll(async () => {
 
 const idToken = (claims: Record<string, unknown>, kid?: string) =>
   google.idToken(claims, kid);
-const googleFetch = (token: () => Promise<string>) => google.fetch(token);
+const googleFetch = (
+  token: () => Promise<string>,
+  extra?: () => Record<string, unknown>,
+) => google.fetch(token, extra);
 
 function context(
   overrides: Partial<WorkerContext> = {},
@@ -973,5 +976,215 @@ describe('the gate', () => {
       (await handle(get('/auth/sign-out', { Cookie: cookie }), context()))
         .status,
     ).toBe(405);
+  });
+});
+
+describe('signing in when Drive decides who reads (ADR-059)', () => {
+  const DRIVE = 'https://www.googleapis.com/auth/drive.metadata.readonly';
+  const driveMap: AccessMapFile = {
+    ...map,
+    site: { ...map.site, driveAccess: true },
+  };
+
+  function memory() {
+    const values = new Map<string, string>();
+    return {
+      values,
+      get: async (key: string) => values.get(key) ?? null,
+      put: async (key: string, value: string) => {
+        values.set(key, value);
+      },
+      delete: async (key: string) => {
+        values.delete(key);
+      },
+    };
+  }
+
+  /** A sign-in from start to callback, Google answering with `extra`. */
+  async function signInWith(
+    extra: () => Record<string, unknown>,
+    tokens = memory(),
+    begin = '/auth/sign-in?return=/team/plan/',
+  ) {
+    const box = { nonce: '' };
+    const fetcher = googleFetch(
+      () =>
+        idToken({
+          iss: 'https://accounts.google.com',
+          aud: CLIENT_ID,
+          sub: 'user-team',
+          email: 'team-person@example.com',
+          email_verified: true,
+          hd: 'example.com',
+          nonce: box.nonce,
+          iat: Math.floor(NOW / 1000),
+          exp: Math.floor(NOW / 1000) + 3600,
+        }),
+      extra,
+    );
+    const gate = context({
+      map: driveMap,
+      fetch: fetcher,
+      googleKeys: new GoogleKeys(fetcher, () => NOW),
+      driveTokens: tokens,
+    });
+    const step = async (path: string) => {
+      const start = await handle(get(path), gate);
+      const at = new URL(start.headers.get('Location') ?? '');
+      box.nonce = at.searchParams.get('nonce') ?? '';
+      const transaction =
+        (start.headers.get('Set-Cookie') ?? '').split(';')[0] ?? '';
+      return { at, transaction, state: at.searchParams.get('state') ?? '' };
+    };
+    const first = await step(begin);
+    const callback = await handle(
+      get(`/auth/callback?state=${first.state}&code=c1`, {
+        Cookie: first.transaction,
+      }),
+      gate,
+    );
+    return { gate, tokens, first, callback, box };
+  }
+
+  it('asks Google for Drive metadata, offline, and keeps the token', async () => {
+    const { first, callback, tokens, gate } = await signInWith(() => ({
+      refresh_token: 'refresh-1',
+      scope: `openid email ${DRIVE}`,
+    }));
+    expect(first.at.searchParams.get('scope')).toBe(`openid email ${DRIVE}`);
+    expect(first.at.searchParams.get('access_type')).toBe('offline');
+    expect(first.at.searchParams.get('prompt')).toBe('select_account');
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get('Location')).toBe('/team/plan/');
+    expect(callback.headers.getSetCookie()[0]).toMatch(/^__Host-kb-session=/u);
+    expect(tokens.values.size).toBe(1);
+    expect([...tokens.values.values()][0]).not.toContain('refresh-1');
+    expect(JSON.stringify(gate.events)).not.toContain('refresh-1');
+  });
+
+  it('asks for consent once, for the same account, when Google gives no token and none is kept', async () => {
+    const { callback, tokens } = await signInWith(() => ({
+      scope: `openid email ${DRIVE}`,
+    }));
+    expect(tokens.values.size).toBe(0);
+    expect(callback.status).toBe(302);
+    const again = new URL(callback.headers.get('Location') ?? '');
+    expect(again.origin).toBe('https://accounts.google.com');
+    expect(again.searchParams.get('prompt')).toBe('consent');
+    expect(again.searchParams.get('login_hint')).toBe(
+      'team-person@example.com',
+    );
+    // No session yet: the second round trip issues it.
+    expect(
+      callback.headers
+        .getSetCookie()
+        .some((value) => value.startsWith(`${SESSION_COOKIE}=`)),
+    ).toBe(false);
+  });
+
+  it('keeps the token the consent gives, or signs in without one, and never asks twice', async () => {
+    for (const second of [
+      { refresh_token: 'refresh-2', scope: `openid email ${DRIVE}` },
+      { scope: `openid email ${DRIVE}` },
+    ]) {
+      let round = 0;
+      const { callback, tokens, gate, box } = await signInWith(() =>
+        round++ === 0 ? { scope: `openid email ${DRIVE}` } : second,
+      );
+      const again = new URL(callback.headers.get('Location') ?? '');
+      const transaction =
+        callback.headers
+          .getSetCookie()
+          .find((value) => value.startsWith('__Host-kb-sign-in-'))
+          ?.split(';')[0] ?? '';
+      expect(transaction).not.toBe('');
+      // The ID token checks the nonce the consent leg asked with.
+      box.nonce = again.searchParams.get('nonce') ?? '';
+      const done = await handle(
+        get(
+          `/auth/callback?state=${again.searchParams.get('state') ?? ''}&code=c2`,
+          { Cookie: transaction },
+        ),
+        gate,
+      );
+      expect(done.headers.get('Location')).toBe('/team/plan/');
+      expect(tokens.values.size).toBe(second.refresh_token ? 1 : 0);
+    }
+  });
+
+  it('clears the first transaction and keeps the return path safe through the consent leg', async () => {
+    const { callback } = await signInWith(
+      () => ({ scope: `openid email ${DRIVE}` }),
+      memory(),
+      '/auth/sign-in?return=//evil.example/x',
+    );
+    const cookies = callback.headers.getSetCookie();
+    expect(
+      cookies.filter((value) => value.startsWith('__Host-kb-sign-in-')),
+    ).toHaveLength(2);
+    expect(cookies.some((value) => /Max-Age=0/u.test(value))).toBe(true);
+    expect(JSON.stringify(cookies)).not.toContain('evil.example');
+    const again = new URL(callback.headers.get('Location') ?? '');
+    expect(again.searchParams.get('prompt')).toBe('consent');
+  });
+
+  it('signs a reader in, keeping nothing, when the state namespace fails', async () => {
+    const broken = {
+      ...memory(),
+      put: async () => {
+        throw new Error('KV down');
+      },
+    };
+    const { callback, gate } = await signInWith(
+      () => ({ refresh_token: 'refresh-1', scope: `openid email ${DRIVE}` }),
+      broken,
+    );
+    expect(callback.headers.get('Location')).toBe('/team/plan/');
+    expect(callback.headers.getSetCookie()[0]).toMatch(/^__Host-kb-session=/u);
+    expect(gate.events).toContainEqual({
+      event: 'drive-token-not-kept',
+      reason: 'state namespace failed',
+    });
+    expect(JSON.stringify(gate.events)).not.toContain('KV down');
+  });
+
+  it('signs in without asking again when a token is already kept', async () => {
+    const tokens = memory();
+    await signInWith(
+      () => ({ refresh_token: 'refresh-1', scope: `openid email ${DRIVE}` }),
+      tokens,
+    );
+    const { callback } = await signInWith(
+      () => ({ scope: `openid email ${DRIVE}` }),
+      tokens,
+    );
+    expect(callback.headers.get('Location')).toBe('/team/plan/');
+    expect(tokens.values.size).toBe(1);
+  });
+
+  it('signs in a person who refused the Drive scope, keeping nothing', async () => {
+    const { callback, tokens, gate } = await signInWith(() => ({
+      refresh_token: 'refresh-1',
+      scope: 'openid email',
+    }));
+    expect(callback.headers.get('Location')).toBe('/team/plan/');
+    expect(tokens.values.size).toBe(0);
+    expect(gate.events).toContainEqual({ event: 'drive-scope-refused' });
+  });
+
+  it('asks Google for no Drive scope where no token could be kept', async () => {
+    const start = await handle(
+      get('/auth/sign-in?return=/'),
+      context({ map: driveMap }),
+    );
+    const at = new URL(start.headers.get('Location') ?? '');
+    expect(at.searchParams.get('scope')).toBe('openid email');
+  });
+
+  it('asks Google for no Drive scope where rules decide', async () => {
+    const start = await handle(get('/auth/sign-in?return=/'), context());
+    const at = new URL(start.headers.get('Location') ?? '');
+    expect(at.searchParams.get('scope')).toBe('openid email');
+    expect(at.searchParams.has('access_type')).toBe(false);
   });
 });

@@ -125,6 +125,11 @@ export interface AccessMapFile {
   readonly site: {
     readonly environments: Readonly<Record<string, AccessMapEnvironment>>;
     readonly workspaceDomains: readonly string[];
+    /**
+     * Set when Drive decides who reads each document (ADR-059): the sign-in
+     * also asks for Drive's metadata, and keeps each reader's token.
+     */
+    readonly driveAccess?: true;
     readonly title: string;
     readonly description?: string;
     /**
