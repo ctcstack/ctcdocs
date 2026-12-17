@@ -170,8 +170,10 @@ let accessTokens = new Bounded<{ token: string; until: number }>(READERS_KEPT);
 /** Readers whose last check failed, until when it is not tried again. */
 let failures = new Bounded<number>(READERS_KEPT);
 /**
- * Readers Google refused, until when they are not asked about again: an
- * assistant retrying would otherwise make a call to Google each time.
+ * Readers Google refused, until when an assistant's requests do not ask
+ * again: one retrying would otherwise make a call to Google each time. A
+ * page is not held back by it: its reader may have just allowed the site
+ * again, through another isolate.
  */
 let refusals = new Bounded<number>(READERS_KEPT);
 /** When each reader last asked to be checked again. */
@@ -751,10 +753,14 @@ async function access(
     asking ||
     needsDocument;
 
-  // Google just refused this reader: not asked again until they sign in or
-  // half a minute passes.
+  // Google just refused this reader: an assistant does not ask again until
+  // they sign in or half a minute passes.
   const refusedUntil = refusals.get(key);
-  if (refusedUntil !== undefined && refusedUntil > now) {
+  if (
+    options.trigger === 'agent' &&
+    refusedUntil !== undefined &&
+    refusedUntil > now
+  ) {
     return { kind: 'no-token' };
   }
 

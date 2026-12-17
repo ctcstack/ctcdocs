@@ -489,21 +489,26 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
     expect(kept.kept()).toBe('refresh');
   });
 
-  it('asks Google nothing for half a minute after it refused a reader, unless they sign in again', async () => {
+  it('lets no assistant ask Google for half a minute after it refused a reader, but asks for a page', async () => {
     const gone = google({ readable: new Set(['g0']), scopeGone: true });
-    expect(await readableOf(options({ fetch: gone.fetcher }))).toBe('no-token');
+    const agent = (now: number, fetcher = gone.fetcher) =>
+      readableOf(options({ fetch: fetcher, now, trigger: 'agent' }));
+    expect(await agent(NOW)).toBe('no-token');
     const asked = gone.calls.batches + gone.calls.token;
     for (const at of [1000, 2000]) {
-      expect(
-        await readableOf(options({ fetch: gone.fetcher, now: NOW + at })),
-      ).toBe('no-token');
+      expect(await agent(NOW + at)).toBe('no-token');
     }
     expect(gone.calls.batches + gone.calls.token).toBe(asked);
-    await forgetDriveFailure('sub-1');
+    // A page asks: its reader may have just allowed the site again elsewhere.
     const back = google({ readable: new Set(['g0']) });
     expect(
       await readableOf(options({ fetch: back.fetcher, now: NOW + 3000 })),
     ).toEqual(['doc0']);
+    // And signing in again here lets the assistant ask at once.
+    forgetDriveSets();
+    expect(await agent(NOW)).toBe('no-token');
+    await forgetDriveFailure('sub-1');
+    expect(await agent(NOW + 1000, back.fetcher)).toEqual(['doc0']);
   });
 
   it('keeps a newer set another isolate wrote, and adds new documents only to the set they started from', async () => {
