@@ -2,6 +2,15 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **The access smoke test no longer fails every deployment where Drive
+  decides (ADR-059).** After deploy it refused the home page for the text
+  `/<document>/index.md` that shows the pattern of Markdown addresses; it
+  now refuses only a link whose address ends in `index.md`.
+
 ## 0.36.0
 
 ### Added
@@ -21,19 +30,6 @@ All three packages share a version and are released together.
   the Drive API and the scope, and the Admin console trusts the client
   ([Google Workspace setup](docs/GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads)).
 
-### Removed
-
-- **Exports nothing used.** `categorizeGoogleApiStatus` and
-  `isRetryableGoogleApiStatus` from `@ctcstack/ctcdocs-sync`: call
-  `categorizeGoogleApiFailure(status, [])` and
-  `isRetryableGoogleApiFailure(status, [])`. `readOnlyStoreBucket`,
-  `StoreReadOnlyError` and `repairMd` from `@ctcstack/ctcdocs-sync/store`: a
-  publish writes stale `md/` objects again and deletes extra ones itself.
-- **A sync manifest older than schema v3 is refused** instead of migrated.
-  Schema v3 has been written since 0.1.0.
-
-### Added
-
 - **`ctcdocs-eval-search` measures a store project (ADR-053, ADR-058).** It
   reads the documents of the map the publisher last wrote to the content
   bucket, or a bucket's `md/` objects before any publish, and its token then
@@ -48,6 +44,17 @@ All three packages share a version and are released together.
   `--propose-sections` suggests one from the question's answer words. A
   store project's run adds an offline BM25 ranking of sections as a
   reference.
+
+### Removed
+
+- **Exports nothing used.** `categorizeGoogleApiStatus` and
+  `isRetryableGoogleApiStatus` from `@ctcstack/ctcdocs-sync`: call
+  `categorizeGoogleApiFailure(status, [])` and
+  `isRetryableGoogleApiFailure(status, [])`. `readOnlyStoreBucket`,
+  `StoreReadOnlyError` and `repairMd` from `@ctcstack/ctcdocs-sync/store`: a
+  publish writes stale `md/` objects again and deletes extra ones itself.
+- **A sync manifest older than schema v3 is refused** instead of migrated.
+  Schema v3 has been written since 0.1.0.
 
 ## 0.35.0
 

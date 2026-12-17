@@ -535,8 +535,10 @@ export async function verifyPostDeploy({
       status: 200,
       contentType: 'text/html',
       content: [site.brand.siteTitle, 'noindex'],
-      // The home page lists the latest documents by their Markdown address.
-      absent: fromDrive ? ['/index.md'] : [],
+      // The home page links the latest document by its Markdown address. The
+      // pattern beside it, `/<document>/index.md`, is text, not a link, so
+      // only an attribute ending in `index.md` counts.
+      absent: fromDrive ? ['index.md"'] : [],
       ...drawnForReader,
     },
     ...(store

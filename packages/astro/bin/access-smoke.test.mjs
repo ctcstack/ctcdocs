@@ -574,7 +574,7 @@ test('post-deploy, when Drive decides, refuses a home page that lists a document
       return fetchImplementation(url, init);
     };
   };
-  const page = `<meta name="robots" content="noindex"><h1>${siteConfig.brand.siteTitle}</h1>`;
+  const page = `<meta name="robots" content="noindex"><h1>${siteConfig.brand.siteTitle}</h1><p class="agents-pattern"><code>/&lt;document&gt;/index.md</code></p>`;
   const options = (fetchImplementation) =>
     postDeployOptions(fetchImplementation, {
       site: driveSite(),
@@ -589,6 +589,8 @@ test('post-deploy, when Drive decides, refuses a home page that lists a document
     ),
     /lists a document the machine key may not read/u,
   );
+  // The home page's pattern for Markdown addresses names no document.
+  await verifyPostDeploy(options(home(page, 'no-store')));
   await assert.rejects(
     verifyPostDeploy(options(home(page, 'public, max-age=600'))),
     /Unexpected cache-control/u,
