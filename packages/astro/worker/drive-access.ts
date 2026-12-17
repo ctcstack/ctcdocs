@@ -51,6 +51,46 @@ const READERS_KEPT = 100;
 const FAILED_MS = 30_000;
 /** An access token is renewed this long before Google says it expires. */
 const TOKEN_MARGIN_MS = 60_000;
+/** How long one call to Google may take before it counts as failed. */
+const GOOGLE_TIMEOUT_MS = 10_000;
+/** How often an isolate reads a due set from KV while its refresh fails. */
+const SHARED_READ_MS = 30_000;
+
+/** Drive's reasons for a `403` that mean "slow down", not "no". */
+const RATE_LIMITS = new Set([
+  'rateLimitExceeded',
+  'userRateLimitExceeded',
+  'RATE_LIMIT_EXCEEDED',
+]);
+/** Drive's reasons for a `403` that mean the token lost the scope. */
+const SCOPE_GONE = new Set([
+  'insufficientPermissions',
+  'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+]);
+
+/** A call to Google that gives up after `GOOGLE_TIMEOUT_MS`. */
+function timed(init: RequestInit): RequestInit {
+  return typeof AbortSignal.timeout === 'function'
+    ? { ...init, signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS) }
+    : init;
+}
+
+/** The reason of a Google API error body, if it names one. */
+function errorReason(body: string): string | undefined {
+  const start = body.indexOf('{');
+  if (start === -1) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(body.slice(start)) as {
+      error?: { errors?: { reason?: unknown }[]; status?: unknown };
+    };
+    const reason = parsed.error?.errors?.[0]?.reason ?? parsed.error?.status;
+    return typeof reason === 'string' ? reason : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const encoder = new TextEncoder();
 
@@ -131,9 +171,18 @@ let accessTokens = new Bounded<{ token: string; until: number }>(READERS_KEPT);
 let failures = new Bounded<number>(READERS_KEPT);
 /** When each reader last asked to be checked again. */
 let rechecks = new Bounded<number>(READERS_KEPT);
+/** When this isolate last read each reader's set from KV. */
+let sharedReads = new Bounded<number>(READERS_KEPT);
 
-/** What a check leaves: the reader's set, or why there is none. */
-type Outcome = DriveSet | 'no-token' | 'failed';
+/**
+ * What a check leaves: the reader's new set; or `failed` with the set it
+ * started from, which a request that did not ask may still be answered by;
+ * or `no-token`.
+ */
+type Outcome =
+  | { readonly kind: 'checked'; readonly set: DriveSet }
+  | { readonly kind: 'failed'; readonly set: DriveSet | undefined }
+  | { readonly kind: 'no-token' };
 
 /** A check under way for a reader, shared by the requests it answers. */
 interface Check {
@@ -156,6 +205,7 @@ export function forgetDriveSets(): void {
   checking.clear();
   failures = new Bounded<number>(READERS_KEPT);
   rechecks = new Bounded<number>(READERS_KEPT);
+  sharedReads = new Bounded<number>(READERS_KEPT);
   sets = new Bounded<DriveSet>(READERS_KEPT);
   accessTokens = new Bounded(READERS_KEPT);
 }
@@ -188,16 +238,19 @@ async function accessToken(
   }
   let response: Response;
   try {
-    response = await options.fetch(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-        client_id: options.clientId,
-        client_secret: options.clientSecret,
+    response = await options.fetch(
+      TOKEN_URL,
+      timed({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: refreshToken,
+          client_id: options.clientId,
+          client_secret: options.clientSecret,
+        }),
       }),
-    });
+    );
   } catch {
     throw new Unreachable();
   }
@@ -215,6 +268,13 @@ async function accessToken(
     ) {
       await options.tokens.delete(options.sub).catch(() => undefined);
     }
+    accessTokens.delete(key);
+    throw new Refused();
+  }
+  if (body.error === 'admin_policy_enforced') {
+    // The organization no longer lets the site use Drive: no answer will
+    // come while it does not, so the reader reads nothing. The token stays,
+    // and works again once an administrator allows the site.
     accessTokens.delete(key);
     throw new Refused();
   }
@@ -237,7 +297,20 @@ export function batchStatuses(
   body: string,
   contentType: string | null,
 ): Map<number, number> {
-  const statuses = new Map<number, number>();
+  return new Map(
+    [...batchAnswers(body, contentType)].map(([position, answer]) => [
+      position,
+      answer.status,
+    ]),
+  );
+}
+
+/** Each part's status, and the reason Drive gives for an error. */
+function batchAnswers(
+  body: string,
+  contentType: string | null,
+): Map<number, { status: number; reason?: string }> {
+  const statuses = new Map<number, { status: number; reason?: string }>();
   const boundary = contentType
     ?.split(';')
     .map((parameter) => parameter.trim())
@@ -264,7 +337,12 @@ export function batchStatuses(
     const position = Number(contentId.slice(prefix.length, -1));
     const code = Number(status.split(' ')[1]);
     if (Number.isInteger(position) && Number.isInteger(code)) {
-      statuses.set(position, code);
+      const reason =
+        code >= 400 ? errorReason(part.slice(part.indexOf(status))) : undefined;
+      statuses.set(
+        position,
+        reason === undefined ? { status: code } : { status: code, reason },
+      );
     }
   }
   return statuses;
@@ -280,6 +358,7 @@ async function askDrive(
   settled: string[];
   refused: boolean;
   limited: number;
+  scopeGone: boolean;
 }> {
   const chunks: string[][] = [];
   for (let start = 0; start < fileIds.length; start += BATCH_SIZE) {
@@ -290,6 +369,15 @@ async function askDrive(
   let refused = false;
   /** Calls Drive answered with its rate limit, for the log. */
   let limited = 0;
+  /** Drive said the token no longer carries the scope. */
+  let scopeGone = false;
+  const forbidden = (reason: string | undefined, calls: number) => {
+    if (reason !== undefined && SCOPE_GONE.has(reason)) {
+      scopeGone = true;
+    } else if (reason === undefined || RATE_LIMITS.has(reason)) {
+      limited += calls;
+    }
+  };
   const askChunk = async (chunk: readonly string[]) => {
     const boundary = `ctcdocs-${crypto.randomUUID()}`;
     const body = `${chunk
@@ -300,14 +388,17 @@ async function askDrive(
       .join('')}--${boundary}--\r\n`;
     let response: Response;
     try {
-      response = await options.fetch(BATCH_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': `multipart/mixed; boundary=${boundary}`,
-        },
-        body,
-      });
+      response = await options.fetch(
+        BATCH_URL,
+        timed({
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': `multipart/mixed; boundary=${boundary}`,
+          },
+          body,
+        }),
+      );
     } catch {
       return;
     }
@@ -315,19 +406,29 @@ async function askDrive(
       refused = true;
       return;
     }
-    if (response.status === 429 || response.status === 403) {
+    if (response.status === 429) {
       limited += chunk.length;
+      return;
+    }
+    if (response.status === 403) {
+      forbidden(
+        errorReason(await response.text().catch(() => '')),
+        chunk.length,
+      );
       return;
     }
     if (!response.ok) {
       return;
     }
-    const statuses = batchStatuses(
-      await response.text(),
-      response.headers.get('Content-Type'),
-    );
+    let text: string;
+    try {
+      text = await response.text();
+    } catch {
+      return;
+    }
+    const answers = batchAnswers(text, response.headers.get('Content-Type'));
     chunk.forEach((fileId, position) => {
-      const status = statuses.get(position);
+      const status = answers.get(position)?.status;
       if (status === 200) {
         readable.push(fileId);
         settled.push(fileId);
@@ -335,8 +436,10 @@ async function askDrive(
         settled.push(fileId);
       } else if (status === 401) {
         refused = true;
-      } else if (status === 403 || status === 429) {
+      } else if (status === 429) {
         limited += 1;
+      } else if (status === 403) {
+        forbidden(answers.get(position)?.reason, 1);
       }
     });
   };
@@ -354,7 +457,7 @@ async function askDrive(
   await Promise.all(
     Array.from({ length: Math.min(BATCHES_AT_ONCE, chunks.length) }, worker),
   );
-  return { readable, settled, refused, limited };
+  return { readable, settled, refused, limited, scopeGone };
 }
 
 /** A set as read back from KV, or `undefined` when it is not one. */
@@ -380,22 +483,32 @@ function refreshDue(set: DriveSet, now: number): boolean {
 }
 
 /**
- * The reader's set: this isolate's, or the shared one when this isolate
- * has none or its own is due while another isolate may have refreshed it.
- * A set a day old is none.
+ * The reader's set: this isolate's, or the shared one, which another
+ * isolate may have refreshed, when this isolate has none, its own is due
+ * (read at most every half minute then), or `shared` asks for it. A set a
+ * day old is none.
  */
 async function loadSet(
   key: string,
   options: DriveAccessOptions,
+  shared: boolean,
 ): Promise<DriveSet | undefined> {
   const { now } = options;
   let set = sets.get(key);
-  if ((set === undefined || refreshDue(set, now)) && options.sets) {
-    const shared = parseSet(
+  const lastRead = sharedReads.get(key);
+  if (
+    options.sets &&
+    (set === undefined ||
+      shared ||
+      (refreshDue(set, now) &&
+        (lastRead === undefined || now - lastRead >= SHARED_READ_MS)))
+  ) {
+    sharedReads.set(key, now);
+    const stored = parseSet(
       await options.sets.get(options.sub).catch(() => undefined),
     );
-    if (shared !== undefined && shared.checkedAt > (set?.checkedAt ?? -1)) {
-      set = shared;
+    if (stored !== undefined && stored.checkedAt > (set?.checkedAt ?? -1)) {
+      set = stored;
     }
   }
   if (set !== undefined && now - set.checkedAt >= DRIVE_SET_KEPT_MS) {
@@ -425,9 +538,8 @@ function readableOf(
 
 /**
  * Asks Drive about `asked`, whole or only what the set has not settled, and
- * keeps what it answers. Never throws: a failure leaves the set the check
- * started from, or `failed` without one. The outcome holds Google file IDs:
- * each request maps them to short IDs by its own map.
+ * keeps what it answers. Never throws. The set holds Google file IDs: each
+ * request maps them to short IDs by its own map.
  */
 async function refresh(
   key: string,
@@ -439,7 +551,7 @@ async function refresh(
 ): Promise<Outcome> {
   const { now, log } = options;
   const trigger = options.trigger ?? 'request';
-  const fallback = (): Outcome => set ?? 'failed';
+  const failed = (): Outcome => ({ kind: 'failed', set });
   let answer: Awaited<ReturnType<typeof askDrive>>;
   try {
     let token = await accessToken(key, options);
@@ -460,7 +572,12 @@ async function refresh(
         settled: [...answer.settled, ...again.settled],
         refused: again.refused,
         limited: answer.limited + again.limited,
+        scopeGone: answer.scopeGone || again.scopeGone,
       };
+    }
+    if (answer.scopeGone) {
+      // The person took the permission back: no answer will come.
+      throw new Refused();
     }
   } catch (error) {
     if (error instanceof Refused) {
@@ -468,11 +585,11 @@ async function refresh(
       sets.delete(key);
       await options.sets?.delete(options.sub).catch(() => undefined);
       log({ event: 'drive-check', outcome: 'no-token', trigger });
-      return 'no-token';
+      return { kind: 'no-token' };
     }
     failures.set(key, now + FAILED_MS);
     log({ event: 'drive-check', outcome: 'failed', trigger, whole });
-    return fallback();
+    return failed();
   }
   const metrics = {
     trigger,
@@ -488,7 +605,7 @@ async function refresh(
     // Drive settled nothing it was asked: a failure, whatever the set.
     failures.set(key, now + FAILED_MS);
     log({ event: 'drive-check', outcome: 'failed', ...metrics });
-    return fallback();
+    return failed();
   }
   if (answer.settled.length === asked.length) {
     failures.delete(key);
@@ -529,28 +646,27 @@ async function refresh(
         };
   sets.set(key, next);
   if (options.sets !== undefined) {
-    // Another isolate may have kept a newer whole check meanwhile: a check
-    // of new documents does not overwrite it.
-    const stored = whole
-      ? undefined
-      : parseSet(await options.sets.get(options.sub).catch(() => undefined));
-    if (stored === undefined || stored.checkedAt <= next.checkedAt) {
+    // Another isolate may have kept a newer whole check meanwhile: it is
+    // not overwritten, and a check of new documents is added only to the
+    // set it started from.
+    const stored = parseSet(
+      await options.sets.get(options.sub).catch(() => undefined),
+    );
+    const keep =
+      stored === undefined ||
+      (whole || set === undefined
+        ? stored.checkedAt <= next.checkedAt
+        : stored.checkedAt === next.checkedAt);
+    if (keep) {
       await options.sets
         .put(options.sub, JSON.stringify(next))
         .catch(() => log({ event: 'drive-set-not-kept' }));
+    } else if (stored.checkedAt > next.checkedAt) {
+      sets.set(key, stored);
     }
   }
   log({ event: 'drive-check', outcome: 'checked', ...metrics });
-  return next;
-}
-
-function accessOf(
-  files: ReadonlyMap<string, string>,
-  outcome: Outcome,
-): DriveAccess {
-  return typeof outcome === 'string'
-    ? { kind: outcome }
-    : readableOf(files, outcome.readable);
+  return { kind: 'checked', set: next };
 }
 
 /**
@@ -562,16 +678,20 @@ function accessOf(
 export async function driveAccess(
   options: DriveAccessOptions,
 ): Promise<DriveAccess> {
-  return access(options, undefined);
+  return access(options, undefined, 0);
 }
 
+/** Passes a request may make waiting for checks that do not cover it. */
+const PASSES = 3;
+
 /**
- * `asking` is decided once: on the first pass, or carried into the second,
+ * `asking` is decided once: on the first pass, or carried into the next,
  * which follows a wait for a check that did not cover the request.
  */
 async function access(
   options: DriveAccessOptions,
   decided: boolean | undefined,
+  pass: number,
 ): Promise<DriveAccess> {
   const { files, now } = options;
   // A document without a Google ID would make its call a listing.
@@ -581,7 +701,20 @@ async function access(
     return { kind: 'checked', readable: new Set() };
   }
   const key = await readerKey(options.sub);
-  const set = await loadSet(key, options);
+  const documentFile =
+    options.document === undefined ? undefined : files.get(options.document);
+  let set = await loadSet(key, options, false);
+  if (
+    set !== undefined &&
+    documentFile !== undefined &&
+    wanted.has(documentFile) &&
+    set.settled.includes(documentFile) &&
+    !set.readable.includes(documentFile)
+  ) {
+    // Refused by this isolate's copy: another isolate may have just asked
+    // Drive again for the reader, as a recheck or a sign-in does.
+    set = await loadSet(key, options, true);
+  }
   // A reader's own request to ask again counts once a minute.
   let asking = decided ?? options.trigger === 'sign-in';
   if (options.trigger === 'recheck' && decided === undefined) {
@@ -594,11 +727,9 @@ async function access(
   const settled = new Set(set?.settled ?? []);
   const unsettled = [...wanted].filter((fileId) => !settled.has(fileId));
   const whole = set === undefined || refreshDue(set, now) || asking;
-  if (!whole && unsettled.length === 0) {
+  if (!whole && unsettled.length === 0 && set !== undefined) {
     return readableOf(files, set.readable);
   }
-  const documentFile =
-    options.document === undefined ? undefined : files.get(options.document);
   const needsDocument =
     documentFile !== undefined &&
     wanted.has(documentFile) &&
@@ -622,7 +753,7 @@ async function access(
   let running = checking.get(key);
   if (
     running !== undefined &&
-    decided === undefined &&
+    pass < PASSES - 1 &&
     wait &&
     ((whole && !running.whole) ||
       (needsDocument && !running.asked.has(documentFile)))
@@ -630,7 +761,7 @@ async function access(
     // The check under way does not answer what this request waits for:
     // let it finish, then decide again from the set it left.
     await running.outcome;
-    return access(options, asking);
+    return access(options, asking, pass + 1);
   }
   if (running === undefined) {
     const asked = whole ? [...wanted] : unsettled;
@@ -654,8 +785,16 @@ async function access(
       await work;
     }
   }
-  if (wait) {
-    return accessOf(files, await running.outcome);
+  if (!wait && set !== undefined) {
+    return readableOf(files, set.readable);
   }
-  return readableOf(files, set.readable);
+  const outcome = await running.outcome;
+  if (outcome.kind === 'checked') {
+    return readableOf(files, outcome.set.readable);
+  }
+  // Drive failed: a reader who asked is told so; any other is answered by
+  // the set it had, while it is younger than a day.
+  return outcome.kind === 'failed' && !asking && outcome.set !== undefined
+    ? readableOf(files, outcome.set.readable)
+    : { kind: outcome.kind };
 }

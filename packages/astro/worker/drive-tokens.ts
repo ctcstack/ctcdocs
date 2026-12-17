@@ -83,7 +83,12 @@ export interface KeyValueNamespace {
   delete?(key: string): Promise<void>;
 }
 
-/** `kv` as the store uses it, or `undefined` when it cannot write. */
+const namespaces = new WeakMap<KeyValueNamespace, TokenNamespace>();
+
+/**
+ * `kv` as the store uses it, or `undefined` when it cannot write; the same
+ * object for the same binding, so what is derived for it can be kept.
+ */
 export function tokenNamespace(
   kv: KeyValueNamespace,
 ): TokenNamespace | undefined {
@@ -91,7 +96,11 @@ export function tokenNamespace(
   if (put === undefined || remove === undefined) {
     return undefined;
   }
-  return {
+  const known = namespaces.get(kv);
+  if (known !== undefined) {
+    return known;
+  }
+  const namespace: TokenNamespace = {
     get: async (key) => {
       const value = await kv.get(key, 'text');
       return typeof value === 'string' ? value : null;
@@ -102,6 +111,8 @@ export function tokenNamespace(
         : put.call(kv, key, value, options),
     delete: (key) => remove.call(kv, key),
   };
+  namespaces.set(kv, namespace);
+  return namespace;
 }
 
 /** A person's sealed records of one purpose, by their `sub`. */

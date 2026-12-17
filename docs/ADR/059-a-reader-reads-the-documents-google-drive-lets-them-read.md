@@ -138,7 +138,9 @@ one two hours old, as when they come back after a night, when the request is for
 just published, which is then asked about with the other unsettled ones,
 or when they ask: as a sign-in ends, Drive is asked while the browser
 follows the redirect, and a page a person cannot open offers to check
-their access again, at most once a minute. Other unsettled documents are
+their access again, at most once a minute in each isolate. A page refused
+by an isolate's copy of the set reads the shared one first, so a check
+another isolate just made counts. Other unsettled documents are
 asked about in the background. A whole check replaces the set: a document
 Drive did not answer for that time is unsettled again, open to no one until
 Drive answers, so no grant outlives the last whole check. A check that failed is not repeated for
@@ -146,15 +148,19 @@ that reader for thirty seconds, and requests for the site's own assets,
 or made while the snapshot is stale, ask Drive nothing.
 
 **The Worker fails closed.** With no token, a token Google refuses, a
-reader who refused the scope, or Drive unreachable with no set, the reader
-reads no document. A token Google refuses takes the set with it. The gate
+reader who refused the scope or took it back, an organization that blocks
+the site, or Drive unreachable with no set, the reader reads no document.
+Each call to Google gives up after ten seconds. A reader who asked for the
+check is told when Drive could not answer it. A token Google refuses takes the set with it. The gate
 still serves them the site's own assets, and any page they open says why
 instead: the Drive permission missing, with the sign-in to grant it, or
 the check failing, with a retry. While Drive is unreachable a set keeps
 answering, and a day after Drive last settled it, it no longer does. No
 machine key can hold a document's Drive reader. A page a person cannot
 open, and an address that names nothing, answer the same page, which
-offers the check, so it tells nothing about which documents exist.
+offers the check, so it tells nothing about which documents exist; only
+the time it takes may, for a document just published, which is asked
+about first.
 
 **Each document is a class of its own.** The class is the document's short
 ID, so the gate, the listings, the navigation, the corpus and the index's
@@ -215,7 +221,7 @@ in Drive's own sharing dialog.
   every 600 documents beyond them. While Drive is unreachable, a reader
   with no set, or one a day old, reads no document.
 - An unshare in Drive reaches the site up to 33 minutes later, plus the
-  one request that starts the refresh; up to two hours for the first page
+  few seconds the background refresh takes; up to two hours for the first page
   of a reader back after a pause shorter than that; and up to a day while
   Drive cannot be asked. A share reaches it as soon as the person asks for the check
   from the page they cannot open, or within the same half hour.

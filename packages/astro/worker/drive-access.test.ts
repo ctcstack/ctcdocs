@@ -28,6 +28,10 @@ function google(options: {
   reversed?: boolean;
   /** Answer the first batch 401, as for an access token that lapsed. */
   lapsed?: boolean;
+  /** The token endpoint's error, as when an administrator blocks the app. */
+  tokenError?: string;
+  /** Answer every part 403: the token no longer carries the scope. */
+  scopeGone?: boolean;
 }) {
   let lapsed = options.lapsed === true;
   const calls = {
@@ -43,6 +47,9 @@ function google(options: {
       calls.token += 1;
       if (options.refuse) {
         return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      }
+      if (options.tokenError) {
+        return Response.json({ error: options.tokenError }, { status: 400 });
       }
       return Response.json({
         access_token: `access-${calls.token}`,
@@ -74,14 +81,23 @@ function google(options: {
         );
       calls.asked.push(ids);
       const parts = ids.map((id, position) => {
+        const reason = options.scopeGone
+          ? 'insufficientPermissions'
+          : options.limited?.has(id)
+            ? 'userRateLimitExceeded'
+            : undefined;
         const status = options.failing?.has(id)
           ? '500 Internal Server Error'
-          : options.limited?.has(id)
+          : reason !== undefined
             ? '403 Forbidden'
             : options.readable.has(id)
               ? '200 OK'
               : '404 Not Found';
-        return `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <response-${position}>\r\n\r\nHTTP/1.1 ${status}\r\nContent-Type: application/json\r\n\r\n{}\r\n`;
+        const json =
+          reason === undefined
+            ? '{}'
+            : JSON.stringify({ error: { errors: [{ reason }] } });
+        return `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <response-${position}>\r\n\r\nHTTP/1.1 ${status}\r\nContent-Type: application/json\r\n\r\n${json}\r\n`;
       });
       if (options.reversed) {
         parts.reverse();
@@ -124,6 +140,14 @@ function records() {
     },
   };
   return store;
+}
+
+/** Lets queued work run until `ready` holds. */
+async function until(ready: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 1000 && !ready(); turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  expect(ready()).toBe(true);
 }
 
 /** Collects the checks a request leaves to run after it, as `waitUntil` does. */
@@ -354,6 +378,8 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
     const newer = readableOf(
       options({ fetch: fetcher, files: files(4), now: NOW + 1000, schedule }),
     );
+    // The check of the new document is under way before the reader asks.
+    await until(() => calls.batches === 2);
     const asked = readableOf(
       options({
         fetch: fetcher,
@@ -379,6 +405,8 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
     const background = readableOf(
       options({ fetch: after.fetcher, now: due, schedule }),
     );
+    // The whole check is under way before the request for the new document.
+    await until(() => after.calls.batches === 1);
     const forDocument = readableOf(
       options({
         fetch: after.fetcher,
@@ -396,6 +424,98 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
         options({ fetch: after.fetcher, files: files(5), now: due + 1000 }),
       ),
     ).toEqual(['doc4']);
+  });
+
+  it('reads the shared set again for a refused document, which another isolate may have rechecked', async () => {
+    const sets = records();
+    const before = google({ readable: new Set(['g0']) });
+    await readableOf(options({ fetch: before.fetcher, sets }));
+    // Another isolate asked Drive again for the reader, who was just given g1.
+    const stored = JSON.parse(sets.kept.get('sub-1') ?? '{}');
+    sets.kept.set(
+      'sub-1',
+      JSON.stringify({
+        ...stored,
+        checkedAt: NOW + 1000,
+        readable: ['g0', 'g1'],
+      }),
+    );
+    const after = google({ readable: new Set() });
+    expect(
+      await readableOf(
+        options({
+          fetch: after.fetcher,
+          sets,
+          now: NOW + 2000,
+          document: 'doc1',
+        }),
+      ),
+    ).toEqual(['doc0', 'doc1']);
+    expect(after.calls.batches).toBe(0);
+  });
+
+  it('tells a reader who asked that Drive failed, even with a set', async () => {
+    const before = google({ readable: new Set(['g0']) });
+    await readableOf(options({ fetch: before.fetcher }));
+    const down = google({ readable: new Set(), down: true });
+    expect(
+      await readableOf(
+        options({ fetch: down.fetcher, now: NOW + 1000, trigger: 'recheck' }),
+      ),
+    ).toBe('failed');
+  });
+
+  it('admits nothing once the person takes the Drive permission back, or an administrator blocks the site', async () => {
+    const before = google({ readable: new Set(['g0']) });
+    await readableOf(options({ fetch: before.fetcher }));
+    const gone = google({ readable: new Set(['g0']), scopeGone: true });
+    expect(
+      await readableOf(
+        options({ fetch: gone.fetcher, now: NOW + 1000, trigger: 'recheck' }),
+      ),
+    ).toBe('no-token');
+
+    forgetDriveSets();
+    const kept = tokens();
+    const blocked = google({
+      readable: new Set(['g0']),
+      tokenError: 'admin_policy_enforced',
+    });
+    expect(
+      await readableOf(options({ fetch: blocked.fetcher, tokens: kept })),
+    ).toBe('no-token');
+    // The token stays, for when an administrator allows the site again.
+    expect(kept.kept()).toBe('refresh');
+  });
+
+  it('keeps a newer set another isolate wrote, and adds new documents only to the set they started from', async () => {
+    const sets = records();
+    const { fetcher } = google({ readable: new Set(['g0', 'g3']) });
+    await readableOf(options({ fetch: fetcher, sets }));
+    const newer = {
+      ...JSON.parse(sets.kept.get('sub-1') ?? '{}'),
+      checkedAt: NOW + 5000,
+      readable: ['g2'],
+    };
+    sets.kept.set('sub-1', JSON.stringify(newer));
+    // This isolate's copy is older: a check of a new document leaves KV alone.
+    await readableOf(
+      options({ fetch: fetcher, sets, files: files(4), now: NOW + 1000 }),
+    );
+    expect(JSON.parse(sets.kept.get('sub-1') ?? '{}')).toEqual(newer);
+  });
+
+  it('uses no set from KV whose last whole check is a day old', async () => {
+    const sets = records();
+    const { fetcher } = google({ readable: new Set(['g0']) });
+    await readableOf(options({ fetch: fetcher, sets }));
+    forgetDriveSets();
+    const down = google({ readable: new Set(), down: true });
+    expect(
+      await readableOf(
+        options({ fetch: down.fetcher, sets, now: NOW + DRIVE_SET_KEPT_MS }),
+      ),
+    ).toBe('failed');
   });
 
   it('spreads the refresh over six minutes past the shortest time', async () => {

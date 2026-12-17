@@ -967,3 +967,34 @@ describe("a store project's site search behind the gate", () => {
     expect(asked).toBe(0);
   });
 });
+
+describe('the document Drive decides a path by (ADR-059)', () => {
+  it('names the document of a page, and none for a path Drive does not decide', async () => {
+    const ids = Object.keys(STORE_MAP.documents).sort();
+    const classOf = (shortId: string) =>
+      (ids.indexOf(shortId) + 1).toString(16).padStart(16, '0');
+    const driveMap = {
+      ...STORE_MAP,
+      classes: Object.fromEntries(
+        ids.map((id) => [classOf(id), { rules: [], document: id }]),
+      ),
+      documents: Object.fromEntries(
+        Object.entries(STORE_MAP.documents).map(([id, entry]) => [
+          id,
+          { ...entry, class: classOf(id) },
+        ]),
+      ),
+    };
+    const view = storeView(
+      driveMap,
+      { source: 'drive', admins: ACCESS.admins, rules: [] },
+      VIEW_NAVIGATION,
+    );
+    const address = `/${STORE_MAP.documents[SHORT_ID.alpha]?.address}/`;
+    const drive = gate({}, view).store;
+    expect(await drive?.driveDocumentAt(address)).toBe(SHORT_ID.alpha);
+    expect(await drive?.driveDocumentAt('/nothing-here/')).toBeUndefined();
+    // Where rules decide, no path has a Drive document.
+    expect(await gate().store?.driveDocumentAt(address)).toBeUndefined();
+  });
+});

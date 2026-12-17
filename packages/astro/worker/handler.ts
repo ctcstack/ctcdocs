@@ -71,9 +71,10 @@ import {
   type GoogleKeys,
 } from './oidc.js';
 import {
-  driveTokenStore,
+  DRIVE_TOKENS,
   sealedRecords,
   type DriveTokenStore,
+  type RecordPurpose,
   type SealedRecords,
   type TokenNamespace,
 } from './drive-tokens.js';
@@ -262,12 +263,6 @@ export interface WorkerContext {
   readonly schedule?: ((write: Promise<void>) => void) | undefined;
 }
 
-/** `make`, run at most once, on the first call. */
-function once<T>(make: () => Promise<T>): () => Promise<T> {
-  let made: Promise<T> | undefined;
-  return () => (made ??= make());
-}
-
 function cookies(request: Request): Map<string, string> {
   const jar = new Map<string, string>();
   for (const part of (request.headers.get('Cookie') ?? '').split(';')) {
@@ -310,7 +305,7 @@ interface Gate {
   readonly clientSecret: string;
   /**
    * Readers' Drive tokens, when Drive decides who reads (ADR-059) and the
-   * deployment binds where they are kept; opened once, when first needed.
+   * deployment binds where they are kept; derived once an isolate.
    */
   readonly driveTokens: (() => Promise<DriveTokenStore>) | undefined;
   /** Readers' Drive sets, sealed in the same namespace (ADR-059). */
@@ -398,6 +393,7 @@ async function keepDriveToken(
       return 'kept';
     }
     if ((await tokens.get(sub)) !== undefined) {
+      await forgetDriveFailure(sub);
       return 'kept';
     }
   } catch {
@@ -728,6 +724,37 @@ async function readerDriveAccess(
   }
 }
 
+/**
+ * Readers' sealed records, derived once per namespace, purpose and secret
+ * in an isolate rather than on every request: HKDF is not free.
+ */
+const sealedStores = new WeakMap<
+  TokenNamespace,
+  Map<string, Promise<SealedRecords>>
+>();
+
+function sealedFor(
+  namespace: TokenNamespace,
+  purpose: RecordPurpose,
+  secret: string,
+  previousSecret: string | undefined,
+): Promise<SealedRecords> {
+  let byKey = sealedStores.get(namespace);
+  if (byKey === undefined) {
+    byKey = new Map();
+    sealedStores.set(namespace, byKey);
+  }
+  const name = `${purpose.prefix}\n${secret}\n${previousSecret ?? ''}`;
+  let found = byKey.get(name);
+  if (found === undefined) {
+    found = sealedRecords(namespace, purpose, secret, previousSecret);
+    // A secret too short is refused again on the next request, not kept.
+    found.catch(() => byKey.delete(name));
+    byKey.set(name, found);
+  }
+  return found;
+}
+
 /** Where a person asks Drive again which documents they can open. */
 const DRIVE_RECHECK_PATH = '/auth/drive-recheck';
 
@@ -944,24 +971,23 @@ async function route(
     clientSecret: googleClientSecret,
     driveTokens:
       map.site.driveAccess === true && context.driveTokens !== undefined
-        ? once(() =>
-            driveTokenStore(
+        ? () =>
+            sealedFor(
               context.driveTokens as TokenNamespace,
+              DRIVE_TOKENS,
               sessionSecret,
               context.secrets.previousSessionSecret,
-            ),
-          )
+            )
         : undefined,
     driveSets:
       map.site.driveAccess === true && context.driveTokens !== undefined
-        ? once(() =>
-            sealedRecords(
+        ? () =>
+            sealedFor(
               context.driveTokens as TokenNamespace,
               DRIVE_SETS,
               sessionSecret,
               context.secrets.previousSessionSecret,
-            ),
-          )
+            )
         : undefined,
   };
 
