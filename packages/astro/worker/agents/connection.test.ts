@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   handle,
@@ -1059,6 +1059,42 @@ describe('an assistant reading', () => {
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
     const read = await tool(refreshed.access_token, 'fetch', { id: 'aaaaaa' });
     expect(read.body.result?.structuredContent).toMatchObject({ id: 'aaaaaa' });
+  });
+
+  it('keeps a grant in use past 30 days and ends one idle for 30', async () => {
+    const day = 24 * 60 * 60_000;
+    const { clientId, tokens } = await connect('user-member');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const exchange = (refreshToken: string) =>
+        call(
+          new Request(`${ORIGIN}/auth/token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              grant_type: 'refresh_token',
+              refresh_token: refreshToken,
+              client_id: clientId,
+            }),
+          }),
+        );
+      // Refreshed every 20 days, the grant outlives its first 30.
+      let refreshToken = tokens.refresh_token;
+      for (let refreshes = 0; refreshes < 3; refreshes += 1) {
+        vi.setSystemTime(Date.now() + 20 * day);
+        const response = await exchange(refreshToken);
+        expect(response.status).toBe(200);
+        refreshToken = ((await response.json()) as { refresh_token: string })
+          .refresh_token;
+      }
+      // Thirty-one days without a refresh: the person connects again.
+      vi.setSystemTime(Date.now() + 31 * day);
+      const idle = await exchange(refreshToken);
+      expect(idle.status).toBe(400);
+      expect(await idle.json()).toMatchObject({ error: 'invalid_grant' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses a token without the read scope', async () => {

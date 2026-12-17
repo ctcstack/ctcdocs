@@ -2,6 +2,15 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Changed
+
+- **An assistant in use stays connected (ADR-041).** A grant lasted 30
+  days from the sign-in, so an assistant was cut off every month however
+  often it read; it now lasts 30 days from its last refresh. Grants issued
+  before keep their date until their next refresh moves it.
+
 ## 0.36.1
 
 ### Fixed

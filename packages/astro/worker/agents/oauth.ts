@@ -33,7 +33,12 @@ export interface ExecutionContextLike {
   passThroughOnException(): void;
 }
 
-/** Access tokens live an hour; a grant, 30 days from sign-in (the defaults). */
+/**
+ * Access tokens live an hour (the default). A grant lives 30 days from its
+ * last refresh, so an assistant in use stays connected and one idle for 30
+ * days connects again (ADR-041).
+ */
+const GRANT_IDLE_SECONDS = 30 * 24 * 60 * 60;
 const servers = new Map<string, OAuthAuthorizationServer<OAuthEnv>>();
 
 function serverFor(
@@ -50,6 +55,7 @@ function serverFor(
       clientRegistrationEndpoint: AGENT_PATHS.register,
       scopesSupported: [...SCOPES],
       clientIdMetadataDocumentEnabled: true,
+      refreshTokenIdleTTL: GRANT_IDLE_SECONDS,
       onError: ({ code, status, internal }) => {
         log({
           event: 'oauth-error',
