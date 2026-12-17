@@ -21,6 +21,12 @@ import type { StateDatabase } from '../state/database.js';
 import { RecordLimit } from '../state/limit.js';
 import { MemoryDatabase, rowsOf } from '../state/test-support.js';
 import type { DocumentIndex } from './documents.js';
+import { forgetDriveSets } from '../drive-access.js';
+import {
+  driveTokenStore,
+  tokenNamespace,
+  type KeyValueNamespace,
+} from '../drive-tokens.js';
 import { agentOAuth } from './oauth.js';
 import {
   agentMap,
@@ -147,6 +153,8 @@ let insights: boolean;
 let elapsed: number;
 /** Whether the documents cannot be read, as a store project's map can be. */
 let unreadable: boolean;
+/** What a test adds to the Worker's context, such as Drive's parts. */
+let extra: Partial<WorkerContext>;
 
 function context(built = agentMap): WorkerContext {
   const map: typeof built = insights
@@ -188,6 +196,7 @@ function context(built = agentMap): WorkerContext {
         Promise.resolve(unreadable ? undefined : gitDocuments(map)),
       index,
     },
+    ...extra,
   };
 }
 
@@ -211,6 +220,7 @@ beforeEach(() => {
   insights = false;
   elapsed = 0;
   unreadable = false;
+  extra = {};
 });
 
 async function register(
@@ -1493,5 +1503,108 @@ describe('recording what assistants ask', () => {
     expect(writes).toEqual([]);
     expect(rowsOf(database, 'mcp_calls')).toEqual([]);
     expect(JSON.stringify(events)).not.toContain('state-');
+  });
+});
+
+describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
+  // The team's plan is decided by Drive; the handbook stays open to members.
+  const driveMap = {
+    ...agentMap,
+    site: { ...agentMap.site, driveAccess: true as const },
+    fromDrive: true as const,
+    classes: {
+      ...agentMap.classes,
+      plan0001: { id: 'plan0001', readers: ['drive:bbbbbb'] },
+    },
+    files: { ...agentMap.files, '/team/plan/index.md': 'plan0001' },
+  };
+
+  /** Drive as the person meets it: whether it opens the plan to them. */
+  function withDrive(open: boolean | 'down', token = true) {
+    // A new answer from Drive: no set kept anywhere from the last one.
+    forgetDriveSets();
+    for (const key of [...kv.values.keys()]) {
+      if (key.startsWith('drive-set:')) {
+        kv.values.delete(key);
+      }
+    }
+    const namespace = tokenNamespace(kv as unknown as KeyValueNamespace);
+    const base = google(() => googlePerson);
+    extra = {
+      driveTokens: namespace,
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (
+          url === 'https://oauth2.googleapis.com/token' &&
+          String(init?.body).includes('grant_type=refresh_token')
+        ) {
+          return Response.json({ access_token: 'access', expires_in: 3600 });
+        }
+        if (url === 'https://www.googleapis.com/batch/drive/v3') {
+          if (open === 'down') {
+            return new Response('down', { status: 503 });
+          }
+          const status = open ? '200 OK' : '404 Not Found';
+          return new Response(
+            `--b\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 ${status}\r\n\r\n{}\r\n--b--\r\n`,
+            { headers: { 'Content-Type': 'multipart/mixed; boundary=b' } },
+          );
+        }
+        return base(input, init);
+      }) as typeof fetch,
+      store: {
+        serve: async () => new Response('store', { status: 404 }),
+        agentDocuments: async () => undefined,
+        driveFiles: async () => new Map([['bbbbbb', 'google-plan']]),
+        driveDocumentAt: async () => undefined,
+      },
+    };
+    return token && namespace
+      ? driveTokenStore(namespace, SECRET).then((tokens) =>
+          tokens.put('user-member', 'drive-refresh'),
+        )
+      : Promise.resolve();
+  }
+
+  /** The plan, as the assistant's `fetch` gets it: status and body. */
+  async function fetched(token: string) {
+    const response = await call(
+      new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2025-11-25',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: (rpc += 1),
+          method: 'tools/call',
+          params: { name: 'fetch', arguments: { id: 'bbbbbb' } },
+        }),
+      }),
+      driveMap,
+    );
+    return { status: response.status, text: await response.text() };
+  }
+
+  it('reads what Drive opens to its person, and nothing Drive does not', async () => {
+    await withDrive(true);
+    const { tokens } = await connect('user-member');
+    expect((await fetched(tokens.access_token)).text).toContain('Team plan');
+
+    await withDrive(false);
+    const closed = await fetched(tokens.access_token);
+    expect(closed.text).not.toContain('Team plan');
+    expect(closed.text).toContain('isError');
+  });
+
+  it('refuses an assistant whose person has not allowed Drive, and fails closed when Drive is down', async () => {
+    await withDrive(true, false);
+    const { tokens } = await connect('user-member');
+    expect((await fetched(tokens.access_token)).status).toBe(403);
+    await withDrive('down');
+    expect((await fetched(tokens.access_token)).status).toBe(503);
   });
 });

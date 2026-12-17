@@ -68,7 +68,10 @@ library, the adapter and that step, and nothing else.
 - Access per folder follows ADR-039: rules name Google groups by Drive folder,
   a folder without a rule is closed to all but administrators, and a move in
   Drive never gives a document readers it did not have until a rule on its new
-  place is confirmed.
+  place is confirmed. A store project may instead let Drive decide
+  (ADR-059): a person reads what Drive lets them open, asked as them, and
+  no one, administrators included, reads a document Drive does not open to
+  them.
 - Do not add server-side rendering or an LLM content transformation. The
   Worker decides who may read a file; it serves pages and files as built and
   never changes one. Its state is the directory snapshot, the groups' pins and

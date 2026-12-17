@@ -612,6 +612,24 @@ async function serveAgent(
       status: 403,
     });
   }
+  const stale = !snapshot || isStale(snapshot, gate.now);
+  let person: Reader = reader;
+  if (context.map.site.driveAccess === true && !stale) {
+    // An assistant reads as its person (ADR-059): what Drive lets them open,
+    // asked with their token. A stale snapshot refuses every Drive class.
+    const drive = await readerDriveAccess(gate, sub);
+    if (drive.kind === 'no-token') {
+      context.log({ event: 'refused', reader: 'assistant', reason: 'drive' });
+      return new Response(DRIVE_NOT_GRANTED, { status: 403 });
+    }
+    if (drive.kind === 'failed') {
+      return new Response(DRIVE_UNREACHABLE, { status: 503 });
+    }
+    person = {
+      ...reader,
+      groups: [...reader.groups, ...[...drive.readable].map(driveGroup)],
+    };
+  }
   const documents = await agents.documents();
   if (documents === undefined) {
     return new Response(NO_DOCUMENTS, { status: 503 });
@@ -619,9 +637,9 @@ async function serveAgent(
   return serveMcp(request, {
     map: documents.map,
     catalog: documents.catalog,
-    reader,
+    reader: person,
     accountAccess,
-    stale: !snapshot || isStale(snapshot, gate.now),
+    stale,
     origin: gate.origin,
     index: agents.index,
     log: context.log,
@@ -679,6 +697,8 @@ let notConfiguredLogged = false;
 
 const DRIVE_UNREACHABLE =
   'Google Drive could not be asked which documents you can open. Try again in a minute.';
+const DRIVE_NOT_GRANTED =
+  'Sign in to the site once and allow it to see your Google Drive: it shows each person the documents Drive lets them open.';
 
 /**
  * The documents Drive lets a signed-in person open (ADR-059), or why none:

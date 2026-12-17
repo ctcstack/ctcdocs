@@ -462,6 +462,38 @@ exist, a built file the map cannot place fails the build, and so does a file
 that repeats eight words or more of a document its readers may not open.
 Add `.ctcdocs/` to the project's `.gitignore`.
 
+### Letting Google Drive decide
+
+A store project may leave the rules out and let Drive decide instead: a
+person reads on the site what Drive lets them open, by whatever way an editor
+shared it — with them, a group they are in, the organization, or by link.
+
+```json
+"access": {
+  "source": "drive",
+  "admins": ["docs-admins@example.com"]
+}
+```
+
+- **`"source": "drive"` needs `content.mode` `"store"`** and refuses `rules`.
+- **Each person allows the site, once,** to see their Drive's metadata — names
+  and sharing, never contents — when they first sign in. Someone who refuses
+  signs in and reads no document; the page they open says how to allow it.
+- **Admins read the admin pages** and what Drive opens to them, not every
+  document.
+- **A share or an unshare needs no publish.** The site asks Drive again for
+  each person every half hour, in the background; someone just given a
+  document opens it at once with **Check my access again** on the page that
+  refused it.
+- **Machine keys read no document,** since they have no Google account to ask
+  Drive as; the access smoke test checks the gate and the index without one.
+  An assistant connected through the MCP server reads as its person.
+
+[Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads)
+lists what the organization has to allow, and
+[Operations](OPERATIONS.md#when-drive-decides-who-reads) what to watch. See
+[ADR-059](ADR/059-a-reader-reads-the-documents-google-drive-lets-them-read.md).
+
 ## Environments
 
 `deployment.environments` is an open set, not a fixed pair. Name the

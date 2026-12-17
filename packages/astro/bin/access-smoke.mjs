@@ -504,6 +504,8 @@ export async function verifyPostDeploy({
   // An environment in the store searches through AI Search (ADR-053) and
   // builds no Pagefind index.
   const store = environmentOf(site, origin)?.content === 'store';
+  // When Drive decides who reads (ADR-059), a machine key reads no document:
+  // there is no Markdown to check, and the index lists nothing to match.
   const checks = [
     {
       path: '/',
@@ -521,30 +523,34 @@ export async function verifyPostDeploy({
             content: [],
           },
         ]),
-    {
-      path: markdownPath,
-      // The charset is part of the contract: a static build drops the
-      // Content-Type an Astro endpoint sets, so only the deployed response
-      // proves that browsers will decode non-ASCII document text correctly.
-      status: 200,
-      contentType: 'text/markdown; charset=utf-8',
-      // A store's Markdown is its text without front matter (ADR-053).
-      content: store ? ['# '] : ['content_hash: "sha256:', '\n# '],
-      // Document content is cached privately, or not at all, and kept out of
-      // indexes, by `_headers` behind Access or by the platform's Worker
-      // (ADR-038).
-      headers: {
-        'cache-control': ['private', 'no-store'],
-        'x-robots-tag': ['noindex'],
-      },
-    },
+    ...(markdownPath === undefined
+      ? []
+      : [
+          {
+            path: markdownPath,
+            // The charset is part of the contract: a static build drops the
+            // Content-Type an Astro endpoint sets, so only the deployed response
+            // proves that browsers will decode non-ASCII document text correctly.
+            status: 200,
+            contentType: 'text/markdown; charset=utf-8',
+            // A store's Markdown is its text without front matter (ADR-053).
+            content: store ? ['# '] : ['content_hash: "sha256:', '\n# '],
+            // Document content is cached privately, or not at all, and kept out of
+            // indexes, by `_headers` behind Access or by the platform's Worker
+            // (ADR-038).
+            headers: {
+              'cache-control': ['private', 'no-store'],
+              'x-robots-tag': ['noindex'],
+            },
+          },
+        ]),
     {
       // The index lists the document the Markdown check reads, by the same
       // address, so it proves the two agree as well as that the index is live.
       path: '/llms.txt',
       status: 200,
       contentType: 'text/plain; charset=utf-8',
-      content: [`](${markdownPath})`],
+      content: markdownPath === undefined ? [] : [`](${markdownPath})`],
       maxBytes: MAX_INDEX_BYTES,
     },
     {
@@ -698,6 +704,9 @@ async function main() {
   };
   const store =
     environmentOf(siteConfig, new URL(baseUrl))?.content === 'store';
+  // A machine key reads no document when Drive decides who reads (ADR-059):
+  // the checks keep to the gate, the home page and the index.
+  const fromDrive = siteConfig.access?.source === 'drive';
   // A Git project's document index is in its repository; a store site lists
   // its documents in its agent index (ADR-053). A project that has never
   // synchronized has no index; the anonymous probe still has the routes
@@ -713,8 +722,9 @@ async function main() {
       'The AI document index is missing; synchronize before checking a deployment.',
     );
   }
-  const markdownPath =
-    store && mode !== '--anonymous'
+  const markdownPath = fromDrive
+    ? undefined
+    : store && mode !== '--anonymous'
       ? await storeMarkdownPath(credentials)
       : docsIndex
         ? markdownPathFromDocsIndex(

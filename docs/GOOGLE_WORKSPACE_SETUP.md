@@ -119,7 +119,9 @@ do:
 2. **Audience**: user type **Internal**. Google then refuses every account
    outside the organization before the site is reached, and the client needs
    no verification.
-3. **Data access**: `openid` and `email`. The Worker asks for nothing else.
+3. **Data access**: `openid` and `email`. When Drive decides who reads, also
+   `https://www.googleapis.com/auth/drive.metadata.readonly`; see
+   [below](#when-drive-decides-who-reads). The Worker asks for nothing else.
 4. **Clients → Create client**: type **Web application**, with the
    environment's redirect URI:
 
@@ -138,6 +140,42 @@ organization — the primary one and any secondary ones. The Worker accepts an
 ID token only when its `hd` claim is one of them, and identifies the reader by
 the token's `sub`, which is the directory's user ID. A personal account is
 refused even if the consent screen were ever made external.
+
+## When Drive decides who reads
+
+With `"access": { "source": "drive" }` (ADR-059) the Worker asks Drive, as each
+reader, which documents they may open. In the project of the sign-in client:
+
+1. **APIs & Services → Library**: enable the **Google Drive API**. The
+   Worker's calls count against this project's quota: one per document per
+   active reader every half hour. **Quotas** shows the limit per minute; the
+   Worker logs every call Drive refuses for it (see
+   [Operations](OPERATIONS.md#when-drive-decides-who-reads)).
+2. **Data access**: add `drive.metadata.readonly`. It is a restricted scope,
+   which an **Internal** client uses without verification.
+3. **Admin console → Security → Access and data control → API controls →
+   Manage third-party app access**: if the organization limits which apps
+   may use Drive, mark the client as **Trusted**. Otherwise Google refuses
+   the sign-in or the scope, and readers read no document.
+
+Each person sees one consent screen, the first time they sign in, naming
+"See information about your Google Drive files". Their refresh token is kept
+encrypted in the environment's KV namespace and deleted when they leave the
+directory or Google refuses it. Removing the site from the third-party
+connections of their Google Account takes the permission back; the site then
+asks them to allow it again.
+
+Drive's own rules decide what each person reads, so editors should know them:
+
+- **Every member of a shared drive reads all of it**, except folders with
+  limited access. Keep members to those who manage the drive, and share
+  folders and documents, or use limited-access folders, to narrow who reads.
+- **A document shared by link with the organization is open to everyone in
+  it**, on the site as in Drive.
+- **Someone outside the organization cannot sign in,** whatever is shared with
+  them: the client is Internal.
+- **Groups need none of the settings below**: Drive decides through them
+  however they are set up.
 
 ## The directory reader
 

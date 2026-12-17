@@ -640,6 +640,44 @@ The page names groups, never people: who is in a group is managed in Google
 Admin. It does not cover Drive's own sharing, and everyone who can read the
 project repository reads every folder.
 
+### When Drive decides who reads
+
+With `"access": { "source": "drive" }`
+([ADR-059](ADR/059-a-reader-reads-the-documents-google-drive-lets-them-read.md))
+there are no rules and no access review: Drive's sharing dialog is where
+access is reviewed. The Worker keeps, per reader, the set of documents Drive
+opens to them, sealed in KV under `drive-set:`, beside their token under
+`drive-token:`:
+
+- It answers at once and is asked again whole, in the background, 27 to 33
+  minutes after the last whole check. A reader waits for Drive only on their
+  first page, after two hours away, for a document just published, after
+  signing in, and when they choose **Check my access again**.
+- **An unshare reaches the site within about half an hour.** To cut someone
+  off at once, suspend them in Google Admin: the next directory refresh ends
+  their sessions and deletes their token and set.
+- **While Drive cannot be asked,** a reader keeps the set they have for up to
+  a day after its last whole check, then reads nothing. A reader with no set
+  reads nothing at once and sees a page saying Drive could not be asked.
+
+Each check logs one `drive-check` event, never a reader or a file: `outcome`
+(`checked`, `failed`, `no-token`), `trigger` (`request`, `sign-in`,
+`recheck`), `whole`, `asked` (calls made), `unsettled`, `limited` (calls Drive
+refused for its rate limit) and `age` (seconds since the last whole check).
+Watch for:
+
+- `limited` above zero: the Drive API quota of the sign-in client's project
+  is too low for the readers and documents; raise it in Google Cloud.
+- `outcome: no-token` for many readers: the organization may have stopped
+  trusting the client (see
+  [Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads)).
+- `drive-set-not-kept`: KV refused a write; readers are still served, from
+  each isolate's memory.
+
+A reader who says a document is missing: check it is shared with them in
+Drive, then have them press **Check my access again** on the page that
+refused it.
+
 ### When a reader leaves or changes groups
 
 Membership changes in Google take effect at the next refresh plus up to a
@@ -1200,6 +1238,11 @@ it without signing everyone out:
 2. put a new random value of at least 32 characters into `SESSION_SECRET`;
 3. after twelve hours — the longest a session lasts — delete
    `SESSION_SECRET_PREVIOUS`.
+
+When Drive decides who reads, readers' Drive tokens are sealed with the same
+secret and sealed again under the new one when used. A reader who does not
+visit before `SESSION_SECRET_PREVIOUS` is deleted is asked to allow Drive
+again at their next sign-in.
 
 To sign everyone out at once, replace `SESSION_SECRET` and delete the previous
 one. Each environment has its own. A rollback to a version from before a
