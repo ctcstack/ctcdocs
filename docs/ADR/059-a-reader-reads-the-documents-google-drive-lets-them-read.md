@@ -162,10 +162,10 @@ offers the check, so it tells nothing about which documents exist; only
 the time it takes may, for a document just published, which is asked
 about first.
 
-**Each document is a class of its own.** The class is the document's short
-ID, so the gate, the listings, the navigation, the corpus and the index's
-`class` metadata keep working per set of classes, and a reader's classes
-are the short IDs in their set. The caches ADR-053 keeps per set of classes
+**Each document is a class of its own,** read by the document's Drive
+reader, `drive:` and its short ID, so the gate, the listings, the
+navigation, the corpus and the index's `class` metadata keep working per set
+of classes, and a reader's classes are those of the documents in their set. The caches ADR-053 keeps per set of classes
 are bounded, least recently used first, since there is now roughly one set
 per reader. The manifest keeps no readers history, since a move in Drive
 changes access in Drive first. A share, an unshare or a move needs no

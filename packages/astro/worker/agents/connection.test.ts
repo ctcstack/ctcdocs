@@ -1541,14 +1541,25 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
           url === 'https://oauth2.googleapis.com/token' &&
           String(init?.body).includes('grant_type=refresh_token')
         ) {
-          return Response.json({ access_token: 'access', expires_in: 3600 });
+          // Each person's access token names whose refresh token bought it.
+          const refresh = new URLSearchParams(String(init?.body)).get(
+            'refresh_token',
+          );
+          return Response.json({
+            access_token: `access-for-${refresh}`,
+            expires_in: 3600,
+          });
         }
         if (url === 'https://www.googleapis.com/batch/drive/v3') {
           driveCalls += 1;
           if (open === 'down') {
             return new Response('down', { status: 503 });
           }
-          const status = open ? '200 OK' : '404 Not Found';
+          // Drive opens the plan to user-member alone.
+          const asMember = new Headers(init?.headers)
+            .get('Authorization')
+            ?.endsWith('drive-refresh-user-member');
+          const status = open && asMember ? '200 OK' : '404 Not Found';
           return new Response(
             `--b\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 ${status}\r\n\r\n{}\r\n--b--\r\n`,
             { headers: { 'Content-Type': 'multipart/mixed; boundary=b' } },
@@ -1564,9 +1575,11 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
       },
     };
     return token && namespace
-      ? driveTokenStore(namespace, SECRET).then((tokens) =>
-          tokens.put('user-member', 'drive-refresh'),
-        )
+      ? driveTokenStore(namespace, SECRET).then(async (tokens) => {
+          for (const sub of ['user-member', 'user-other']) {
+            await tokens.put(sub, `drive-refresh-${sub}`);
+          }
+        })
       : Promise.resolve();
   }
 
@@ -1606,14 +1619,16 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
 
   it('reads with its own person’s token and set, never another’s', async () => {
     snapshot = snapshotWith(['user-member', 'user-other']);
-    // Only user-member has allowed Drive, and Drive opens the plan to them.
+    // Both have allowed Drive; Drive opens the plan to user-member alone.
     await withDrive(true);
     const member = await connect('user-member');
     const other = await connect('user-other');
     expect((await fetched(member.tokens.access_token)).text).toContain(
       'Team plan',
     );
-    expect((await fetched(other.tokens.access_token)).status).toBe(403);
+    const refused = await fetched(other.tokens.access_token);
+    expect(refused.status).toBe(200);
+    expect(refused.text).not.toContain('Team plan');
     expect((await fetched(member.tokens.access_token)).text).toContain(
       'Team plan',
     );

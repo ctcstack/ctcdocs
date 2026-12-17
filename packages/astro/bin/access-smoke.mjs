@@ -32,6 +32,12 @@ const REQUEST_TIMEOUT_MS = 15_000;
 // answer from the previous version when the smoke test starts.
 const PROPAGATION_TIMEOUT_MS = 90_000;
 const PROPAGATION_POLL_INTERVAL_MS = 5_000;
+/**
+ * A document address to ask for anonymously when there is no real one to
+ * read, as where Drive decides (ADR-059): the gate must refuse it as it
+ * refuses every path.
+ */
+const UNKNOWN_DOCUMENT = '/access-boundary-probe/index.md';
 const ACCESS_HEADERS = ['CF-Access-Client-Id', 'CF-Access-Client-Secret'];
 const SAFE_SLUG =
   /^[\p{Letter}\p{Number}](?:[\p{Letter}\p{Number}-]*[\p{Letter}\p{Number}])?(?:\/[\p{Letter}\p{Number}](?:[\p{Letter}\p{Number}-]*[\p{Letter}\p{Number}])?)*$/u;
@@ -301,7 +307,7 @@ export async function verifyAccessPreflight({
   const anonymousPaths = [
     '/',
     '/pagefind/pagefind.js',
-    markdownPath,
+    markdownPath ?? UNKNOWN_DOCUMENT,
     '/llms.txt',
     '/missing-access-boundary-probe',
   ].filter(Boolean);
@@ -379,7 +385,7 @@ export async function verifyAnonymousDenial({
   }
   for (const path of [
     '/',
-    markdownPath,
+    markdownPath ?? UNKNOWN_DOCUMENT,
     '/llms.txt',
     '/pagefind/pagefind.js',
     '/missing-access-boundary-probe',
@@ -529,6 +535,8 @@ export async function verifyPostDeploy({
       status: 200,
       contentType: 'text/html',
       content: [site.brand.siteTitle, 'noindex'],
+      // The home page lists the latest documents by their Markdown address.
+      absent: fromDrive ? ['/index.md'] : [],
       ...drawnForReader,
     },
     ...(store

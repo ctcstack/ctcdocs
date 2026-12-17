@@ -612,6 +612,10 @@ async function serveAgent(
       status: 403,
     });
   }
+  const documents = await agents.documents();
+  if (documents === undefined) {
+    return new Response(NO_DOCUMENTS, { status: 503 });
+  }
   const stale = !snapshot || isStale(snapshot, gate.now);
   let person: Reader = reader;
   if (context.map.site.driveAccess === true && !stale) {
@@ -629,10 +633,6 @@ async function serveAgent(
       ...reader,
       groups: [...reader.groups, ...[...drive.readable].map(driveGroup)],
     };
-  }
-  const documents = await agents.documents();
-  if (documents === undefined) {
-    return new Response(NO_DOCUMENTS, { status: 503 });
   }
   return serveMcp(request, {
     map: documents.map,
