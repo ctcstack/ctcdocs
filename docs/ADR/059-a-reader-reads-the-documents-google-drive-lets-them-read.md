@@ -267,4 +267,6 @@ in Drive's own sharing dialog.
   be checked again for every reader within minutes, and the half-hour
   refresh kept for what the feed cannot show: a change of a group's
   members or of the shared drive's.
-- Move store deployments from rules once their editors share in Drive.
+- Move store deployments from rules once their editors share in Drive, and
+  tell their editors Drive's rules on shared-drive membership and link
+  sharing, which `docs/GOOGLE_WORKSPACE_SETUP.md` lists.

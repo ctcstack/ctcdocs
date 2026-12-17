@@ -155,8 +155,9 @@ reader, which documents they may open. In the project of the sign-in client:
    which an **Internal** client uses without verification.
 3. **Admin console → Security → Access and data control → API controls →
    Manage third-party app access**: if the organization limits which apps
-   may use Drive, mark the client as **Trusted**. Otherwise Google refuses
-   the sign-in or the scope, and readers read no document.
+   may use Drive, mark the client as **Trusted**, or trust the
+   organization's own apps. Otherwise Google refuses the sign-in or the
+   scope, and readers read no document.
 
 Each person sees one consent screen, the first time they sign in, naming
 "See information about your Google Drive files". Their refresh token is kept
@@ -174,8 +175,9 @@ Drive's own rules decide what each person reads, so editors should know them:
   it**, on the site as in Drive.
 - **Someone outside the organization cannot sign in,** whatever is shared with
   them: the client is Internal.
-- **Groups need none of the settings below**: Drive decides through them
-  however they are set up.
+- **A group a document is shared with needs no setting of its own**: Drive
+  decides through it however it is set up. The `access.admins` groups still
+  follow [Groups that name readers](#groups-that-name-readers).
 
 ## The directory reader
 
@@ -241,7 +243,8 @@ a permission:
   one.
 - **The whole organization is never a member.** Use `"*"` in the rule instead.
 - **Administrators** are a group too — conventionally `kb-admins@` — named in
-  `access.admins`. Its members read everything, including the content health
+  `access.admins`. Its members read everything — where Drive decides, the
+  admin pages and what Drive opens to them — including the content health
   page; a machine key never does.
 
 Groups are managed where the organization already manages them: the Admin

@@ -17,6 +17,7 @@ import {
   verifyAccessPreflight,
   verifyAnonymousDenial,
   verifyMcpChallenge,
+  readsNoDocument,
   verifyPostDeploy,
 } from './access-smoke.mjs';
 
@@ -478,26 +479,93 @@ test('post-deploy checks a store environment without Pagefind, with Markdown kep
   assert.ok(!requested.includes('/pagefind/pagefind.js'));
 });
 
-test('post-deploy reads no document when Drive decides who reads, and checks the rest', async () => {
-  const { fetchImplementation, requested } = deployedProduction();
-  await verifyPostDeploy(
-    postDeployOptions(
-      async (url, init) => {
-        // A machine key reads no document there: the index lists none.
-        if (init.headers && new URL(url).pathname === '/llms.txt') {
-          requested.push('/llms.txt');
-          return new Response('# Example\n', {
-            headers: { 'content-type': 'text/plain; charset=utf-8' },
-          });
-        }
-        return fetchImplementation(url, init);
+const driveSite = () => ({
+  ...siteConfig,
+  access: { source: 'drive', admins: ['admins@example.com'] },
+  deployment: {
+    environments: {
+      production: {
+        hostname: 'docs.example.com',
+        visibility: 'private',
+        content: 'store',
       },
-      { markdownPath: undefined },
-    ),
+    },
+  },
+});
+
+/** A store site where Drive decides, its index served as `llms`. */
+const driveDeployment = (llms) => {
+  const { fetchImplementation, requested } = deployedProduction({
+    missingPaths: (path) => path === '/pagefind/pagefind.js',
+  });
+  const privately = {
+    'cache-control': 'no-store',
+    'x-robots-tag': 'noindex, nofollow',
+  };
+  return {
+    requested,
+    fetchImplementation: async (url, init) => {
+      const path = new URL(url).pathname;
+      if (init.headers && path === '/llms.txt') {
+        requested.push(path);
+        return new Response(llms, {
+          headers: {
+            'content-type': 'text/plain; charset=utf-8',
+            ...privately,
+          },
+        });
+      }
+      const response = await fetchImplementation(url, init);
+      if (init.headers && path === '/') {
+        return new Response(await response.text(), {
+          headers: { 'content-type': 'text/html; charset=utf-8', ...privately },
+        });
+      }
+      return response;
+    },
+  };
+};
+
+test('a machine key reads no document when Drive decides who reads', () => {
+  assert.equal(readsNoDocument(driveSite()), true);
+  assert.equal(readsNoDocument(siteConfig), false);
+});
+
+test('post-deploy, when Drive decides, proves the machine key is served no document', async () => {
+  const { fetchImplementation, requested } = driveDeployment('# Example\n');
+  await verifyPostDeploy(
+    postDeployOptions(fetchImplementation, {
+      site: driveSite(),
+      markdownPath: undefined,
+      propagationTimeoutMs: 0,
+    }),
   );
   assert.ok(!requested.some((path) => path.endsWith('.md')));
   assert.ok(requested.includes('/llms.txt'));
-  assert.ok(requested.includes('/'));
+
+  const leaking = driveDeployment(
+    '# Example\n\n- [Guide](/section/guide/index.md)\n',
+  );
+  await assert.rejects(
+    verifyPostDeploy(
+      postDeployOptions(leaking.fetchImplementation, {
+        site: driveSite(),
+        markdownPath: undefined,
+        propagationTimeoutMs: 0,
+      }),
+    ),
+    /lists a document the machine key may not read/u,
+  );
+});
+
+test('post-deploy, when rules decide, still needs a document to read', async () => {
+  const { fetchImplementation } = deployedProduction();
+  await assert.rejects(
+    verifyPostDeploy(
+      postDeployOptions(fetchImplementation, { markdownPath: undefined }),
+    ),
+    /No document to check/u,
+  );
 });
 
 test('post-deploy refuses Markdown served without its privacy headers', async () => {

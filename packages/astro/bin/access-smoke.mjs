@@ -11,6 +11,7 @@ import { unified } from 'unified';
 import {
   computeAccessModel,
   documentClass,
+  DRIVE_SOURCE,
   findProjectRoot,
   loadSiteConfiguration,
   MEMBERS_CLASS,
@@ -504,14 +505,31 @@ export async function verifyPostDeploy({
   // An environment in the store searches through AI Search (ADR-053) and
   // builds no Pagefind index.
   const store = environmentOf(site, origin)?.content === 'store';
-  // When Drive decides who reads (ADR-059), a machine key reads no document:
-  // there is no Markdown to check, and the index lists nothing to match.
+  /*
+   * When Drive decides who reads (ADR-059), a machine key reads no document:
+   * there is no Markdown to read, so the checks prove the opposite instead —
+   * the index the key is served lists no document — and that the pages drawn
+   * for it are kept from every shared cache.
+   */
+  const fromDrive = readsNoDocument(site);
+  if (!fromDrive && markdownPath === undefined) {
+    throw new AccessSmokeError('No document to check after the deploy.');
+  }
+  const drawnForReader = fromDrive
+    ? {
+        headers: {
+          'cache-control': ['private', 'no-store'],
+          'x-robots-tag': ['noindex'],
+        },
+      }
+    : {};
   const checks = [
     {
       path: '/',
       status: 200,
       contentType: 'text/html',
       content: [site.brand.siteTitle, 'noindex'],
+      ...drawnForReader,
     },
     ...(store
       ? []
@@ -523,7 +541,7 @@ export async function verifyPostDeploy({
             content: [],
           },
         ]),
-    ...(markdownPath === undefined
+    ...(fromDrive
       ? []
       : [
           {
@@ -550,8 +568,10 @@ export async function verifyPostDeploy({
       path: '/llms.txt',
       status: 200,
       contentType: 'text/plain; charset=utf-8',
-      content: markdownPath === undefined ? [] : [`](${markdownPath})`],
+      content: fromDrive ? [] : [`](${markdownPath})`],
+      absent: fromDrive ? ['/index.md)'] : [],
       maxBytes: MAX_INDEX_BYTES,
+      ...drawnForReader,
     },
     {
       path: site.brand.faviconPath,
@@ -617,6 +637,13 @@ export async function verifyPostDeploy({
             );
           }
         }
+        for (const unexpected of check.absent ?? []) {
+          if (body.includes(unexpected)) {
+            throw new AccessSmokeError(
+              `${check.path} lists a document the machine key may not read.`,
+            );
+          }
+        }
         return response.status;
       },
     });
@@ -652,6 +679,14 @@ export async function verifyPostDeploy({
         serverRequired: !rollback,
       }),
   });
+}
+
+/**
+ * Whether a machine key reads no document on the site: when Drive decides who
+ * reads (ADR-059), it has no Google account to be asked about.
+ */
+export function readsNoDocument(site) {
+  return site.access?.source === DRIVE_SOURCE;
 }
 
 /**
@@ -706,7 +741,7 @@ async function main() {
     environmentOf(siteConfig, new URL(baseUrl))?.content === 'store';
   // A machine key reads no document when Drive decides who reads (ADR-059):
   // the checks keep to the gate, the home page and the index.
-  const fromDrive = siteConfig.access?.source === 'drive';
+  const fromDrive = readsNoDocument(siteConfig);
   // A Git project's document index is in its repository; a store site lists
   // its documents in its agent index (ADR-053). A project that has never
   // synchronized has no index; the anonymous probe still has the routes
