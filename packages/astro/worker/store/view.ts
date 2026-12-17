@@ -176,6 +176,11 @@ export interface ViewNavigation {
 export interface StoreView {
   /** Whether Drive decides who reads each document (ADR-059). */
   readonly fromDrive: boolean;
+  /**
+   * When Drive decides: each document Drive is asked about, short ID to
+   * Google file ID; only one whose class is its own (ADR-059).
+   */
+  readonly driveFiles: ReadonlyMap<string, string>;
   /** The readers of each class the entries name beyond members and admins. */
   readonly classes: Readonly<
     Record<string, { readonly id: string; readonly readers: Readers }>
@@ -519,6 +524,7 @@ export function storeView(
   const fileClasses = new Map<string, Set<string>>();
   const pageClass = new Map<string, { address: string; class: string }>();
   const classOf = new Map<string, string>();
+  const driveFiles = new Map<string, string>();
 
   for (const [shortId, document] of Object.entries(map.documents)) {
     const storeClass = Object.hasOwn(map.classes, document.class)
@@ -530,6 +536,9 @@ export function storeView(
       access?.source === 'drive' && storeClass?.document !== shortId
         ? []
         : deployed.readers(document.folder, storeClass);
+    if (access?.source === 'drive' && storeClass?.document === shortId) {
+      driveFiles.set(shortId, document.googleFileId);
+    }
     const cls = gateClass(readers, document.class);
     if (cls.startsWith(STORE_CLASS_PREFIX)) {
       // Every document of a class that matches its place has its readers.
@@ -740,6 +749,7 @@ export function storeView(
   }
   return {
     fromDrive: access?.source === 'drive',
+    driveFiles,
     classes,
     entries,
     navigation: tree,

@@ -11,6 +11,7 @@
  * holds a document they may read, and is counted, dated, described and
  * ordered by those alone. Web-standard only.
  */
+import { keep, recall } from './bounded.js';
 import { ROOT_FOLDER_LABEL } from '@ctcstack/ctcdocs-core/navigation';
 import type { MapDocument, StoreMap } from '@ctcstack/ctcdocs-sync/store';
 
@@ -213,7 +214,7 @@ export function readerCorpus(
     byClasses = new Map();
     kept.set(corpus, byClasses);
   }
-  let found = byClasses.get(key);
+  let found = recall(byClasses, key);
   if (found === undefined) {
     const classes = new Set(readable);
     const rows = corpus.rows.filter((row) => classes.has(row.class));
@@ -252,7 +253,7 @@ export function readerCorpus(
           : { facts, href, rows: list, description };
       });
     found = { rows, groups };
-    byClasses.set(key, found);
+    keep(byClasses, key, found);
   }
   return found;
 }

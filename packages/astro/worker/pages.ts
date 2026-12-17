@@ -74,6 +74,19 @@ export function unavailablePage(site: string, reason: string): Response {
   });
 }
 
+/**
+ * A signed-in person the site holds no Drive permission for (ADR-059):
+ * signing in again asks Google for it, and comes back to `back`.
+ */
+export function driveNotGrantedPage(site: string, back: string): Response {
+  return page(403, {
+    title: 'Allow the site to see your Google Drive',
+    site,
+    body: `<p>This site shows each person the documents Google Drive lets them open. To know which ones, it needs your permission to see the names and details of your Drive files; it never reads or changes their contents.</p>
+<p><a href="/auth/sign-in?return=${escape(encodeURIComponent(back))}">Sign in and allow it</a></p>`,
+  });
+}
+
 export function notInDirectoryPage(site: string): Response {
   return page(403, {
     title: 'Your account is not in the directory yet',

@@ -19,6 +19,7 @@ import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
 import { tokenNamespace, type KeyValueNamespace } from './drive-tokens.js';
+import { driveSetCache, type DriveSetCache } from './drive-access.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
 import {
   gitCatalog,
@@ -102,6 +103,16 @@ export interface SiteEnv {
 }
 
 const accessMap: AccessMapFile = builtMap;
+
+/** The Cache API, where readers' Drive sets are shared (ADR-059). */
+function driveSets(): DriveSetCache | undefined {
+  const cache = (
+    globalThis as {
+      caches?: { default?: Parameters<typeof driveSetCache>[0] };
+    }
+  ).caches?.default;
+  return cache ? driveSetCache(cache) : undefined;
+}
 
 /** The snapshot and the machine keys are read at most once a minute per isolate. */
 const STATE_CACHE_MS = 60_000;
@@ -278,6 +289,7 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
               (env.OAUTH_KV as KeyValueNamespace | undefined) ?? env.KB_STATE,
             )
           : undefined,
+        driveSets: accessMap.site.driveAccess ? driveSets() : undefined,
         agents: agentsFor(env, ctx, store),
         state: env.KB_STATE_DB
           ? {
