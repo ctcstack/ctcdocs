@@ -8,7 +8,7 @@
  * publisher runs it on the probe's (ADR-053). Either holds the key, and
  * neither answers readers.
  */
-import { DRIVE_TOKEN_PREFIX, driveTokenKey } from '../drive-tokens.js';
+import { DRIVE_SETS, DRIVE_TOKENS, recordKey } from '../drive-tokens.js';
 import type { AccessMapFile } from '../access-map.js';
 import {
   isSnapshot,
@@ -41,18 +41,17 @@ export interface SnapshotNamespace {
 }
 
 /**
- * Deletes the Drive token of every person the snapshot no longer lists as
- * active (ADR-059), at most `FORGET_PER_RUN` a run, and returns how many it
- * deleted. Tokens are kept under
- * digests, so the active people's keys are worked out and every other key
- * under the prefix goes.
- */
-/**
  * Deletes one run makes at most, within KV's operations per invocation; the
  * rest go on the next runs.
  */
 export const FORGET_PER_RUN = 500;
 
+/**
+ * Deletes the Drive token and set of every person the snapshot no longer
+ * lists as active (ADR-059), at most `FORGET_PER_RUN` a run, and returns how
+ * many it deleted. Records are kept under digests, so the active people's
+ * keys are worked out and every other key under each prefix goes.
+ */
 export async function forgetDepartedTokens(
   state: SnapshotNamespace,
   users: Readonly<Record<string, boolean>>,
@@ -60,28 +59,32 @@ export async function forgetDepartedTokens(
   if (state.list === undefined) {
     return 0;
   }
-  const keep = new Set(
-    await Promise.all(
-      Object.entries(users)
-        .filter(([, active]) => active)
-        .map(([sub]) => driveTokenKey(sub)),
-    ),
-  );
+  const active = Object.entries(users)
+    .filter(([, isActive]) => isActive)
+    .map(([sub]) => sub);
   let deleted = 0;
-  let cursor: string | undefined;
-  do {
-    const page = await state.list({
-      prefix: DRIVE_TOKEN_PREFIX,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    const departed = page.keys
-      .map(({ name }) => name)
-      .filter((name) => !keep.has(name))
-      .slice(0, FORGET_PER_RUN - deleted);
-    await Promise.all(departed.map((name) => state.delete(name)));
-    deleted += departed.length;
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor !== undefined && deleted < FORGET_PER_RUN);
+  for (const purpose of [DRIVE_TOKENS, DRIVE_SETS]) {
+    const keep = new Set(
+      await Promise.all(active.map((sub) => recordKey(purpose, sub))),
+    );
+    let cursor: string | undefined;
+    while (deleted < FORGET_PER_RUN) {
+      const page = await state.list({
+        prefix: purpose.prefix,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      const departed = page.keys
+        .map(({ name }) => name)
+        .filter((name) => !keep.has(name))
+        .slice(0, FORGET_PER_RUN - deleted);
+      await Promise.all(departed.map((name) => state.delete(name)));
+      deleted += departed.length;
+      if (page.list_complete) {
+        break;
+      }
+      cursor = page.cursor;
+    }
+  }
   return deleted;
 }
 

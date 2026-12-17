@@ -15,7 +15,12 @@
  * the documents below it. A file is sent by the one byte range a request
  * asks for. Web-standard only.
  */
-import { htmlKey, reportKey, sha256Hex } from '@ctcstack/ctcdocs-sync/store';
+import {
+  driveReader,
+  htmlKey,
+  reportKey,
+  sha256Hex,
+} from '@ctcstack/ctcdocs-sync/store';
 
 import {
   type PageShellKind,
@@ -103,6 +108,9 @@ export const reportPageKey = (kind: ReportShellKind) =>
 function reportAt(path: string): ReportShellKind | undefined {
   return REPORT_SHELL_KINDS.find((kind) => SITE_SHELL_ADDRESSES[kind] === path);
 }
+
+/** The prefix of a Drive document's reader (ADR-059). */
+const DRIVE_GROUP = driveReader('');
 
 /** The build's map with the store's classes, for `mayRead`. */
 const decisionMaps = new WeakMap<StoreView, AccessMapFile>();
@@ -632,6 +640,26 @@ export function storeContent(options: StoreContentOptions): StoreContent {
   return {
     async driveFiles() {
       return (await options.view())?.driveFiles;
+    },
+
+    async driveDocumentAt(path) {
+      const view = await options.view();
+      const entry = view?.entries.get(path);
+      if (view === undefined || entry === undefined) {
+        return undefined;
+      }
+      const classes =
+        typeof entry.class === 'string' ? [entry.class] : entry.class;
+      for (const cls of classes) {
+        const readers = view.classes[cls]?.readers;
+        const reader = Array.isArray(readers)
+          ? readers.find((name: string) => name.startsWith(DRIVE_GROUP))
+          : undefined;
+        if (reader !== undefined) {
+          return reader.slice(DRIVE_GROUP.length);
+        }
+      }
+      return undefined;
     },
 
     async agentDocuments() {

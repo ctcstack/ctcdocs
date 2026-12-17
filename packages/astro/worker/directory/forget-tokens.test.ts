@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { driveTokenKey, DRIVE_TOKEN_PREFIX } from '../drive-tokens.js';
+import {
+  DRIVE_SETS,
+  driveTokenKey,
+  DRIVE_TOKEN_PREFIX,
+  recordKey,
+} from '../drive-tokens.js';
 import {
   FORGET_PER_RUN,
   forgetDepartedTokens,
@@ -58,6 +63,21 @@ describe('forgetting departed readers’ Drive tokens (ADR-059)', () => {
       [await driveTokenKey('active-1'), await driveTokenKey('active-2')].sort(),
     );
     expect(state.values.has('directory-snapshot')).toBe(true);
+  });
+
+  it('deletes the Drive set of everyone no longer active, with their token', async () => {
+    const state = memory(2);
+    for (const sub of ['active-1', 'gone']) {
+      state.values.set(await driveTokenKey(sub), 'sealed');
+      state.values.set(await recordKey(DRIVE_SETS, sub), 'sealed');
+    }
+    expect(await forgetDepartedTokens(state, { 'active-1': true })).toBe(2);
+    expect([...state.values.keys()].sort()).toEqual(
+      [
+        await driveTokenKey('active-1'),
+        await recordKey(DRIVE_SETS, 'active-1'),
+      ].sort(),
+    );
   });
 
   it('deletes at most its share a run, and the rest on the next', async () => {

@@ -71,19 +71,24 @@ import {
   type GoogleKeys,
 } from './oidc.js';
 import {
-  driveTokenStore,
+  DRIVE_TOKENS,
+  sealedRecords,
   type DriveTokenStore,
+  type RecordPurpose,
+  type SealedRecords,
   type TokenNamespace,
 } from './drive-tokens.js';
 import {
   driveAccess,
+  DRIVE_SETS,
   forgetDriveFailure,
   type DriveAccess,
-  type DriveSetCache,
+  type DriveTrigger,
 } from './drive-access.js';
 import { driveReader } from '@ctcstack/ctcdocs-sync/store';
 import {
   driveNotGrantedPage,
+  driveNotFoundPage,
   notInDirectoryPage,
   refusalPage,
   signedOutPage,
@@ -212,6 +217,11 @@ export interface StoreContent {
    * read.
    */
   driveFiles(): Promise<ReadonlyMap<string, string> | undefined>;
+  /**
+   * When Drive decides who reads: the short ID of the document whose
+   * reader decides `path`, a canonical path, if Drive decides it.
+   */
+  driveDocumentAt(path: string): Promise<string | undefined>;
 }
 
 export interface WorkerContext {
@@ -231,8 +241,6 @@ export interface WorkerContext {
    * document (ADR-059): the environment's state namespace.
    */
   readonly driveTokens?: TokenNamespace | undefined;
-  /** Where readers' Drive sets are shared between isolates (ADR-059). */
-  readonly driveSets?: DriveSetCache | undefined;
   /** Present when the deployment runs the MCP server and has its bindings. */
   readonly agents?: AgentContext | undefined;
   readonly state?: StateContext | undefined;
@@ -253,12 +261,6 @@ export interface WorkerContext {
    * it the write runs on, unawaited.
    */
   readonly schedule?: ((write: Promise<void>) => void) | undefined;
-}
-
-/** `make`, run at most once, on the first call. */
-function once<T>(make: () => Promise<T>): () => Promise<T> {
-  let made: Promise<T> | undefined;
-  return () => (made ??= make());
 }
 
 function cookies(request: Request): Map<string, string> {
@@ -303,9 +305,11 @@ interface Gate {
   readonly clientSecret: string;
   /**
    * Readers' Drive tokens, when Drive decides who reads (ADR-059) and the
-   * deployment binds where they are kept; opened once, when first needed.
+   * deployment binds where they are kept; derived once an isolate.
    */
   readonly driveTokens: (() => Promise<DriveTokenStore>) | undefined;
+  /** Readers' Drive sets, sealed in the same namespace (ADR-059). */
+  readonly driveSets: (() => Promise<SealedRecords>) | undefined;
 }
 
 /** How a sign-in asks Google about Drive, when Drive decides who reads. */
@@ -389,6 +393,7 @@ async function keepDriveToken(
       return 'kept';
     }
     if ((await tokens.get(sub)) !== undefined) {
+      await forgetDriveFailure(sub);
       return 'kept';
     }
   } catch {
@@ -479,15 +484,25 @@ async function finishSignIn(
       log({ event: 'sign-in-refused', reason: 'not in the directory' });
       return ending(notInDirectoryPage(site));
     }
-    if (
-      map.site.driveAccess === true &&
-      (await keepDriveToken(
-        gate,
-        who.sub,
-        exchange,
-        transaction.consent === true,
-      )) === 'consent'
-    ) {
+    const drive =
+      map.site.driveAccess === true
+        ? await keepDriveToken(
+            gate,
+            who.sub,
+            exchange,
+            transaction.consent === true,
+          )
+        : 'none';
+    if (drive === 'kept') {
+      // Ask Drive while the browser follows the redirect: the first page
+      // then finds the reader's set ready, or nearly.
+      gate.context.schedule?.(
+        readerDriveAccess(gate, who.sub, { trigger: 'sign-in' }).then(
+          () => undefined,
+        ),
+      );
+    }
+    if (drive === 'consent') {
       // Google keeps one refresh token per grant: ask for consent once more,
       // for the account just verified, and come back to the same place.
       const again = new URL('/auth/sign-in', gate.origin);
@@ -672,6 +687,7 @@ const DRIVE_UNREACHABLE =
 async function readerDriveAccess(
   gate: Gate,
   sub: string,
+  how: { document?: string | undefined; trigger?: DriveTrigger } = {},
 ): Promise<DriveAccess> {
   const { context } = gate;
   if (gate.driveTokens === undefined || context.store === undefined) {
@@ -692,18 +708,86 @@ async function readerDriveAccess(
       sub,
       files,
       tokens: await gate.driveTokens(),
+      sets: await gate.driveSets?.().catch(() => undefined),
       clientId: gate.clientId,
       clientSecret: gate.clientSecret,
       fetch: context.fetch,
       now: gate.now,
-      cache: context.driveSets,
       schedule: context.schedule,
       log: context.log,
+      document: how.document,
+      trigger: how.trigger,
     });
   } catch {
     context.log({ event: 'drive-check', outcome: 'failed' });
     return { kind: 'failed' };
   }
+}
+
+/**
+ * Readers' sealed records, derived once per namespace, purpose and secret
+ * in an isolate rather than on every request: HKDF is not free.
+ */
+const sealedStores = new WeakMap<
+  TokenNamespace,
+  Map<string, Promise<SealedRecords>>
+>();
+
+function sealedFor(
+  namespace: TokenNamespace,
+  purpose: RecordPurpose,
+  secret: string,
+  previousSecret: string | undefined,
+): Promise<SealedRecords> {
+  let byKey = sealedStores.get(namespace);
+  if (byKey === undefined) {
+    byKey = new Map();
+    sealedStores.set(namespace, byKey);
+  }
+  const name = `${purpose.prefix}\n${secret}\n${previousSecret ?? ''}`;
+  let found = byKey.get(name);
+  if (found === undefined) {
+    found = sealedRecords(namespace, purpose, secret, previousSecret);
+    // A secret too short is refused again on the next request, not kept.
+    found.catch(() => byKey.delete(name));
+    byKey.set(name, found);
+  }
+  return found;
+}
+
+/** Where a person asks Drive again which documents they can open. */
+const DRIVE_RECHECK_PATH = '/auth/drive-recheck';
+
+/**
+ * Asks Drive again, at a person's request, which documents they can open,
+ * and goes back to the page they were on. A form of this site's pages sends
+ * it; Drive is asked at most once a minute for each reader.
+ */
+async function recheckDrive(
+  gate: Gate,
+  request: Request,
+  reader: Reader,
+): Promise<Response> {
+  const site = gate.context.map.site.title;
+  if (request.method !== 'POST') {
+    // A sign-in that began at the form comes back here: home, not a dead end.
+    return redirect('/', 303);
+  }
+  if (reader.kind !== 'person' || !isSameOrigin(request, gate.origin)) {
+    return new Response('Forbidden', { status: 403 });
+  }
+  const form = await request.formData().catch(() => undefined);
+  const back = returnPath(String(form?.get('return') ?? '/'));
+  const drive = await readerDriveAccess(gate, reader.sub, {
+    trigger: 'recheck',
+  });
+  if (drive.kind === 'no-token') {
+    return driveNotGrantedPage(site, back);
+  }
+  if (drive.kind === 'failed') {
+    return unavailablePage(site, DRIVE_UNREACHABLE);
+  }
+  return redirect(back, 303);
 }
 
 /**
@@ -831,6 +915,8 @@ async function route(
   const agentMethods = agents ? AGENT_ROUTES[url.pathname] : undefined;
   const isSignOut = url.pathname === '/auth/sign-out';
   const isSearchReport = url.pathname === INSIGHTS_SEARCH_ROUTE;
+  const isDriveRecheck =
+    map.site.driveAccess === true && url.pathname === DRIVE_RECHECK_PATH;
   if (agentMethods) {
     if (!agentMethods.includes(request.method)) {
       return noStore(
@@ -842,7 +928,10 @@ async function route(
     }
   } else if (
     !(request.method === 'GET' || request.method === 'HEAD') &&
-    !(request.method === 'POST' && (isSignOut || isSearchReport))
+    !(
+      request.method === 'POST' &&
+      (isSignOut || isSearchReport || isDriveRecheck)
+    )
   ) {
     return noStore(
       new Response('Method not allowed', {
@@ -882,13 +971,23 @@ async function route(
     clientSecret: googleClientSecret,
     driveTokens:
       map.site.driveAccess === true && context.driveTokens !== undefined
-        ? once(() =>
-            driveTokenStore(
+        ? () =>
+            sealedFor(
               context.driveTokens as TokenNamespace,
+              DRIVE_TOKENS,
               sessionSecret,
               context.secrets.previousSessionSecret,
-            ),
-          )
+            )
+        : undefined,
+    driveSets:
+      map.site.driveAccess === true && context.driveTokens !== undefined
+        ? () =>
+            sealedFor(
+              context.driveTokens as TokenNamespace,
+              DRIVE_SETS,
+              sessionSecret,
+              context.secrets.previousSessionSecret,
+            )
         : undefined,
   };
 
@@ -943,6 +1042,9 @@ async function route(
     );
   }
   let reader: Reader = identified;
+  if (isDriveRecheck) {
+    return noStore(await recheckDrive(gate, request, reader));
+  }
   const stale = !snapshot || isStale(snapshot, now);
   const checked = canonicalPath(url);
   if (
@@ -955,7 +1057,12 @@ async function route(
     checked !== undefined &&
     map.files[checked] !== PLATFORM_FILE
   ) {
-    const drive = await readerDriveAccess(gate, reader.sub);
+    // A request for a document the reader's set has not settled waits
+    // for Drive's answer about it; any other is answered from the set.
+    const document = await context.store
+      ?.driveDocumentAt(checked)
+      .catch(() => undefined);
+    const drive = await readerDriveAccess(gate, reader.sub, { document });
     if (drive.kind === 'checked') {
       reader = {
         ...reader,
@@ -1093,7 +1200,18 @@ async function route(
     }
   }
   if (fileClass === undefined) {
-    const notFound = () => notFoundPage(context, environment.origin);
+    // When Drive decides, a page a person cannot open is one they may just
+    // have been given: say so, and offer to ask Drive again. The same page
+    // answers an address that names nothing, so it tells nothing.
+    const notFound =
+      map.site.driveAccess === true &&
+      reader.kind === 'person' &&
+      isNavigation(request)
+        ? () =>
+            Promise.resolve(
+              noStore(driveNotFoundPage(site, `${url.pathname}${url.search}`)),
+            )
+        : () => notFoundPage(context, environment.origin);
     return context.store
       ? context.store.serve({
           request,

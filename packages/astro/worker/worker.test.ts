@@ -1005,6 +1005,7 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
     extra: () => Record<string, unknown>,
     tokens = memory(),
     begin = '/auth/sign-in?return=/team/plan/',
+    more: Partial<WorkerContext> = {},
   ) {
     const box = { nonce: '' };
     const fetcher = googleFetch(
@@ -1027,6 +1028,7 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
       fetch: fetcher,
       googleKeys: new GoogleKeys(fetcher, () => NOW),
       driveTokens: tokens,
+      ...more,
     });
     const step = async (path: string) => {
       const start = await handle(get(path), gate);
@@ -1060,6 +1062,33 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
     expect(tokens.values.size).toBe(1);
     expect([...tokens.values.values()][0]).not.toContain('refresh-1');
     expect(JSON.stringify(gate.events)).not.toContain('refresh-1');
+  });
+
+  it('asks Drive in the background as the sign-in ends, so the first page finds the set', async () => {
+    const work: Promise<void>[] = [];
+    const tokens = memory();
+    const { callback, gate } = await signInWith(
+      () => ({ refresh_token: 'refresh-1', scope: `openid email ${DRIVE}` }),
+      tokens,
+      undefined,
+      {
+        schedule: (promise) => {
+          work.push(promise);
+        },
+        store: {
+          serve: async () => new Response('store', { status: 404 }),
+          agentDocuments: async () => undefined,
+          driveFiles: async () => new Map([['abc123', 'google-file']]),
+          driveDocumentAt: async () => undefined,
+        },
+      },
+    );
+    expect(callback.status).toBe(302);
+    expect(work.length).toBeGreaterThan(0);
+    await Promise.all(work);
+    expect(gate.events).toContainEqual(
+      expect.objectContaining({ event: 'drive-check', trigger: 'sign-in' }),
+    );
   });
 
   it('asks for consent once, for the same account, when Google gives no token and none is kept', async () => {
@@ -1246,10 +1275,23 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
       fetch: fetcher,
       driveTokens: tokens,
       store: {
-        serve: async () => new Response('store', { status: 404 }),
+        serve: async (request) => request.notFound(),
         agentDocuments: async () => undefined,
         driveFiles: async () => new Map([['abc123', 'google-file']]),
+        driveDocumentAt: async (path) =>
+          path === '/doc/' ? 'abc123' : undefined,
       },
+    });
+  }
+
+  function recheck(headers: Record<string, string>, back = '/doc/') {
+    return new Request(`${ORIGIN}/auth/drive-recheck`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...headers,
+      },
+      body: new URLSearchParams({ return: back }).toString(),
     });
   }
 
@@ -1365,5 +1407,90 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
       gate,
     );
     expect(answer.status).toBe(403);
+  });
+
+  it('keeps the reader’s set sealed in the state namespace, read by another isolate without Drive', async () => {
+    const gate = await gateWith(drive(true));
+    const session = await sessionCookie('user-team');
+    expect(
+      (await handle(get('/doc/', { ...page, Cookie: session }), gate)).status,
+    ).toBe(200);
+    const namespace = gate.driveTokens as ReturnType<typeof memory>;
+    const kept = [...namespace.values].filter(([key]) =>
+      key.startsWith('drive-set:'),
+    );
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toMatch(/user-team|google-file|abc123/u);
+
+    const { forgetDriveSets } = await import('./drive-access.js');
+    forgetDriveSets();
+    const asked = { count: 0 };
+    const counting = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked.count += 1;
+      return drive(false)(input, init);
+    }) as typeof fetch;
+    const answer = await handle(get('/doc/', { ...page, Cookie: session }), {
+      ...gate,
+      fetch: counting,
+    });
+    expect(answer.status).toBe(200);
+    expect(asked.count).toBe(0);
+  });
+
+  it('answers a page a person cannot open as not found, offering to ask Drive again', async () => {
+    const answer = await handle(
+      get('/missing/', { ...page, Cookie: await sessionCookie('user-team') }),
+      await gateWith(drive(true)),
+    );
+    expect(answer.status).toBe(404);
+    const body = await answer.text();
+    expect(body).toContain('action="/auth/drive-recheck"');
+    expect(body).toContain('value="/missing/"');
+  });
+
+  it('asks Drive again at the person’s request and goes back where they were', async () => {
+    const gate = await gateWith(drive(true));
+    const session = await sessionCookie('user-team');
+    const answer = await handle(
+      recheck({ Cookie: session, Origin: ORIGIN }),
+      gate,
+    );
+    expect(answer.status).toBe(303);
+    expect(answer.headers.get('Location')).toBe('/doc/');
+    expect(gate.events).toContainEqual(
+      expect.objectContaining({ event: 'drive-check', trigger: 'recheck' }),
+    );
+  });
+
+  it('refuses a request to ask Drive again from another site, without a session, or not posted', async () => {
+    const gate = await gateWith(drive(true));
+    const session = await sessionCookie('user-team');
+    expect(
+      (
+        await handle(
+          recheck({ Cookie: session, Origin: 'https://elsewhere.example' }),
+          gate,
+        )
+      ).status,
+    ).toBe(403);
+    expect((await handle(recheck({ Origin: ORIGIN }), gate)).status).not.toBe(
+      303,
+    );
+    expect(
+      (
+        await handle(
+          get('/auth/drive-recheck', { ...page, Cookie: session }),
+          gate,
+        )
+      ).status,
+    ).toBe(303);
+    expect(
+      (
+        await handle(
+          recheck({ Cookie: session, Origin: ORIGIN }, 'https://evil.example/'),
+          gate,
+        )
+      ).headers.get('Location'),
+    ).toBe('/');
   });
 });

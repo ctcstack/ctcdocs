@@ -74,9 +74,10 @@ library, the adapter and that step, and nothing else.
   never changes one. Its state is the directory snapshot, the groups' pins and
   the machine keys in KV and, when the MCP server is on (ADR-041), the OAuth
   library's records in the same namespace, under prefixes of its own, and,
-  when Drive decides who reads (ADR-059), each reader's Drive refresh token,
-  encrypted, under a prefix of its own and deleted once the directory no
-  longer lists them as active, and,
+  when Drive decides who reads (ADR-059), each reader's Drive refresh token
+  and the set of documents Drive opens to them, encrypted, under prefixes
+  of their own, the set lapsing a day after it was written, both deleted
+  once the directory no longer lists them as active, and,
   in a Git project, a copy of each
   document's Markdown in R2, which AI Search indexes, beside a marker of the
   build it holds; a store project's index reads the `md/` objects of its
