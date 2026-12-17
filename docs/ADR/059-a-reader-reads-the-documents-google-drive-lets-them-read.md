@@ -267,10 +267,4 @@ in Drive's own sharing dialog.
   be checked again for every reader within minutes, and the half-hour
   refresh kept for what the feed cannot show: a change of a group's
   members or of the shared drive's.
-- Update `docs/CONFIGURATION.md`, `docs/GOOGLE_WORKSPACE_SETUP.md` (the
-  scope, consent and trusted apps), `docs/OPERATIONS.md`, and the editors'
-  guide on shared-drive membership.
-- Update `AGENTS.md`: a folder without a rule is no longer
-  closed in such a project; and the security rules name readers' tokens
-  among the Google credentials.
 - Move store deployments from rules once their editors share in Drive.

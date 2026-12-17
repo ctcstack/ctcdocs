@@ -478,6 +478,28 @@ test('post-deploy checks a store environment without Pagefind, with Markdown kep
   assert.ok(!requested.includes('/pagefind/pagefind.js'));
 });
 
+test('post-deploy reads no document when Drive decides who reads, and checks the rest', async () => {
+  const { fetchImplementation, requested } = deployedProduction();
+  await verifyPostDeploy(
+    postDeployOptions(
+      async (url, init) => {
+        // A machine key reads no document there: the index lists none.
+        if (init.headers && new URL(url).pathname === '/llms.txt') {
+          requested.push('/llms.txt');
+          return new Response('# Example\n', {
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          });
+        }
+        return fetchImplementation(url, init);
+      },
+      { markdownPath: undefined },
+    ),
+  );
+  assert.ok(!requested.some((path) => path.endsWith('.md')));
+  assert.ok(requested.includes('/llms.txt'));
+  assert.ok(requested.includes('/'));
+});
+
 test('post-deploy refuses Markdown served without its privacy headers', async () => {
   const { fetchImplementation } = deployedProduction();
   await assert.rejects(
