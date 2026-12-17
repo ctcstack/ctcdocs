@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DRIVE_SETS,
   DRIVE_TOKEN_PREFIX,
   driveTokenKey,
   driveTokenStore,
+  sealedRecords,
   tokenNamespace,
   type TokenNamespace,
 } from './drive-tokens.js';
@@ -123,6 +125,54 @@ describe('readers’ Drive tokens (ADR-059)', () => {
     expect(values.size).toBe(0);
 
     expect(tokenNamespace({ get: async () => null })).toBeUndefined();
+  });
+
+  it('lets KV expire a set a day after it is written, and never a token', async () => {
+    const options: unknown[] = [];
+    const namespace: TokenNamespace = {
+      ...memory(),
+      put: async (_key, _value, given) => {
+        options.push(given);
+      },
+    };
+    await (await driveTokenStore(namespace, SECRET)).put('sub-1', 'token');
+    await (
+      await sealedRecords(namespace, DRIVE_SETS, SECRET)
+    ).put('sub-1', '{}');
+    expect(options).toEqual([undefined, { expirationTtl: 24 * 60 * 60 }]);
+  });
+
+  it('seals sets under a key of their own, which opens no token record', async () => {
+    const namespace = memory();
+    const sets = await sealedRecords(namespace, DRIVE_SETS, SECRET);
+    await sets.put('sub-1', '{"readable":[]}');
+    expect(await sets.get('sub-1')).toBe('{"readable":[]}');
+    const [[key, value]] = [...namespace.values] as [[string, string]];
+    expect(key.startsWith('drive-set:')).toBe(true);
+    // Moved under the person's token key, it opens nothing.
+    namespace.values.set(await driveTokenKey('sub-1'), value);
+    expect(await (await driveTokenStore(namespace, SECRET)).get('sub-1')).toBe(
+      undefined,
+    );
+  });
+
+  it('names and seals a token as earlier releases did, so kept tokens still open', async () => {
+    const hex = async (text: string) =>
+      Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),
+        ),
+        (byte) => byte.toString(16).padStart(2, '0'),
+      ).join('');
+    expect(await driveTokenKey('sub-1')).toBe(
+      `drive-token:${await hex('drive-refresh-token\nsub-1')}`,
+    );
+    const namespace = memory();
+    await (await driveTokenStore(namespace, SECRET)).put('sub-1', 'token');
+    const [record] = [...namespace.values.values()];
+    expect(JSON.parse(record ?? '{}').kid).toBe(
+      (await hex(`ctcdocs-drive-token/v1\n${SECRET}`)).slice(0, 8),
+    );
   });
 
   it('refuses a guessable secret', async () => {

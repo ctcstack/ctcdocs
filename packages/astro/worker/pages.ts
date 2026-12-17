@@ -87,6 +87,21 @@ export function driveNotGrantedPage(site: string, back: string): Response {
   });
 }
 
+/**
+ * A page a person cannot open when Drive decides (ADR-059), and an address
+ * that names nothing alike, so it tells nothing: if someone just shared it,
+ * the person can have Drive asked again.
+ */
+export function driveNotFoundPage(site: string, back: string): Response {
+  return page(404, {
+    title: 'This page is not here, or not open to you',
+    site,
+    body: `<p>The site shows each person the documents Google Drive lets them open, and asks Drive again every half hour. If someone has just shared this document with you, ask now.</p>
+<form method="post" action="/auth/drive-recheck"><input type="hidden" name="return" value="${escape(back)}"><button type="submit">Check my access again</button></form>
+<p><a href="/">Back to the home page</a></p>`,
+  });
+}
+
 export function notInDirectoryPage(site: string): Response {
   return page(403, {
     title: 'Your account is not in the directory yet',

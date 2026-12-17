@@ -1,7 +1,8 @@
 # ADR-059: A reader reads the documents Google Drive lets them read
 
 - Status: Accepted
-- Date: 2026-12-16
+- Date: 2026-12-16; revised 2026-12-17: the set is kept in KV for half an
+  hour and refreshed in the background
 - Owners: CTCStack
 - Supersedes: in a store project that takes its access from Drive:
   ADR-039's rules, classes, readers history and admin reading;
@@ -120,26 +121,40 @@ for what it could not settle. Asking for each file, rather than listing
 the drive, answers the same way for every reader, member of the shared
 drive or not.
 
-**The set is kept by reader, for ten minutes.** It holds Google file IDs,
-never short IDs, which name a file only within one map while the Cache API
-is shared by every Worker of the zone, and the time it was checked, under a
-digest of the reader's `sub`, in the isolate's memory and the Cache API;
-never in KV, D1 or a log. A document the map
-lists and the set has not seen, such as one just published, is checked on
-its own, so a publish does not make every reader wait for a full check. A
-set older than ten minutes is checked again whole. The Cache API is per
-data center, so a reader served by another one is checked there, and it
-keeps nothing on a `workers.dev` address. A check that failed is not
-repeated for that reader for thirty seconds, and requests for the site's
-own assets, or made while the snapshot is stale, ask Drive nothing.
+**The set is kept by reader, and refreshed in the background.** It holds
+Google file IDs, never short IDs, which name a file only within one map,
+the time Drive last settled every document asked, and when it is due
+again: 27 to 33 minutes later, spread at random so that readers who signed
+in together do not refresh together. It is kept under a digest of the
+reader's `sub`, in the isolate's memory and, sealed like the token under a
+key of its own, in the state namespace, which lets it lapse a day after it
+was written; never in D1 or a log. An isolate whose own copy is due reads
+the shared one first, in case another isolate has refreshed it.
+
+A set answers at once. Once due, Drive is asked again whole in the
+background, as `waitUntil` lets work outlive a response, and the set
+answers meanwhile. A reader waits for Drive only when they have no set or
+one two hours old, as when they come back after a night, when the request is for a document the set has not settled, such as one
+just published, which is then asked about with the other unsettled ones,
+or when they ask: as a sign-in ends, Drive is asked while the browser
+follows the redirect, and a page a person cannot open offers to check
+their access again, at most once a minute. Other unsettled documents are
+asked about in the background. A whole check replaces the set: a document
+Drive did not answer for that time is unsettled again, open to no one until
+Drive answers, so no grant outlives the last whole check. A check that failed is not repeated for
+that reader for thirty seconds, and requests for the site's own assets,
+or made while the snapshot is stale, ask Drive nothing.
 
 **The Worker fails closed.** With no token, a token Google refuses, a
-reader who refused the scope, or Drive unreachable, the reader reads no
-document. The gate still serves them the site's own assets, and any page
-they open says why instead: the Drive permission missing, with the sign-in
-to grant it, or the check failing, with a retry. A set older than ten
-minutes is never used, and no machine key can hold a document's Drive
-reader.
+reader who refused the scope, or Drive unreachable with no set, the reader
+reads no document. A token Google refuses takes the set with it. The gate
+still serves them the site's own assets, and any page they open says why
+instead: the Drive permission missing, with the sign-in to grant it, or
+the check failing, with a retry. While Drive is unreachable a set keeps
+answering, and a day after Drive last settled it, it no longer does. No
+machine key can hold a document's Drive reader. A page a person cannot
+open, and an address that names nothing, answer the same page, which
+offers the check, so it tells nothing about which documents exist.
 
 **Each document is a class of its own.** The class is the document's short
 ID, so the gate, the listings, the navigation, the corpus and the index's
@@ -194,13 +209,16 @@ in Drive's own sharing dialog.
 - Every reader consents once, to a screen that names Drive metadata. A
   reader who refuses reads nothing. An organization that limits Drive to
   trusted apps needs an administrator's step.
-- Each reader's first page after sign-in, and one page every ten minutes,
-  waits for the check: about one to five seconds on 567 documents, and,
-  with six batches at a time, about one round of batches more for every
-  600 documents beyond them. A reader served by another data center is
-  checked again there. While Drive is unreachable, no one reads a document.
-- A share or an unshare in Drive reaches the site up to ten minutes later.
-  Drive takes effect at once.
+- A reader's first page ever, or after a day away, waits for the check,
+  started as the sign-in ends: about one to five seconds on 567 documents,
+  and, with six batches at a time, about one round of batches more for
+  every 600 documents beyond them. While Drive is unreachable, a reader
+  with no set, or one a day old, reads no document.
+- An unshare in Drive reaches the site up to 33 minutes later, plus the
+  one request that starts the refresh; up to two hours for the first page
+  of a reader back after a pause shorter than that; and up to a day while
+  Drive cannot be asked. A share reaches it as soon as the person asks for the check
+  from the page they cannot open, or within the same half hour.
 - The Worker holds a refresh token for a restricted scope for every reader
   who has signed in. Each is encrypted, but whoever holds both the KV
   namespace and the environment's secret can read the titles and sharing
@@ -210,8 +228,10 @@ in Drive's own sharing dialog.
   six months; deleting it from KV only stops the Worker using it.
 - The Worker's memory keeps navigation and listings for roughly one set per
   active reader rather than per set of classes, within the bound.
-- Quota grows with documents times active readers: 5 units per document per
-  reader every ten minutes, under Drive's paid tier from 2027-04-01.
+- Quota grows with documents times active readers: one call per document
+  per reader every half hour, under Drive's paid tier from 2027-04-01. The
+  Worker logs how many calls each check made and how many Drive refused
+  for its rate limit.
 - Every member of a shared drive reads all of it except limited-access
   folders. Editors who want to narrow access keep the drive's members to
   those who manage it and share folders and documents, or use
@@ -236,11 +256,15 @@ in Drive's own sharing dialog.
   works. If it does, one listing could replace the batches for every
   reader.
 - Measure the check with parallel batches on the largest corpus.
+- Find out whether Drive's changes feed, which the probe reads (ADR-057),
+  lists a change of a file's sharing. If it does, the files it names could
+  be checked again for every reader within minutes, and the half-hour
+  refresh kept for what the feed cannot show: a change of a group's
+  members or of the shared drive's.
 - Update `docs/CONFIGURATION.md`, `docs/GOOGLE_WORKSPACE_SETUP.md` (the
   scope, consent and trusted apps), `docs/OPERATIONS.md`, and the editors'
   guide on shared-drive membership.
-- Update `AGENTS.md`: the Worker's state gains readers' refresh tokens in
-  KV and their sets in the Cache API; a folder without a rule is no longer
+- Update `AGENTS.md`: a folder without a rule is no longer
   closed in such a project; and the security rules name readers' tokens
   among the Google credentials.
 - Move store deployments from rules once their editors share in Drive.

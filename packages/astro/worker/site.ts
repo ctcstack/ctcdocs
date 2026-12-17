@@ -19,7 +19,6 @@ import builtMap from 'ctcdocs-access-map';
 
 import type { AccessMapFile } from './access-map.js';
 import { tokenNamespace, type KeyValueNamespace } from './drive-tokens.js';
-import { driveSetCache, type DriveSetCache } from './drive-access.js';
 import { agentOAuth, type ExecutionContextLike } from './agents/oauth.js';
 import {
   gitCatalog,
@@ -73,14 +72,18 @@ export interface SiteEnv {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
   readonly KB_STATE: {
     get(key: string, type: 'json' | 'text'): Promise<unknown>;
-    /** Written to only for readers' Drive tokens (ADR-059). */
-    put?(key: string, value: string): Promise<void>;
+    /** Written to only for readers' Drive tokens and sets (ADR-059). */
+    put?(
+      key: string,
+      value: string,
+      options?: { expirationTtl?: number },
+    ): Promise<void>;
     delete?(key: string): Promise<void>;
   };
   /**
    * Bound only by a local run (`ctcdocs-store-dev`), whose state namespace
    * is the environment's own, read remotely: the OAuth library's records
-   * and readers' Drive tokens then stay on the machine. A deployment binds none, and validation
+   * and readers' Drive tokens and sets then stay on the machine. A deployment binds none, and validation
    * refuses one.
    */
   readonly OAUTH_KV?: unknown;
@@ -103,16 +106,6 @@ export interface SiteEnv {
 }
 
 const accessMap: AccessMapFile = builtMap;
-
-/** The Cache API, where readers' Drive sets are shared (ADR-059). */
-function driveSets(): DriveSetCache | undefined {
-  const cache = (
-    globalThis as {
-      caches?: { default?: Parameters<typeof driveSetCache>[0] };
-    }
-  ).caches?.default;
-  return cache ? driveSetCache(cache) : undefined;
-}
 
 /** The snapshot and the machine keys are read at most once a minute per isolate. */
 const STATE_CACHE_MS = 60_000;
@@ -283,13 +276,12 @@ export function siteWorker<E extends SiteEnv = SiteEnv>(
         googleKeys,
         log,
         // A local run binds the environment's namespace remotely, and a
-        // namespace of its own as OAUTH_KV: tokens it is given stay there.
+        // namespace of its own as OAUTH_KV: tokens and sets stay there.
         driveTokens: accessMap.site.driveAccess
           ? tokenNamespace(
               (env.OAUTH_KV as KeyValueNamespace | undefined) ?? env.KB_STATE,
             )
           : undefined,
-        driveSets: accessMap.site.driveAccess ? driveSets() : undefined,
         agents: agentsFor(env, ctx, store),
         state: env.KB_STATE_DB
           ? {

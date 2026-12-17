@@ -5,24 +5,42 @@
  * endpoint answers `files.get?fields=id` for each document's Google file
  * ID, 100 to a batch and up to six batches at a time: a `200` adds the
  * document to the reader's set, a `404` leaves it out, and any other answer
- * leaves it out unsettled, so the next request asks again.
+ * leaves it unsettled, so it is asked again.
  *
- * The set is kept for ten minutes by a digest of the reader's `sub`, in this
- * isolate's memory and in a cache the deployment shares between isolates;
- * never in KV, D1 or a log. A document the set has not seen, such as one
- * just published, is asked about on its own; a set older than ten minutes
- * is asked again whole and never used.
+ * The set is kept in this isolate's memory and, sealed, in the state
+ * namespace, by a digest of the reader's `sub`. It answers at once while it
+ * is younger than a day; past its refresh time, 27 to 33 minutes after it
+ * was asked whole, Drive is asked again in the background and the set
+ * answers meanwhile. Only a reader with no set waits for Drive, and a
+ * request for a document the set has not settled, such as one just
+ * published, or a reader asking to be checked again. A day after the last
+ * whole answer the set is no longer used: Drive unreachable that long
+ * admits the reader to nothing.
  *
  * Web-standard only. Nothing here logs a token, a `sub`, an address or a
  * file ID.
  */
-import type { DriveTokenStore } from './drive-tokens.js';
+import { DRIVE_SET_SECONDS, type SealedRecords } from './drive-tokens.js';
+
+export { DRIVE_SETS } from './drive-tokens.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const BATCH_URL = 'https://www.googleapis.com/batch/drive/v3';
 
-/** How long a reader's set is used before it is asked again whole. */
-export const DRIVE_SET_MS = 10 * 60 * 1000;
+/** The shortest time a set answers before Drive is asked again whole. */
+export const DRIVE_REFRESH_MS = 27 * 60 * 1000;
+/** Spread over this much more, so readers who signed in together do not refresh together. */
+const REFRESH_SPREAD_MS = 6 * 60 * 1000;
+/** How long a set answers at most, when Drive cannot be asked again. */
+export const DRIVE_SET_KEPT_MS = DRIVE_SET_SECONDS * 1000;
+/** How soon after asking a reader may ask to be checked again. */
+export const DRIVE_RECHECK_MS = 60_000;
+/**
+ * A set older than this is not answered while Drive is asked: a reader back
+ * after hours waits for Drive rather than read by what it said then. Past it
+ * the set still answers if Drive cannot be asked, up to `DRIVE_SET_KEPT_MS`.
+ */
+export const DRIVE_SET_WAIT_MS = 2 * 60 * 60 * 1000;
 /** Drive's limit on the calls in one batch. */
 const BATCH_SIZE = 100;
 /** Batches in flight at once: the connections a Worker may hold open. */
@@ -37,60 +55,19 @@ const TOKEN_MARGIN_MS = 60_000;
 const encoder = new TextEncoder();
 
 /** A reader's set: the documents Drive opens to them, as checked. */
-export interface DriveSet {
-  /** When the set was last asked whole, in milliseconds. */
+interface DriveSet {
+  /** When Drive last settled every document asked, in milliseconds. */
   readonly checkedAt: number;
+  /** When, after `checkedAt`, Drive is asked again whole. */
+  readonly refreshAfter: number;
   /**
    * Google file IDs Drive answered `200` for. Never short IDs: a short ID
-   * names a file only within one map, and the cache is shared by every
-   * Worker of the zone, while Drive's answer holds for the file anywhere.
+   * names a file only within one map, while Drive's answer holds for the
+   * file whatever the map.
    */
   readonly readable: readonly string[];
   /** Google file IDs Drive settled, either way. */
   readonly settled: readonly string[];
-}
-
-/** A cache shared between isolates, such as the Cache API. */
-export interface DriveSetCache {
-  get(key: string): Promise<DriveSet | undefined>;
-  put(key: string, set: DriveSet, seconds: number): Promise<void>;
-}
-
-/** The Cache API, as the store's cache uses it. */
-interface RequestCache {
-  match(request: Request): Promise<Response | undefined>;
-  put(request: Request, response: Response): Promise<void>;
-}
-
-/** Readers' sets in the Cache API, under addresses no request can name. */
-export function driveSetCache(cache: RequestCache): DriveSetCache {
-  const request = (key: string) =>
-    new Request(`https://drive-sets.invalid/${key}`);
-  return {
-    async get(key) {
-      const found = await cache.match(request(key));
-      if (found === undefined) {
-        return undefined;
-      }
-      const set = (await found.json().catch(() => undefined)) as
-        Partial<DriveSet> | undefined;
-      return typeof set?.checkedAt === 'number' &&
-        Array.isArray(set.readable) &&
-        Array.isArray(set.settled)
-        ? (set as DriveSet)
-        : undefined;
-    },
-    async put(key, set, seconds) {
-      await cache.put(
-        request(key),
-        Response.json(set, {
-          // The Cache API stores nothing marked `private`; no client is
-          // ever answered from this address.
-          headers: { 'Cache-Control': `s-maxage=${seconds}` },
-        }),
-      );
-    },
-  };
 }
 
 /** What the check found for a reader. */
@@ -98,25 +75,35 @@ export type DriveAccess =
   | { readonly kind: 'checked'; readonly readable: ReadonlySet<string> }
   /** No token is kept, or Google refused the one kept: sign in again. */
   | { readonly kind: 'no-token' }
-  /** Google or Drive could not be asked, and no fresh set is kept. */
+  /** Google or Drive could not be asked, and no set is kept. */
   | { readonly kind: 'failed' };
+
+/** What started a check, as the log names it. */
+export type DriveTrigger = 'request' | 'sign-in' | 'recheck';
 
 export interface DriveAccessOptions {
   readonly sub: string;
   /** Each document Drive decides, short ID to Google file ID. */
   readonly files: ReadonlyMap<string, string>;
-  readonly tokens: DriveTokenStore;
+  readonly tokens: SealedRecords;
+  /** Where sets are kept between isolates, sealed. */
+  readonly sets?: SealedRecords | undefined;
   readonly clientId: string;
   readonly clientSecret: string;
   readonly fetch: typeof fetch;
   readonly now: number;
-  readonly cache?: DriveSetCache | undefined;
-  /** Lets a cache write finish after the response, as `waitUntil` does. */
-  readonly schedule?: ((write: Promise<void>) => void) | undefined;
+  /** Lets a check finish after the response, as `waitUntil` does. */
+  readonly schedule?: ((work: Promise<void>) => void) | undefined;
   readonly log: (event: Readonly<Record<string, unknown>>) => void;
+  /** The document the request is for: waited for while unsettled. */
+  readonly document?: string | undefined;
+  /** The reader asks to be checked again: Drive is asked whole and waited for. */
+  readonly trigger?: DriveTrigger | undefined;
+  /** Picks the spread of the refresh time, in [0, 1): for tests. */
+  readonly random?: (() => number) | undefined;
 }
 
-/** A Map that forgets its oldest entry past `limit`. */
+/** A Map that forgets its least recently used entry past `limit`. */
 class Bounded<V> {
   readonly #entries = new Map<string, V>();
   constructor(readonly limit: number) {}
@@ -142,8 +129,19 @@ let sets = new Bounded<DriveSet>(READERS_KEPT);
 let accessTokens = new Bounded<{ token: string; until: number }>(READERS_KEPT);
 /** Readers whose last check failed, until when it is not tried again. */
 let failures = new Bounded<number>(READERS_KEPT);
-/** A check under way for a reader, shared by the requests that wait for it. */
-const checking = new Map<string, Promise<DriveAccess>>();
+/** When each reader last asked to be checked again. */
+let rechecks = new Bounded<number>(READERS_KEPT);
+
+/** What a check leaves: the reader's set, or why there is none. */
+type Outcome = DriveSet | 'no-token' | 'failed';
+
+/** A check under way for a reader, shared by the requests it answers. */
+interface Check {
+  readonly outcome: Promise<Outcome>;
+  readonly whole: boolean;
+  readonly asked: ReadonlySet<string>;
+}
+const checking = new Map<string, Check>();
 
 /**
  * Forgets that a reader's last check failed: they just signed in and kept
@@ -153,10 +151,11 @@ export async function forgetDriveFailure(sub: string): Promise<void> {
   failures.delete(await readerKey(sub));
 }
 
-/** Forgets every reader's set and token: for tests. */
+/** Forgets every reader's set and token in this isolate: for tests. */
 export function forgetDriveSets(): void {
   checking.clear();
   failures = new Bounded<number>(READERS_KEPT);
+  rechecks = new Bounded<number>(READERS_KEPT);
   sets = new Bounded<DriveSet>(READERS_KEPT);
   accessTokens = new Bounded(READERS_KEPT);
 }
@@ -209,7 +208,13 @@ async function accessToken(
   };
   if (body.error === 'invalid_grant') {
     // Revoked, expired or the account gone: the token will never work again.
-    await options.tokens.delete(options.sub).catch(() => undefined);
+    // A sign-in may have kept a new one meanwhile: that one stays.
+    if (
+      (await options.tokens.get(options.sub).catch(() => undefined)) ===
+      refreshToken
+    ) {
+      await options.tokens.delete(options.sub).catch(() => undefined);
+    }
     accessTokens.delete(key);
     throw new Refused();
   }
@@ -270,7 +275,12 @@ async function askDrive(
   fileIds: readonly string[],
   token: string,
   options: DriveAccessOptions,
-): Promise<{ readable: string[]; settled: string[]; refused: boolean }> {
+): Promise<{
+  readable: string[];
+  settled: string[];
+  refused: boolean;
+  limited: number;
+}> {
   const chunks: string[][] = [];
   for (let start = 0; start < fileIds.length; start += BATCH_SIZE) {
     chunks.push(fileIds.slice(start, start + BATCH_SIZE));
@@ -278,6 +288,8 @@ async function askDrive(
   const readable: string[] = [];
   const settled: string[] = [];
   let refused = false;
+  /** Calls Drive answered with its rate limit, for the log. */
+  let limited = 0;
   const askChunk = async (chunk: readonly string[]) => {
     const boundary = `ctcdocs-${crypto.randomUUID()}`;
     const body = `${chunk
@@ -303,6 +315,10 @@ async function askDrive(
       refused = true;
       return;
     }
+    if (response.status === 429 || response.status === 403) {
+      limited += chunk.length;
+      return;
+    }
     if (!response.ok) {
       return;
     }
@@ -319,6 +335,8 @@ async function askDrive(
         settled.push(fileId);
       } else if (status === 401) {
         refused = true;
+      } else if (status === 403 || status === 429) {
+        limited += 1;
       }
     });
   };
@@ -336,53 +354,96 @@ async function askDrive(
   await Promise.all(
     Array.from({ length: Math.min(BATCHES_AT_ONCE, chunks.length) }, worker),
   );
-  return { readable, settled, refused };
+  return { readable, settled, refused, limited };
 }
 
-async function check(
+/** A set as read back from KV, or `undefined` when it is not one. */
+function parseSet(text: string | undefined): DriveSet | undefined {
+  if (text === undefined) {
+    return undefined;
+  }
+  try {
+    const set = JSON.parse(text) as Partial<DriveSet>;
+    return typeof set.checkedAt === 'number' &&
+      typeof set.refreshAfter === 'number' &&
+      Array.isArray(set.readable) &&
+      Array.isArray(set.settled)
+      ? (set as DriveSet)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function refreshDue(set: DriveSet, now: number): boolean {
+  return now >= set.checkedAt + set.refreshAfter;
+}
+
+/**
+ * The reader's set: this isolate's, or the shared one when this isolate
+ * has none or its own is due while another isolate may have refreshed it.
+ * A set a day old is none.
+ */
+async function loadSet(
   key: string,
   options: DriveAccessOptions,
-): Promise<DriveAccess> {
-  const { now, files } = options;
-  // A document without a Google ID would make its call a listing.
-  const wanted = new Set([...files.values()].filter((fileId) => fileId !== ''));
-  if (wanted.size === 0) {
-    // Nothing for Drive to decide: no need to ask Google anything.
-    return { kind: 'checked', readable: new Set() };
+): Promise<DriveSet | undefined> {
+  const { now } = options;
+  let set = sets.get(key);
+  if ((set === undefined || refreshDue(set, now)) && options.sets) {
+    const shared = parseSet(
+      await options.sets.get(options.sub).catch(() => undefined),
+    );
+    if (shared !== undefined && shared.checkedAt > (set?.checkedAt ?? -1)) {
+      set = shared;
+    }
   }
-  const readableOf = (readable: readonly string[]): DriveAccess => {
-    const open = new Set(readable);
-    return {
-      kind: 'checked',
-      readable: new Set(
-        [...files].flatMap(([shortId, fileId]) =>
-          open.has(fileId) ? [shortId] : [],
-        ),
-      ),
-    };
-  };
-  let set =
-    sets.get(key) ?? (await options.cache?.get(key).catch(() => undefined));
-  if (set !== undefined && now - set.checkedAt >= DRIVE_SET_MS) {
-    set = undefined;
+  if (set !== undefined && now - set.checkedAt >= DRIVE_SET_KEPT_MS) {
+    sets.delete(key);
+    return undefined;
   }
-  // Drive just failed for this reader: do not ask again on every request,
-  // and answer the fresh set, if there is one, meanwhile.
-  const failedUntil = failures.get(key);
-  if (failedUntil !== undefined && failedUntil > now) {
-    return set === undefined ? { kind: 'failed' } : readableOf(set.readable);
-  }
-  const settled = new Set(set?.settled ?? []);
-  const unsettled = [...wanted].filter((fileId) => !settled.has(fileId));
-  if (set !== undefined && unsettled.length === 0) {
+  if (set !== undefined) {
     sets.set(key, set);
-    return readableOf(set.readable);
   }
+  return set;
+}
 
+function readableOf(
+  files: ReadonlyMap<string, string>,
+  readable: readonly string[],
+): DriveAccess {
+  const open = new Set(readable);
+  return {
+    kind: 'checked',
+    readable: new Set(
+      [...files].flatMap(([shortId, fileId]) =>
+        open.has(fileId) ? [shortId] : [],
+      ),
+    ),
+  };
+}
+
+/**
+ * Asks Drive about `asked`, whole or only what the set has not settled, and
+ * keeps what it answers. Never throws: a failure leaves the set the check
+ * started from, or `failed` without one. The outcome holds Google file IDs:
+ * each request maps them to short IDs by its own map.
+ */
+async function refresh(
+  key: string,
+  set: DriveSet | undefined,
+  asked: readonly string[],
+  whole: boolean,
+  wanted: ReadonlySet<string>,
+  options: DriveAccessOptions,
+): Promise<Outcome> {
+  const { now, log } = options;
+  const trigger = options.trigger ?? 'request';
+  const fallback = (): Outcome => set ?? 'failed';
   let answer: Awaited<ReturnType<typeof askDrive>>;
   try {
     let token = await accessToken(key, options);
-    answer = await askDrive(unsettled, token, options);
+    answer = await askDrive(asked, token, options);
     if (answer.refused) {
       // The access token lapsed early: renew it once and ask again about
       // what is still unsettled.
@@ -390,7 +451,7 @@ async function check(
       token = await accessToken(key, options);
       const done = new Set(answer.settled);
       const again = await askDrive(
-        unsettled.filter((fileId) => !done.has(fileId)),
+        asked.filter((fileId) => !done.has(fileId)),
         token,
         options,
       );
@@ -398,75 +459,203 @@ async function check(
         readable: [...answer.readable, ...again.readable],
         settled: [...answer.settled, ...again.settled],
         refused: again.refused,
+        limited: answer.limited + again.limited,
       };
     }
   } catch (error) {
     if (error instanceof Refused) {
+      // Revoked, or never granted: the set goes with the token.
       sets.delete(key);
-      options.log({ event: 'drive-check', outcome: 'no-token' });
-      return { kind: 'no-token' };
+      await options.sets?.delete(options.sub).catch(() => undefined);
+      log({ event: 'drive-check', outcome: 'no-token', trigger });
+      return 'no-token';
     }
-    options.log({ event: 'drive-check', outcome: 'failed' });
     failures.set(key, now + FAILED_MS);
-    return set === undefined ? { kind: 'failed' } : readableOf(set.readable);
+    log({ event: 'drive-check', outcome: 'failed', trigger, whole });
+    return fallback();
   }
+  const metrics = {
+    trigger,
+    whole,
+    asked: asked.length,
+    unsettled: asked.length - answer.settled.length,
+    limited: answer.limited,
+    ...(set === undefined
+      ? {}
+      : { age: Math.round((now - set.checkedAt) / 1000) }),
+  };
   if (answer.settled.length === 0) {
     // Drive settled nothing it was asked: a failure, whatever the set.
-    options.log({ event: 'drive-check', outcome: 'failed' });
     failures.set(key, now + FAILED_MS);
-    return set === undefined ? { kind: 'failed' } : readableOf(set.readable);
+    log({ event: 'drive-check', outcome: 'failed', ...metrics });
+    return fallback();
   }
-  if (answer.settled.length < unsettled.length) {
+  if (answer.settled.length === asked.length) {
+    failures.delete(key);
+  } else {
     // Some left unsettled: asked again in half a minute, not on every request.
     failures.set(key, now + FAILED_MS);
-  } else {
-    failures.delete(key);
   }
 
-  const next: DriveSet = {
-    checkedAt: set?.checkedAt ?? now,
-    readable: [...new Set([...(set?.readable ?? []), ...answer.readable])]
-      // A file the map no longer lists is no longer kept.
-      .filter((fileId) => wanted.has(fileId))
-      .sort(),
-    settled: [...new Set([...settled, ...answer.settled])]
-      .filter((fileId) => wanted.has(fileId))
-      .sort(),
-  };
+  /*
+   * A whole check replaces the set: a file Drive did not settle this time
+   * is unsettled again, read by no one until Drive answers for it, and then
+   * asked about alone. So a grant is never older than the last whole check,
+   * and a file Drive keeps failing costs one call, not a whole check, every
+   * half minute. Any other check adds what Drive answered to the set. A
+   * file the map no longer lists is no longer kept.
+   */
+  const answered = new Set(answer.settled);
+  const kept = (fileIds: Iterable<string>) =>
+    [...new Set(fileIds)].filter((fileId) => wanted.has(fileId)).sort();
+  const next: DriveSet =
+    whole || set === undefined
+      ? {
+          checkedAt: now,
+          refreshAfter:
+            DRIVE_REFRESH_MS +
+            Math.floor((options.random ?? Math.random)() * REFRESH_SPREAD_MS),
+          readable: kept(answer.readable),
+          settled: kept(answer.settled),
+        }
+      : {
+          checkedAt: set.checkedAt,
+          refreshAfter: set.refreshAfter,
+          readable: kept([
+            ...set.readable.filter((fileId) => !answered.has(fileId)),
+            ...answer.readable,
+          ]),
+          settled: kept([...set.settled, ...answer.settled]),
+        };
   sets.set(key, next);
-  const seconds = Math.ceil((next.checkedAt + DRIVE_SET_MS - now) / 1000);
-  if (seconds > 0 && options.cache !== undefined) {
-    const write = options.cache.put(key, next, seconds).catch(() => undefined);
-    if (options.schedule) {
-      options.schedule(write);
-    } else {
-      await write;
+  if (options.sets !== undefined) {
+    // Another isolate may have kept a newer whole check meanwhile: a check
+    // of new documents does not overwrite it.
+    const stored = whole
+      ? undefined
+      : parseSet(await options.sets.get(options.sub).catch(() => undefined));
+    if (stored === undefined || stored.checkedAt <= next.checkedAt) {
+      await options.sets
+        .put(options.sub, JSON.stringify(next))
+        .catch(() => log({ event: 'drive-set-not-kept' }));
     }
   }
-  options.log({
-    event: 'drive-check',
-    outcome: 'checked',
-    asked: unsettled.length,
-    unsettled: unsettled.length - answer.settled.length,
-  });
-  return readableOf(next.readable);
+  log({ event: 'drive-check', outcome: 'checked', ...metrics });
+  return next;
 }
 
-/** The documents Drive lets the reader open, as fresh as ten minutes. */
+function accessOf(
+  files: ReadonlyMap<string, string>,
+  outcome: Outcome,
+): DriveAccess {
+  return typeof outcome === 'string'
+    ? { kind: outcome }
+    : readableOf(files, outcome.readable);
+}
+
+/**
+ * The documents Drive lets the reader open: from the set kept, refreshed in
+ * the background when due, or from Drive when there is no set or one hours
+ * old, the request is for a document the set has not settled, the reader
+ * asked again, or they just signed in.
+ */
 export async function driveAccess(
   options: DriveAccessOptions,
 ): Promise<DriveAccess> {
-  const key = await readerKey(options.sub);
-  const under = checking.get(key);
-  if (under !== undefined) {
-    return under;
+  return access(options, undefined);
+}
+
+/**
+ * `asking` is decided once: on the first pass, or carried into the second,
+ * which follows a wait for a check that did not cover the request.
+ */
+async function access(
+  options: DriveAccessOptions,
+  decided: boolean | undefined,
+): Promise<DriveAccess> {
+  const { files, now } = options;
+  // A document without a Google ID would make its call a listing.
+  const wanted = new Set([...files.values()].filter((fileId) => fileId !== ''));
+  if (wanted.size === 0) {
+    // Nothing for Drive to decide: no need to ask Google anything.
+    return { kind: 'checked', readable: new Set() };
   }
-  const running = check(key, options).finally(() => {
-    checking.delete(key);
-  });
-  checking.set(key, running);
-  // Other requests may wait for this check: it must outlive this request,
-  // which the reader may cancel by leaving the page.
-  options.schedule?.(running.then(() => undefined));
-  return running;
+  const key = await readerKey(options.sub);
+  const set = await loadSet(key, options);
+  // A reader's own request to ask again counts once a minute.
+  let asking = decided ?? options.trigger === 'sign-in';
+  if (options.trigger === 'recheck' && decided === undefined) {
+    const last = rechecks.get(key);
+    if (last === undefined || now - last >= DRIVE_RECHECK_MS) {
+      rechecks.set(key, now);
+      asking = true;
+    }
+  }
+  const settled = new Set(set?.settled ?? []);
+  const unsettled = [...wanted].filter((fileId) => !settled.has(fileId));
+  const whole = set === undefined || refreshDue(set, now) || asking;
+  if (!whole && unsettled.length === 0) {
+    return readableOf(files, set.readable);
+  }
+  const documentFile =
+    options.document === undefined ? undefined : files.get(options.document);
+  const needsDocument =
+    documentFile !== undefined &&
+    wanted.has(documentFile) &&
+    !settled.has(documentFile);
+  const wait =
+    set === undefined ||
+    now - set.checkedAt >= DRIVE_SET_WAIT_MS ||
+    asking ||
+    needsDocument;
+
+  // Drive just failed for this reader: do not ask again on every request,
+  // and answer the set, if there is one, meanwhile. A reader who asked is
+  // told it failed.
+  const failedUntil = failures.get(key);
+  if (failedUntil !== undefined && failedUntil > now) {
+    return set === undefined || asking
+      ? { kind: 'failed' }
+      : readableOf(files, set.readable);
+  }
+
+  let running = checking.get(key);
+  if (
+    running !== undefined &&
+    decided === undefined &&
+    wait &&
+    ((whole && !running.whole) ||
+      (needsDocument && !running.asked.has(documentFile)))
+  ) {
+    // The check under way does not answer what this request waits for:
+    // let it finish, then decide again from the set it left.
+    await running.outcome;
+    return access(options, asking);
+  }
+  if (running === undefined) {
+    const asked = whole ? [...wanted] : unsettled;
+    const check: Check = {
+      outcome: refresh(key, set, asked, whole, wanted, options).finally(() => {
+        if (checking.get(key) === check) {
+          checking.delete(key);
+        }
+      }),
+      whole,
+      asked: new Set(asked),
+    };
+    checking.set(key, check);
+    running = check;
+    // The check must outlive this request: the reader may leave the page,
+    // and other requests may wait for it.
+    const work = check.outcome.then(() => undefined);
+    if (options.schedule) {
+      options.schedule(work);
+    } else if (!wait) {
+      await work;
+    }
+  }
+  if (wait) {
+    return accessOf(files, await running.outcome);
+  }
+  return readableOf(files, set.readable);
 }
