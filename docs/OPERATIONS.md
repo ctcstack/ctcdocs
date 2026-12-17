@@ -654,8 +654,13 @@ opens to them, sealed in KV under `drive-set:`, beside their token under
   first page, after two hours away, for a document just published, after
   signing in, and when they choose **Check my access again**.
 - **An unshare reaches the site within about half an hour.** To cut someone
-  off at once, suspend them in Google Admin: the next directory refresh ends
-  their sessions and deletes their token and set.
+  off within minutes, suspend them in Google Admin: the next directory
+  refresh ends their sessions and deletes their token and set.
+- **An assistant reads as its person** through the MCP server, from the same
+  set, and never waits for a document just published: it finds it once the
+  background check settles it, a few seconds later.
+- **A stale directory snapshot opens no document to anyone,** assistants
+  included: no document is open to every member.
 - **While Drive cannot be asked,** a reader keeps the set they have for up to
   a day after its last whole check, then reads nothing. A reader with no set
   reads nothing at once and sees a page saying Drive could not be asked.
@@ -673,6 +678,12 @@ Watch for:
   [Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads)).
 - `drive-set-not-kept`: KV refused a write; readers are still served, from
   each isolate's memory.
+- `drive-check` with `outcome: not-configured` (the Worker has nowhere to
+  keep tokens, so no one reads a document) or `store-unavailable` (the
+  store's map could not be read).
+- `drive-scope-refused` at sign-in: the person declined the permission.
+- `drive-tokens-forget-failed` from the publisher: departed people's tokens
+  were not deleted this run; the next run tries again.
 
 A reader who says a document is missing: check it is shared with them in
 Drive, then have them press **Check my access again** on the page that
@@ -744,6 +755,8 @@ them.
 ### Machine keys
 
 The smoke test and any agent a team runs read the site with a machine key.
+Where Drive decides who reads, a machine key reads no document: an agent
+connects through the MCP server as its person instead.
 Issue one per use, per environment:
 
 ```bash
@@ -1240,12 +1253,13 @@ it without signing everyone out:
    `SESSION_SECRET_PREVIOUS`.
 
 When Drive decides who reads, readers' Drive tokens are sealed with the same
-secret and sealed again under the new one when used. A reader who does not
-visit before `SESSION_SECRET_PREVIOUS` is deleted is asked to allow Drive
-again at their next sign-in.
+secret and sealed again under the new one when the Worker next uses them, for
+a page or an assistant. A token not used before `SESSION_SECRET_PREVIOUS` is
+deleted no longer opens: its reader is asked to allow Drive again.
 
 To sign everyone out at once, replace `SESSION_SECRET` and delete the previous
-one. Each environment has its own. A rollback to a version from before a
+one; where Drive decides, everyone then allows Drive again too. Each
+environment has its own. A rollback to a version from before a
 rotation brings the old secret back; the rollback workflow refuses that unless
 asked.
 

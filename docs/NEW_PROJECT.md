@@ -165,7 +165,9 @@ In the same project, open **Google Auth Platform**:
    address.
 2. **Audience**: **Internal**. If Internal is not offered, the project is not
    inside the organization: go back to A.2.
-3. **Data access**: `openid` and `email`. Nothing else.
+3. **Data access**: `openid` and `email`. Nothing else, unless Drive decides
+   who reads: then see
+   [Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads).
 4. **Clients → Create client**: type **Web application**. Under **Authorized
    redirect URIs** add `https://docs.example.com/auth/callback` (row 1 with
    `/auth/callback`). No JavaScript origin is needed. Create it.

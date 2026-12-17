@@ -71,7 +71,8 @@ library, the adapter and that step, and nothing else.
   place is confirmed. A store project may instead let Drive decide
   (ADR-059): a person reads what Drive lets them open, asked as them, and
   no one, administrators included, reads a document Drive does not open to
-  them.
+  them; one filed under another document's class is read by administrators
+  alone.
 - Do not add server-side rendering or an LLM content transformation. The
   Worker decides who may read a file; it serves pages and files as built and
   never changes one. Its state is the directory snapshot, the groups' pins and

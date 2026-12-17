@@ -1520,6 +1520,9 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
   };
 
   /** Drive as the person meets it: whether it opens the plan to them. */
+  /** Calls the Worker made to Drive's batch endpoint. */
+  let driveCalls = 0;
+
   function withDrive(open: boolean | 'down', token = true) {
     // A new answer from Drive: no set kept anywhere from the last one.
     forgetDriveSets();
@@ -1541,6 +1544,7 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
           return Response.json({ access_token: 'access', expires_in: 3600 });
         }
         if (url === 'https://www.googleapis.com/batch/drive/v3') {
+          driveCalls += 1;
           if (open === 'down') {
             return new Response('down', { status: 503 });
           }
@@ -1598,6 +1602,31 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
     const closed = await fetched(tokens.access_token);
     expect(closed.text).not.toContain('Team plan');
     expect(closed.text).toContain('isError');
+  });
+
+  it('reads with its own person’s token and set, never another’s', async () => {
+    snapshot = snapshotWith(['user-member', 'user-other']);
+    // Only user-member has allowed Drive, and Drive opens the plan to them.
+    await withDrive(true);
+    const member = await connect('user-member');
+    const other = await connect('user-other');
+    expect((await fetched(member.tokens.access_token)).text).toContain(
+      'Team plan',
+    );
+    expect((await fetched(other.tokens.access_token)).status).toBe(403);
+    expect((await fetched(member.tokens.access_token)).text).toContain(
+      'Team plan',
+    );
+  });
+
+  it('asks Drive nothing while the directory is stale, and reads no Drive document', async () => {
+    await withDrive(true);
+    const { tokens } = await connect('user-member');
+    snapshot = snapshotWith(['user-member'], [], 3 * 60 * 60_000);
+    driveCalls = 0;
+    const answer = await fetched(tokens.access_token);
+    expect(answer.text).not.toContain('Team plan');
+    expect(driveCalls).toBe(0);
   });
 
   it('refuses an assistant whose person has not allowed Drive, and fails closed when Drive is down', async () => {

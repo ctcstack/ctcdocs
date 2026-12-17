@@ -119,7 +119,7 @@ export type DriveAccess =
   | { readonly kind: 'failed' };
 
 /** What started a check, as the log names it. */
-export type DriveTrigger = 'request' | 'sign-in' | 'recheck';
+export type DriveTrigger = 'request' | 'agent' | 'sign-in' | 'recheck';
 
 export interface DriveAccessOptions {
   readonly sub: string;
@@ -169,6 +169,11 @@ let sets = new Bounded<DriveSet>(READERS_KEPT);
 let accessTokens = new Bounded<{ token: string; until: number }>(READERS_KEPT);
 /** Readers whose last check failed, until when it is not tried again. */
 let failures = new Bounded<number>(READERS_KEPT);
+/**
+ * Readers Google refused, until when they are not asked about again: an
+ * assistant retrying would otherwise make a call to Google each time.
+ */
+let refusals = new Bounded<number>(READERS_KEPT);
 /** When each reader last asked to be checked again. */
 let rechecks = new Bounded<number>(READERS_KEPT);
 /** When this isolate last read each reader's set from KV. */
@@ -197,13 +202,16 @@ const checking = new Map<string, Check>();
  * a token, so the next request asks Drive again.
  */
 export async function forgetDriveFailure(sub: string): Promise<void> {
-  failures.delete(await readerKey(sub));
+  const key = await readerKey(sub);
+  failures.delete(key);
+  refusals.delete(key);
 }
 
 /** Forgets every reader's set and token in this isolate: for tests. */
 export function forgetDriveSets(): void {
   checking.clear();
   failures = new Bounded<number>(READERS_KEPT);
+  refusals = new Bounded<number>(READERS_KEPT);
   rechecks = new Bounded<number>(READERS_KEPT);
   sharedReads = new Bounded<number>(READERS_KEPT);
   sets = new Bounded<DriveSet>(READERS_KEPT);
@@ -581,8 +589,11 @@ async function refresh(
     }
   } catch (error) {
     if (error instanceof Refused) {
-      // Revoked, or never granted: the set goes with the token.
+      // Revoked, or never granted: the set goes with the token, and the
+      // access token that lost its scope with them.
       sets.delete(key);
+      accessTokens.delete(key);
+      refusals.set(key, now + FAILED_MS);
       await options.sets?.delete(options.sub).catch(() => undefined);
       log({ event: 'drive-check', outcome: 'no-token', trigger });
       return { kind: 'no-token' };
@@ -739,6 +750,13 @@ async function access(
     now - set.checkedAt >= DRIVE_SET_WAIT_MS ||
     asking ||
     needsDocument;
+
+  // Google just refused this reader: not asked again until they sign in or
+  // half a minute passes.
+  const refusedUntil = refusals.get(key);
+  if (refusedUntil !== undefined && refusedUntil > now) {
+    return { kind: 'no-token' };
+  }
 
   // Drive just failed for this reader: do not ask again on every request,
   // and answer the set, if there is one, meanwhile. A reader who asked is

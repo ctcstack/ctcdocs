@@ -7,6 +7,7 @@ import {
   DRIVE_SET_KEPT_MS,
   DRIVE_SET_WAIT_MS,
   driveAccess,
+  forgetDriveFailure,
   forgetDriveSets,
   type DriveAccessOptions,
 } from './drive-access.js';
@@ -486,6 +487,23 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
     ).toBe('no-token');
     // The token stays, for when an administrator allows the site again.
     expect(kept.kept()).toBe('refresh');
+  });
+
+  it('asks Google nothing for half a minute after it refused a reader, unless they sign in again', async () => {
+    const gone = google({ readable: new Set(['g0']), scopeGone: true });
+    expect(await readableOf(options({ fetch: gone.fetcher }))).toBe('no-token');
+    const asked = gone.calls.batches + gone.calls.token;
+    for (const at of [1000, 2000]) {
+      expect(
+        await readableOf(options({ fetch: gone.fetcher, now: NOW + at })),
+      ).toBe('no-token');
+    }
+    expect(gone.calls.batches + gone.calls.token).toBe(asked);
+    await forgetDriveFailure('sub-1');
+    const back = google({ readable: new Set(['g0']) });
+    expect(
+      await readableOf(options({ fetch: back.fetcher, now: NOW + 3000 })),
+    ).toEqual(['doc0']);
   });
 
   it('keeps a newer set another isolate wrote, and adds new documents only to the set they started from', async () => {
