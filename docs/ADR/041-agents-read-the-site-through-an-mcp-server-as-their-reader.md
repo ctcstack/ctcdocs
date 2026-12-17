@@ -9,7 +9,9 @@
   document to R2, and the catalog is the store's map. Revised 2026-12-07:
   the OAuth library keeps its records in the environment's `KB_STATE`
   namespace, under prefixes of its own, so no project binds a namespace for
-  them; and a store project's site Worker has no schedule
+  them; and a store project's site Worker has no schedule. Revised
+  2026-12-17: a grant lasts 30 days from its last refresh, not from the
+  sign-in, so an assistant in use is not disconnected every month
 - Amended by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a store project that takes its access from
   Drive: a grant reads with its person's Drive token
 - Date: 2026-10-03
@@ -132,9 +134,13 @@ not the server is on.
 3. The grant is completed with the person's `sub` as its user and nothing
    else.
 
-**Access tokens live an hour.** Refresh tokens rotate and last 30 days from
-the sign-in, after which the person connects again. `offline_access` is
-advertised so that clients keep refreshing.
+**Access tokens live an hour.** Refresh tokens rotate, and a grant lasts 30
+days from its last refresh: an assistant that keeps refreshing stays
+connected, and one idle for 30 days connects again. A grant fixed at 30 days
+from the sign-in cut off assistants in daily use every month, with no one
+there to sign in again. Who a grant may read is not stored in it: a
+departure or a group change still applies within the snapshot's refresh.
+`offline_access` is advertised so that clients keep refreshing.
 
 ### Every request is checked like a page
 
@@ -304,8 +310,9 @@ scoring at least 0.4, a first value to tune with the real corpus.
 - The bucket follows a deploy within the five-minute schedule, and search
   follows the bucket once AI Search has synced. `fetch` reads the bucket, so
   until then it does not find a document the deploy changed or added.
-- People connect again every 30 days. Signing out of the site does not
-  disconnect an assistant; a departure or a group change does.
+- People connect again after 30 days without using an assistant. Signing out
+  of the site does not disconnect an assistant; a departure or a group
+  change does.
 - What an assistant has read stays in that assistant's history.
 - Two more bindings per environment: an R2 bucket and an AI Search instance.
 
