@@ -1,6 +1,6 @@
 # ADR-047: Publish a page for each video and audio file
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-09
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-025 in part: video and audio files are no longer listed as

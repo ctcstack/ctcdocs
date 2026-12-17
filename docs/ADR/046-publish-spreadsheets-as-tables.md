@@ -1,6 +1,6 @@
 # ADR-046: Publish spreadsheets as tables
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-08
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-025 in part: spreadsheets are no longer listed as files the

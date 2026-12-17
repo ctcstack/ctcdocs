@@ -14,8 +14,12 @@ import {
   type WorkerContext,
 } from '../handler.js';
 import { GoogleKeys } from '../oidc.js';
-import { fakeGoogle, type FakeGoogle } from '../google-test-support.js';
-import { seal, sealKeys } from '../seal.js';
+import {
+  fakeGoogle,
+  oneFileBatch,
+  sessionCookie,
+  type FakeGoogle,
+} from '../google-test-support.js';
 import type { DirectorySnapshot } from '../snapshot.js';
 import type { StateDatabase } from '../state/database.js';
 import { RecordLimit } from '../state/limit.js';
@@ -489,16 +493,10 @@ describe('discovery', () => {
       ...agentMap,
       files: { ...agentMap.files, '/mcp/': 'members' },
     };
-    const session = await seal(await sealKeys('session', SECRET), {
-      aud: ORIGIN,
-      exp: Math.floor(NOW / 1000) + 3600,
-      iat: Math.floor(NOW / 1000),
-      sub: 'user-member',
-      email: 'user-member@example.com',
-    });
+    const session = await sessionCookie(SECRET, NOW, 'user-member');
     const response = await call(
       new Request(`${ORIGIN}/mcp/`, {
-        headers: { Cookie: `${SESSION_COOKIE}=${session}` },
+        headers: { Cookie: session },
       }),
       withPage,
     );
@@ -580,21 +578,14 @@ describe('connecting an assistant', () => {
   it('skips Google for a person whose site session holds', async () => {
     const clientId = await register();
     const jar = new Jar();
-    const keys = await sealKeys('session', SECRET);
-    const session = await seal(keys, {
-      aud: ORIGIN,
-      exp: Math.floor(NOW / 1000) + 3600,
-      iat: Math.floor(NOW / 1000),
-      sub: 'user-member',
-      email: 'user-member@example.com',
-    });
+    const session = await sessionCookie(SECRET, NOW, 'user-member');
     const { handle } = await consent(jar, clientId);
     const response = await call(
       new Request(`${ORIGIN}/auth/authorize`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
-          Cookie: `${jar.header()}; ${SESSION_COOKIE}=${session}`,
+          Cookie: `${jar.header()}; ${session}`,
         },
         body: new URLSearchParams({ handle, decision: 'approve' }),
       }),
@@ -1559,11 +1550,7 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
           const asMember = new Headers(init?.headers)
             .get('Authorization')
             ?.endsWith('drive-refresh-user-member');
-          const status = open && asMember ? '200 OK' : '404 Not Found';
-          return new Response(
-            `--b\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 ${status}\r\n\r\n{}\r\n--b--\r\n`,
-            { headers: { 'Content-Type': 'multipart/mixed; boundary=b' } },
-          );
+          return oneFileBatch(open && asMember ? '200 OK' : '404 Not Found');
         }
         return base(input, init);
       }) as typeof fetch,

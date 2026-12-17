@@ -2,7 +2,9 @@
 
 - Status: Accepted; superseded in part by
   [ADR-037](037-rank-the-content-health-page-by-priority.md), under which the
-  content health page uses status colors beside the accent
+  content health page uses status colors beside the accent; and by
+  [ADR-045](045-an-access-review-page-shows-admins-who-may-read-each-folder.md), under which the access review page uses them
+  too
 - Date: 2026-07-31
 - Owners: CTCDocs maintainers
 - Supersedes: none

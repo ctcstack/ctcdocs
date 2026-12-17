@@ -1,19 +1,13 @@
 /**
- * Keeping the store true to its pointer (ADR-053): what every run checks and
- * repairs, and what it may delete. Each prefix is listed once; no object is
+ * Keeping the store true to its pointer (ADR-053): what every run checks, and
+ * what it may delete. Each prefix is listed once; no object is
  * fetched to learn whether it exists. Runs are serialized by the probe: a
  * repair or a collection racing a publish could only hide a document until
  * the next run, never open one. Web-standard only.
  */
 import type { ListedObject, StoreBucket } from './bucket.js';
-import { isStoreKey, mdKey, POINTER_KEY, shortIdOfMdKey } from './layout.js';
-import { isMdObject, type MdMetadata } from './publish.js';
-import {
-  readManifest,
-  readPointer,
-  type StoreIndex,
-  StoreStateError,
-} from './state.js';
+import { isStoreKey, POINTER_KEY, shortIdOfMdKey } from './layout.js';
+import { readManifest, readPointer, type StoreIndex } from './state.js';
 
 export interface StoreCheck {
   /** Content objects the manifest names that the bucket does not hold. */
@@ -52,39 +46,6 @@ export async function checkStore(
       .filter((shortId) => !Object.hasOwn(index.md, shortId))
       .sort(),
   };
-}
-
-/**
- * Rewrites every stale `md/` object with what `project` derives for it from
- * the document's own text, and deletes every extra one. A projection whose
- * hash is not the one `index` expects is refused, as a publish refuses it.
- */
-export async function repairMd(
-  bucket: StoreBucket,
-  check: StoreCheck,
-  index: StoreIndex,
-  project: (
-    shortId: string,
-  ) => Promise<{ bytes: Uint8Array; metadata: MdMetadata }>,
-): Promise<{ written: number; deleted: number }> {
-  for (const shortId of check.staleMd) {
-    const { bytes, metadata } = await project(shortId);
-    if (
-      metadata.short_id !== shortId ||
-      index.md[shortId] !== metadata.hash ||
-      !(await isMdObject(bytes, metadata))
-    ) {
-      throw new StoreStateError('A repaired md/ object does not match.');
-    }
-    await bucket.put(mdKey(shortId), bytes, {
-      metadata: { ...metadata },
-      contentType: 'text/markdown; charset=utf-8',
-    });
-  }
-  if (check.extraMd.length > 0) {
-    await bucket.delete(check.extraMd.map(mdKey));
-  }
-  return { written: check.staleMd.length, deleted: check.extraMd.length };
 }
 
 /** How long what the pointer no longer names is kept, from its upload. */

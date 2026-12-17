@@ -7,15 +7,12 @@
  * one item therefore reaches the documents inside a changed folder and the
  * documents that link to the item, not the whole corpus.
  */
-import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { cp, readdir, readFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 
 import fc from 'fast-check';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { parseSyncConfiguration } from './config.js';
-import { StaticGoogleAccessTokenProvider } from './google/auth.js';
 import {
   GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
   GOOGLE_DRIVE_FOLDER_MIME_TYPE,
@@ -23,27 +20,16 @@ import {
 } from './google/drive-types.js';
 import { buildInventorySelection } from './inventory/inventory-graph.js';
 import { createInventoryReport } from './inventory/inventory-report.js';
-import { runBasicMarkdownSync } from './run-sync.js';
+import { testSyncContext } from './test-support/project-fixture.js';
 import {
-  testSiteConfiguration,
-  testSyncContext,
-} from './test-support/project-fixture.js';
+  driveItem,
+  firstTimestamp,
+  runSync,
+  secondTimestamp,
+  temporaryRepositories,
+} from './test-support/run-sync-harness.js';
 
-const temporaryDirectories: string[] = [];
-const firstTimestamp = '2026-01-01T00:00:00.000Z';
-const secondTimestamp = '2026-01-02T00:00:00.000Z';
-
-const configuration = parseSyncConfiguration(
-  {
-    GOOGLE_DRIVE_ID: 'drive',
-    GOOGLE_ROOT_FOLDER_ID: 'root',
-    GOOGLE_IGNORED_FOLDER_IDS: '',
-    SYNC_SITE_BASE_URL: 'https://docs.example.com',
-    SYNC_DEFAULT_LOCALE: 'en',
-  },
-  testSiteConfiguration,
-);
-const tokenProvider = new StaticGoogleAccessTokenProvider('test-token');
+const repository = temporaryRepositories('kb-sync-narrow-');
 
 interface CorpusDocument {
   id: string;
@@ -61,19 +47,19 @@ interface Corpus {
 
 function inventoryOf(corpus: Corpus) {
   const items: DriveItem[] = [
-    folderItem('root', 'Published', 'drive'),
+    driveItem('root', 'Published', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'drive'),
     ...Object.entries(corpus.folders).map(([id, name]) =>
-      folderItem(id, name, 'root'),
+      driveItem(id, name, GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
     ),
-    ...corpus.documents.map((document): DriveItem => ({
-      id: document.id,
-      name: document.name,
-      mimeType: GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
-      parents: [document.folder],
-      modifiedTime: editedAt(document),
-      createdTime: firstTimestamp,
-      trashed: false,
-    })),
+    ...corpus.documents.map((document) =>
+      driveItem(
+        document.id,
+        document.name,
+        GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
+        document.folder,
+        { modifiedTime: editedAt(document) },
+      ),
+    ),
   ];
   const selection = buildInventorySelection(items, 'root', [], ['drive']);
   return { selection, report: createInventoryReport(selection, 'drive', []) };
@@ -89,18 +75,6 @@ function editedAt(document: CorpusDocument): string {
     seconds = (seconds * 31 + character.charCodeAt(0)) % 86_400;
   }
   return new Date(Date.parse(firstTimestamp) + seconds * 1000).toISOString();
-}
-
-function folderItem(id: string, name: string, parent: string): DriveItem {
-  return {
-    id,
-    name,
-    mimeType: GOOGLE_DRIVE_FOLDER_MIME_TYPE,
-    parents: [parent],
-    modifiedTime: firstTimestamp,
-    createdTime: firstTimestamp,
-    trashed: false,
-  };
 }
 
 /** Each document's Markdown export: a sentence, and a link to each target. */
@@ -127,28 +101,20 @@ function exporterOf(corpus: Corpus, calls: string[]) {
   };
 }
 
-async function repository(): Promise<string> {
-  const directory = await mkdtemp(resolve(tmpdir(), 'kb-sync-narrow-'));
-  temporaryDirectories.push(directory);
-  return directory;
-}
-
 async function sync(
   root: string,
   corpus: Corpus,
   options: { full?: boolean; timestamp?: string } = {},
 ): Promise<string[]> {
   const calls: string[] = [];
-  await runBasicMarkdownSync(
+  await runSync(
     testSyncContext(root),
-    configuration,
-    tokenProvider,
-    { dryRun: false, full: options.full ?? false },
     {
       inventoryResult: inventoryOf(corpus),
       markdownExporter: exporterOf(corpus, calls),
       now: () => new Date(options.timestamp ?? firstTimestamp),
     },
+    { full: options.full ?? false },
   );
   return [...new Set(calls)].sort();
 }
@@ -217,14 +183,6 @@ const document = (
   links: string[] = [],
   folder = 'team',
 ): CorpusDocument => ({ id, name: `Document ${id}`, folder, links });
-
-afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { force: true, recursive: true })),
-  );
-});
 
 describe('exporting only what a corpus change reaches', () => {
   it('exports a new document and the documents that link to it', async () => {

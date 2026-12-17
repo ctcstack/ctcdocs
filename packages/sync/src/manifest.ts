@@ -112,9 +112,8 @@ const legacyManifestFolderSchema = z.object({
 });
 
 /*
- * `stableSlug` is optional only so that a manifest written before schema v3
- * migrates without losing the labels and parents that decide document output.
- * Every manifest this pipeline writes carries it, and
+ * `stableSlug` is optional only because a manifest written before schema v3
+ * did not carry it. Every manifest this pipeline writes carries it, and
  * validate-generated-output rejects one that does not.
  */
 const manifestFolderSchema = legacyManifestFolderSchema.extend({
@@ -132,19 +131,6 @@ const manifestCommonSchema = {
   generatedAt: z.iso.datetime(),
   documents: z.record(z.string(), manifestDocumentSchema),
 };
-
-const syncManifestV1Schema = z.object({
-  schemaVersion: z.literal(1),
-  ...manifestCommonSchema,
-  folders: z.record(z.string(), legacyManifestFolderSchema),
-});
-
-const syncManifestV2Schema = z.object({
-  schemaVersion: z.literal(2),
-  ...manifestCommonSchema,
-  folders: z.record(z.string(), legacyManifestFolderSchema),
-  redirects: z.record(z.string(), manifestRedirectSchema),
-});
 
 export const syncManifestSchema = z.object({
   schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
@@ -286,38 +272,12 @@ export async function loadManifest(
   }
 
   const currentManifest = syncManifestSchema.safeParse(parsed);
-  let manifest: SyncManifest;
-  if (currentManifest.success) {
-    manifest = currentManifest.data;
-  } else {
-    /*
-     * Both older schemas carry folders whose shape is a subset of the current
-     * one, so they migrate by being read as they are. The folder slug they
-     * cannot carry is allocated by the next run.
-     */
-    const legacyManifest =
-      syncManifestV2Schema.safeParse(parsed).data ??
-      syncManifestV1Schema.safeParse(parsed).data;
-    if (!legacyManifest) {
-      throw new ManifestError(
-        'The sync manifest does not match schema v1, v2, or v3.',
-        {
-          cause: currentManifest.error,
-        },
-      );
-    }
-    manifest = {
-      schemaVersion: MANIFEST_SCHEMA_VERSION,
-      converterVersion: legacyManifest.converterVersion,
-      normalizerVersion: legacyManifest.normalizerVersion,
-      driveId: legacyManifest.driveId,
-      rootFolderId: legacyManifest.rootFolderId,
-      generatedAt: legacyManifest.generatedAt,
-      documents: legacyManifest.documents,
-      folders: legacyManifest.folders,
-      redirects: 'redirects' in legacyManifest ? legacyManifest.redirects : {},
-    };
+  if (!currentManifest.success) {
+    throw new ManifestError('The sync manifest does not match schema v3.', {
+      cause: currentManifest.error,
+    });
   }
+  const manifest: SyncManifest = currentManifest.data;
   if (manifest.driveId !== driveId || manifest.rootFolderId !== rootFolderId) {
     throw new ManifestError(
       'The sync manifest scope does not match the configured Google Drive scope.',

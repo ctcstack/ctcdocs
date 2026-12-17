@@ -7,7 +7,7 @@ import {
   StorePreconditionError,
 } from './bucket.js';
 import { mdKey, POINTER_KEY } from './layout.js';
-import { checkStore, repairMd } from './maintain.js';
+import { checkStore } from './maintain.js';
 import { publish, RETIRED_MILLISECONDS } from './publish.js';
 import { readManifest, readPointer, StoreStateError } from './state.js';
 
@@ -337,7 +337,7 @@ describe('publish', () => {
     expect((await served(bucket)).check).toEqual(clean);
   });
 
-  it('cut short after its md/ writes, is repaired by the next check', async () => {
+  it('cut short after its md/ writes, leaves them for the next check to find', async () => {
     const bucket = memoryStoreBucket();
     const original = await planFor(bucket, documents);
     await publish(bucket, original, at(0));
@@ -348,14 +348,7 @@ describe('publish', () => {
     await expect(
       publish(failingAfter(bucket, next.objects.length + 2), next, at(1)),
     ).rejects.toThrow();
-    const { index, check } = await served(bucket);
-    expect(check.staleMd).toEqual(['a1', 'b2']);
-    const projections = new Map(
-      original.md.put.map((md) => [md.metadata.short_id, md]),
-    );
-    await repairMd(bucket, check, index, async (shortId) =>
-      defined(projections.get(shortId)),
-    );
-    expect((await served(bucket)).check).toEqual(clean);
+    // The next publish writes them again (assemble.test.ts).
+    expect((await served(bucket)).check.staleMd).toEqual(['a1', 'b2']);
   });
 });

@@ -1,6 +1,6 @@
 # ADR-036: Index the home page by its title, and a folder where it has its address
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-30
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-017 in part: the full index is no longer excluded from the

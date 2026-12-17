@@ -2,56 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccessMapFile } from '../access-map.js';
 import { DRIVE_TOKEN_PREFIX, driveTokenKey } from '../drive-tokens.js';
+import { pemKeyPair } from '../google-test-support.js';
 import { SNAPSHOT_KEY } from '../snapshot.js';
-import { refreshSnapshot, type SnapshotNamespace } from './refresh-snapshot.js';
+import { memoryKv, type MemoryKv } from '../state/test-support.js';
+import { refreshSnapshot } from './refresh-snapshot.js';
 
 const NOW = Date.parse('2026-12-16T12:00:00Z');
 
 async function serviceAccountKey(): Promise<string> {
-  const pair = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify'],
-  );
-  const pkcs8 = new Uint8Array(
-    await crypto.subtle.exportKey('pkcs8', pair.privateKey),
-  );
   return JSON.stringify({
     client_email: 'reader@project.iam.gserviceaccount.com',
-    private_key: `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----\n`,
+    private_key: (await pemKeyPair()).pem,
   });
-}
-
-function memory() {
-  const values = new Map<string, string>();
-  const state: SnapshotNamespace & { values: Map<string, string> } = {
-    values,
-    get: (async (key: string, type?: 'json') => {
-      const value = values.get(key);
-      if (value === undefined) {
-        return null;
-      }
-      return type === 'json' ? JSON.parse(value) : value;
-    }) as SnapshotNamespace['get'],
-    put: async (key, value) => {
-      values.set(key, value);
-    },
-    delete: async (key) => {
-      values.delete(key);
-    },
-    list: async ({ prefix }) => ({
-      keys: [...values.keys()]
-        .filter((name) => name.startsWith(prefix))
-        .map((name) => ({ name })),
-      list_complete: true,
-    }),
-  };
-  return state;
 }
 
 /** Google, answering the token and the users of one domain. */
@@ -76,7 +38,7 @@ const map = {
   site: { workspaceDomains: ['example.com'], driveAccess: true },
 } as unknown as AccessMapFile;
 
-async function tokenKeys(state: ReturnType<typeof memory>) {
+async function tokenKeys(state: MemoryKv) {
   return [...state.values.keys()]
     .filter((key) => key.startsWith(DRIVE_TOKEN_PREFIX))
     .sort();
@@ -89,7 +51,7 @@ describe('refreshSnapshot forgets departed readers’ Drive tokens (ADR-059)', (
   });
 
   it('forgets only after a reading it accepted, and keeps the rest', async () => {
-    const state = memory();
+    const state = memoryKv();
     for (const sub of ['u1', 'u2', 'gone']) {
       state.values.set(await driveTokenKey(sub), 'sealed');
     }
@@ -110,7 +72,7 @@ describe('refreshSnapshot forgets departed readers’ Drive tokens (ADR-059)', (
   });
 
   it('forgets nothing when it refuses a reading that lost too many people', async () => {
-    const state = memory();
+    const state = memoryKv();
     const many = Array.from({ length: 10 }, (_, index) => `u${index}`);
     state.values.set(
       SNAPSHOT_KEY,
@@ -138,7 +100,7 @@ describe('refreshSnapshot forgets departed readers’ Drive tokens (ADR-059)', (
   });
 
   it('forgets nothing where rules decide who reads', async () => {
-    const state = memory();
+    const state = memoryKv();
     state.values.set(await driveTokenKey('gone'), 'sealed');
     vi.stubGlobal('fetch', directoryWith(['u1']));
     vi.spyOn(console, 'log').mockImplementation(() => undefined);

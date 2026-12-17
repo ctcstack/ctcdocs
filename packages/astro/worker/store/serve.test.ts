@@ -9,11 +9,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { PageShellKind } from '../../lib/page-shell.js';
 import { SITE_SEARCH_ROUTE, type AccessMapFile } from '../access-map.js';
 import { FixedIndex } from '../agents/test-support.js';
-import { fakeGoogle, type FakeGoogle } from '../google-test-support.js';
-import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
+import {
+  directorySnapshot,
+  fakeGoogle,
+  sessionCookie,
+  type FakeGoogle,
+} from '../google-test-support.js';
+import { handle, type WorkerContext } from '../handler.js';
 import { GoogleKeys } from '../oidc.js';
-import { seal, sealKeys } from '../seal.js';
-import type { DirectorySnapshot } from '../snapshot.js';
 import {
   reportPageKey,
   storeContent,
@@ -91,15 +94,7 @@ const map: AccessMapFile = {
   },
 };
 
-const snapshot = (takenAt = NOW - 5 * 60_000): DirectorySnapshot => ({
-  schemaVersion: 1,
-  takenAt: new Date(takenAt).toISOString(),
-  users: { 'user-member': true, 'user-team': true, 'user-admin': true },
-  groups: {
-    'team@example.com': { id: 'g1', members: ['user-team'] },
-    'admins@example.com': { id: 'g2', members: ['user-admin'] },
-  },
-});
+const snapshot = (takenAt = NOW - 5 * 60_000) => directorySnapshot(takenAt);
 
 const text = (value: string) => new TextEncoder().encode(value);
 
@@ -180,15 +175,7 @@ function gate(
 }
 
 async function as(sub: string): Promise<Record<string, string>> {
-  const keys = await sealKeys('session', SESSION_KEY);
-  const value = await seal(keys, {
-    aud: ORIGIN,
-    exp: Math.floor(NOW / 1000) + 3600,
-    iat: Math.floor(NOW / 1000),
-    sub,
-    email: `${sub}@example.com`,
-  });
-  return { Cookie: `${SESSION_COOKIE}=${value}` };
+  return { Cookie: await sessionCookie(SESSION_KEY, NOW, sub) };
 }
 
 async function get(

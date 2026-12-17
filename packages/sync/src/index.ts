@@ -26,9 +26,7 @@ export {
 export {
   GoogleApiError,
   categorizeGoogleApiFailure,
-  categorizeGoogleApiStatus,
   isRetryableGoogleApiFailure,
-  isRetryableGoogleApiStatus,
   type GoogleApiErrorCategory,
   type GoogleApiErrorOptions,
 } from './google/google-api-error.js';

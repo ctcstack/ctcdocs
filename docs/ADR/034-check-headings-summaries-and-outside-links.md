@@ -1,6 +1,6 @@
 # ADR-034: Check headings, summaries and links that leave the site
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Owners: CTCDocs maintainers
 - Supersedes: none

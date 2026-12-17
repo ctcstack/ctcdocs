@@ -1,6 +1,6 @@
 # ADR-026: Hold back a document that cannot be exported, not the corpus
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-28
 - Owners: CTCDocs maintainers
 - Supersedes: none

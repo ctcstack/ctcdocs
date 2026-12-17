@@ -3,7 +3,9 @@
 - Status: Accepted; superseded in part by
   [ADR-056](056-a-secret-scan-finding-holds-back-its-document-not-the-run.md):
   a finding a sync pass can trace to one document holds back that document,
-  not the run
+  not the run; amended by
+  [ADR-055](055-the-secret-scan-reads-generated-markdown-as-plain-text-too.md): the scan also reads
+  generated Markdown as plain text
 - Date: 2026-09-23
 - Owners: CTCDocs maintainers
 - Supersedes: none

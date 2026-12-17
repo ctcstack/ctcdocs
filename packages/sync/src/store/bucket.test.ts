@@ -4,9 +4,7 @@ import {
   memoryStoreBucket,
   type R2BucketLike,
   r2StoreBucket,
-  readOnlyStoreBucket,
   StorePreconditionError,
-  StoreReadOnlyError,
 } from './bucket.js';
 import { StoreKeyError } from './layout.js';
 
@@ -155,31 +153,11 @@ describe('the R2 bucket', () => {
 describe('listings', () => {
   it('refuse a prefix outside the layout, in every bucket', async () => {
     const memory = memoryStoreBucket();
-    for (const bucket of [
-      memory,
-      readOnlyStoreBucket(memory),
-      r2StoreBucket(fakeR2().binding),
-    ]) {
+    for (const bucket of [memory, r2StoreBucket(fakeR2().binding)]) {
       await expect(bucket.list('docs/')).rejects.toBeInstanceOf(StoreKeyError);
       await expect(bucket.list('md/../state/')).rejects.toBeInstanceOf(
         StoreKeyError,
       );
     }
-  });
-});
-
-describe('the read-only bucket', () => {
-  it('reads and refuses every write', async () => {
-    const bucket = memoryStoreBucket();
-    await bucket.put('md/a1.md', bytes('a'));
-    const reader = readOnlyStoreBucket(bucket);
-    expect(await reader.get('md/a1.md')).toBeDefined();
-    expect(await reader.list('md/')).toHaveLength(1);
-    await expect(reader.put('md/a1.md', bytes('b'))).rejects.toBeInstanceOf(
-      StoreReadOnlyError,
-    );
-    await expect(reader.delete(['md/a1.md'])).rejects.toBeInstanceOf(
-      StoreReadOnlyError,
-    );
   });
 });

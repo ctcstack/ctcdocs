@@ -37,9 +37,10 @@ If the change is none of these, say so and do not create a record.
      a record with no negative consequence is incomplete.
 5. Append a one-line entry to the `Current records` list in
    `docs/ADR/README.md`, in numeric order.
-6. When the new record supersedes an existing one, set the old record's status
-   to `Superseded` and add `Superseded by: ADR-<NNN>`. Never rewrite the body of
-   an accepted ADR.
+6. When a decision changes, revise its ADR in place with a short dated status
+   note rather than adding a superseding record. Only a genuinely new
+   decision that replaces an old one gets a new number; then set the old
+   record's status to `Superseded` and add `Superseded by: ADR-<NNN>`.
 7. Cross-link from the affected documentation (`README.md`, `docs/OPERATIONS.md`,
    `docs/DEPLOYMENT.md`, the relevant phase document) when the behavior it
    describes changed.

@@ -24,104 +24,8 @@ development job when development should gate it.
 
 ## GitHub environments
 
-Create these protected GitHub Environments before enabling the workflows.
-Restrict deployment branches to `main`, add required reviewers where the
-current GitHub plan supports them, and do not copy a credential between
-environments.
-
-### `development-deploy`
-
-Variable:
-
-```text
-CLOUDFLARE_ACCOUNT_ID
-```
-
-Secret:
-
-```text
-CLOUDFLARE_API_TOKEN
-```
-
-Use a development-only deploy token.
-
-### `development-smoke`
-
-Variable:
-
-```text
-CTCDOCS_BASE_URL=https://docs-dev.example.com
-```
-
-Secret:
-
-```text
-CTCDOCS_MACHINE_KEY
-```
-
-Use a development-only smoke key; see [Machine keys](#machine-keys).
-
-### `production-sync`
-
-Variables:
-
-```text
-GCP_PROJECT_ID
-GCP_WIF_PROVIDER
-GCP_SYNC_SERVICE_ACCOUNT
-GOOGLE_DRIVE_ID
-GOOGLE_ROOT_FOLDER_ID
-GOOGLE_IGNORED_FOLDER_IDS
-```
-
-Optional secret:
-
-```text
-SYNC_FAILURE_WEBHOOK_URL
-```
-
-The Google identity must have read-only Drive access. The workflow obtains a
-short-lived `drive.readonly` access token through GitHub OIDC and Workload
-Identity Federation.
-
-### `production-deploy`
-
-Variable:
-
-```text
-CLOUDFLARE_ACCOUNT_ID
-```
-
-Secret:
-
-```text
-CLOUDFLARE_API_TOKEN
-```
-
-Scope the token to the project's account and project's zone. It may deploy
-`example-docs-production` and, in Git, `example-docs-directory-production` or,
-in the store, `example-docs-publisher-production`, and manage
-the configured custom-domain binding, but it must not hold Workers KV
-permissions — deploying a binding does not need them, and without them it can
-neither write the directory snapshot nor mint a machine key — nor manage
-unrelated Workers, broad DNS administration, or account settings.
-
-### `production-smoke`
-
-Variable:
-
-```text
-CTCDOCS_BASE_URL=https://docs.example.com
-```
-
-Secret:
-
-```text
-CTCDOCS_MACHINE_KEY
-```
-
-The smoke key reads what every member reads, and nothing else. It is not a
-Cloudflare credential and grants no API access.
+The protected GitHub Environments, their variables, secrets and token scopes
+are set up as [Deployment](DEPLOYMENT.md#one-time-github-setup) describes.
 
 ## Scheduled and manual sync
 
@@ -179,11 +83,11 @@ chore(content): sync Google Drive content
 Run the safe preview before any local write:
 
 ```bash
-pnpm sync:dry-run
+pnpm exec ctcdocs-sync sync --dry-run
 ```
 
-Inventory-only integration should normally use the protected **Google WIF
-smoke test** workflow:
+`--dry-run --inventory-only` lists what the identity sees without exporting
+anything:
 
 ```text
 Google Drive inventory dry-run passed.
@@ -234,7 +138,7 @@ neighbours.
 Three arrangements leave the order undefined and are reported as sync warnings:
 two siblings claiming the same number, two landing documents in one folder, and
 a name opening with digits and a space in a folder already using the
-convention. `pnpm sync:inventory` counts them by code; adding `--json` names
+convention. `pnpm exec ctcdocs-sync sync --dry-run --inventory-only` counts them by code; adding `--json` names
 the item behind each one.
 
 ### Letters from one alphabet
@@ -494,13 +398,13 @@ inspect every document.
 Re-export one managed document locally:
 
 ```bash
-pnpm sync --file <google-file-id>
+pnpm exec ctcdocs-sync sync --file <google-file-id>
 ```
 
 Intentionally allocate a new slug and preserve the old URL as a redirect:
 
 ```bash
-pnpm sync --reseed-slug <google-file-id>
+pnpm exec ctcdocs-sync sync --reseed-slug <google-file-id>
 ```
 
 Use slug reseeding only for an approved URL change. A normal rename or move
@@ -1146,7 +1050,7 @@ failure by running `gitleaks dir --no-banner .` in a checkout of the project.
 For a finding:
 
 1. Find the value in the document the file ID names. To see the exact line,
-   export that one document locally with `pnpm sync --file <google-file-id>`
+   export that one document locally with `pnpm exec ctcdocs-sync sync --file <google-file-id>`
    and open the generated file at the reported line. With the pinned gitleaks
    on `PATH`, `pnpm exec ctcdocs-sync scan:generated-diff` then repeats the
    scan, and confirms an allowlist entry before it goes to review.
@@ -1190,21 +1094,39 @@ let through a new value that lands on the same line of the same document.
 Cloudflare Worker versions are immutable and include the static asset
 deployment. To restore a known-good version:
 
-1. Open the `example-docs-production` Worker **Deployments** page.
-2. Identify a previously smoke-tested version ID.
-3. Open **Actions → Production rollback**.
-4. Enter the version ID and type `ROLLBACK`.
-5. Approve the `production-deploy` environment gate.
+1. Open **Cloudflare → Workers & Pages → `example-docs-production` →
+   Deployments**.
+2. Copy the version ID of a previously smoke-tested deployment.
+3. Open **GitHub → Actions → Production rollback** and select **Run
+   workflow** on `main`.
+4. Enter the version ID and type `ROLLBACK` in the confirmation field.
+5. Approve the `production-deploy` environment gate if configured.
 6. Wait for the post-rollback protected smoke test.
+7. Record the incident, restored version, root cause, and subsequent fix in a
+   private issue or incident system.
 
-The workflow checks the boundary before `wrangler rollback`, refuses a version
-of a gated deployment that lacks the `ctcdocs-gate-v1` tag, refuses — unless
-run with `restore_older_secrets` — a version older than a change to the
-Worker's secrets, which a rollback would bring back, sends 100% of traffic to
-the selected version, and verifies the protected surface afterwards. With
-the MCP server on, the restored version publishes its own documents to the
-bucket within five minutes. Record the incident, restored version, root cause, and subsequent
-fix in a private issue or incident system.
+The workflow checks the boundary before `wrangler rollback`, sends 100% of
+traffic to the selected version, and verifies the protected surface
+afterwards. It refuses:
+
+- a version of a gated deployment without the `ctcdocs-gate-v1` tag: such a
+  version predates the Worker and would serve everything to everyone;
+- a version older than a change to the Worker's secrets, since a version
+  carries the secrets it was deployed with and a rollback brings them back:
+  a rotated `SESSION_SECRET` would revive the sessions its rotation ended;
+- a version older than the ten Wrangler lists, after which nothing shows
+  what changed.
+
+When restoring the older secrets is intended, run it again with
+`restore_older_secrets`, then rotate them again on the restored version if
+they were rotated for a reason. Machine keys are in KV and are not touched
+by a rollback.
+
+A rollback restores the site Worker with its own access map; the directory
+Worker, or in the store the publisher, keeps reading the groups of the
+latest build, so a group only the older map names admits no one until the
+next deployment. With the MCP server on, the restored version publishes its
+own documents to the bucket within five minutes.
 
 If the boundary fails — the probe or a smoke test finds content served
 anonymously, or a reader sees what their groups should not:
@@ -1228,7 +1150,9 @@ anonymously, or a reader sees what their groups should not:
 
 1. create or validate the replacement read-only identity;
 2. update `production-sync` variables;
-3. run the Google WIF smoke workflow;
+3. with a short-lived `drive.readonly` access token for the new identity in
+   `GOOGLE_ACCESS_TOKEN` (for example by impersonating it with `gcloud`),
+   run `pnpm exec ctcdocs-sync sync --dry-run --inventory-only`;
 4. run a sync dry-run;
 5. remove the old impersonation binding.
 

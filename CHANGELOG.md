@@ -4,6 +4,17 @@ All three packages share a version and are released together.
 
 ## Unreleased
 
+### Removed
+
+- **Exports nothing used.** `categorizeGoogleApiStatus` and
+  `isRetryableGoogleApiStatus` from `@ctcstack/ctcdocs-sync`: call
+  `categorizeGoogleApiFailure(status, [])` and
+  `isRetryableGoogleApiFailure(status, [])`. `readOnlyStoreBucket`,
+  `StoreReadOnlyError` and `repairMd` from `@ctcstack/ctcdocs-sync/store`: a
+  publish writes stale `md/` objects again and deletes extra ones itself.
+- **A sync manifest older than schema v3 is refused** instead of migrated.
+  Schema v3 has been written since 0.1.0.
+
 ### Added
 
 - **`ctcdocs-eval-search` measures a store project (ADR-053, ADR-058).** It

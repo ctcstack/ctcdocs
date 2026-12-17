@@ -7,11 +7,10 @@ import { describe, expect, it } from 'vitest';
 
 import { INSIGHTS_SEARCH_ROUTE, type AccessMapFile } from '../access-map.js';
 import { agentMap, ORIGIN } from '../agents/test-support.js';
-import { handle, SESSION_COOKIE, type WorkerContext } from '../handler.js';
+import { directorySnapshot, sessionCookie } from '../google-test-support.js';
+import { handle, type WorkerContext } from '../handler.js';
 import { MACHINE_KEY_PREFIX } from '../machine-keys.js';
 import { GoogleKeys } from '../oidc.js';
-import { seal, sealKeys } from '../seal.js';
-import type { DirectorySnapshot } from '../snapshot.js';
 import type { StateDatabase } from '../state/database.js';
 import { RecordLimit } from '../state/limit.js';
 import { MemoryDatabase, rowsOf } from '../state/test-support.js';
@@ -33,15 +32,7 @@ const map: AccessMapFile = {
   },
 };
 
-const snapshot = (age = 5 * 60_000): DirectorySnapshot => ({
-  schemaVersion: 1,
-  takenAt: new Date(NOW - age).toISOString(),
-  users: { 'user-member': true, 'user-team': true, 'user-admin': true },
-  groups: {
-    'team@example.com': { id: 'g1', members: ['user-team'] },
-    'admins@example.com': { id: 'g2', members: ['user-admin'] },
-  },
-});
+const snapshot = (age = 5 * 60_000) => directorySnapshot(NOW - age);
 
 function gate(
   overrides: Partial<WorkerContext> & {
@@ -82,16 +73,7 @@ function gate(
   return { context, events, writes, database };
 }
 
-async function cookie(sub: string): Promise<string> {
-  const value = await seal(await sealKeys('session', SECRET), {
-    aud: ORIGIN,
-    exp: Math.floor(NOW / 1000) + 3600,
-    iat: Math.floor(NOW / 1000),
-    sub,
-    email: `${sub}@example.com`,
-  });
-  return `${SESSION_COOKIE}=${value}`;
-}
+const cookie = (sub: string) => sessionCookie(SECRET, NOW, sub);
 
 /** As `navigator.sendBeacon` sends it from a page of the site. */
 async function report(

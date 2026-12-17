@@ -5,53 +5,17 @@
 - Owners: CTCDocs maintainers
 - Supersedes: none
 
-## Context
+## What was decided, and why it changed
 
-The wiki and Pagefind index contain internal documentation, while the MVP must
-not implement a custom user system.
-
-## Decision
-
-Serve the static output through Cloudflare Workers Static Assets. Cloudflare
-Access protects the complete `docs.example.com` hostname, including HTML,
-assets, Pagefind, robots, and error pages.
-
-The employee allow policy accepts only the configured CTCStack Google Workspace
-identity provider and grants access to every identity in that Workspace
-organization. A separate wiki group is not used because the product owner
-confirmed that every employee should have access.
-
-The policy uses `Login Methods = CTCStack Google Workspace`, while the
-application rejects all other identity providers. `Everyone`, One-time PIN,
-and a single email suffix are not equivalent replacements.
-
-Automated smoke tests use a separate Access service token through a `Service
-Auth` policy. The Worker configuration disables both the production
-`workers.dev` route and version Preview URLs.
-
-## Consequences
-
-### Positive
-
-- One authorization boundary exists outside the application.
-- The application has no runtime backend or user database.
-- New employees receive access through the Google Workspace identity lifecycle
-  without separate wiki group management.
-- Black-box negative and positive smoke tests can prove the boundary before and
-  after deployment.
-
-### Negative
-
-- Every alternate hostname is a potential authorization bypass.
-- Automated E2E checks require a separately rotated service token.
-- Excluding one employee requires disabling that Workspace identity or a later
-  policy change.
-- A custom-domain transfer between Workers must retain Access protection
-  throughout the cutover.
-
-## Follow-up
-
-- Verify `workers_dev=false` and `preview_urls=false` after every deployment.
-- Confirm no public Pages project, legacy Worker route, or alternate custom
-  hostname exists before deploying real content.
-- Practice the version rollback workflow after the first production deployment.
+The static site was served from Workers Static Assets behind Cloudflare
+Access, which protected the whole hostname (HTML, assets, Pagefind, robots
+and error pages) and admitted every identity of one Google Workspace
+organization through that Workspace's identity provider alone, with a
+separate Access service token for the smoke tests and the `workers.dev`
+route and Preview URLs turned off. It kept authorization outside the
+application, with no backend or user database. ADR-038 replaced it with a
+sign-in the deployment's own Worker performs with Google: folders readable
+by some groups and not others (ADR-039) need a decision per request and per
+reader, which only code that knows the build's map of files can make, and
+the platform wanted sign-in, sessions and agent authorization to stay
+movable to another host rather than belong to one vendor's product.

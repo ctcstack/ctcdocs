@@ -1,6 +1,6 @@
 # ADR-023: A report on how documents carry their titles
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-27
 - Owners: CTCDocs maintainers
 - Supersedes: none

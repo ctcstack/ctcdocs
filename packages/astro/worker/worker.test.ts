@@ -21,11 +21,18 @@ import {
 } from './access-map.js';
 import { handle, SESSION_COOKIE, type WorkerContext } from './handler.js';
 import { MACHINE_KEY_PREFIX } from './machine-keys.js';
-import { fakeGoogle, type FakeGoogle } from './google-test-support.js';
+import {
+  directorySnapshot,
+  fakeGoogle,
+  oneFileBatch,
+  sessionCookie,
+  type FakeGoogle,
+} from './google-test-support.js';
 import { GoogleKeys, verifyIdToken } from './oidc.js';
 import { canonicalPath, returnPath } from './paths.js';
 import { base64url, seal, sealKeys, unseal } from './seal.js';
 import type { DirectorySnapshot } from './snapshot.js';
+import { memoryKv, type MemoryKv } from './state/test-support.js';
 
 const ORIGIN = 'https://docs.example.com';
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -90,13 +97,7 @@ const map: AccessMapFile = {
 const snapshot = (
   overrides: Partial<DirectorySnapshot> = {},
 ): DirectorySnapshot => ({
-  schemaVersion: 1,
-  takenAt: new Date(NOW - 5 * 60 * 1000).toISOString(),
-  users: { 'user-member': true, 'user-team': true, 'user-admin': true },
-  groups: {
-    'team@example.com': { id: 'g1', members: ['user-team'] },
-    'admins@example.com': { id: 'g2', members: ['user-admin'] },
-  },
+  ...directorySnapshot(NOW - 5 * 60 * 1000),
   ...overrides,
 });
 
@@ -152,17 +153,8 @@ function context(
   };
 }
 
-async function sessionCookie(sub: string, aud = ORIGIN): Promise<string> {
-  const keys = await sealKeys('session', SECRET);
-  const value = await seal(keys, {
-    aud,
-    exp: Math.floor(NOW / 1000) + 3600,
-    iat: Math.floor(NOW / 1000),
-    sub,
-    email: `${sub}@example.com`,
-  });
-  return `${SESSION_COOKIE}=${value}`;
-}
+const cookieFor = (sub: string, aud = ORIGIN) =>
+  sessionCookie(SECRET, NOW, sub, aud);
 
 function get(
   path: string,
@@ -363,7 +355,7 @@ describe('the gate', () => {
   });
 
   it('serves the 404 page from its canonical address, without a redirect', async () => {
-    const cookie = await sessionCookie('user-member');
+    const cookie = await cookieFor('user-member');
     const store = context({
       assets: {
         fetch: async (request: Request) => {
@@ -392,7 +384,7 @@ describe('the gate', () => {
   });
 
   it('never follows a redirect from the asset store', async () => {
-    const cookie = await sessionCookie('user-member');
+    const cookie = await cookieFor('user-member');
     const redirecting = context({
       assets: {
         fetch: async (request: Request) => {
@@ -591,7 +583,7 @@ describe('the gate', () => {
   });
 
   it('serves members and refuses other classes to a member', async () => {
-    const cookie = await sessionCookie('user-member');
+    const cookie = await cookieFor('user-member');
     const home = await handle(
       get('/handbook/', { ...page, Cookie: cookie }),
       context(),
@@ -634,7 +626,7 @@ describe('the gate', () => {
   });
 
   it('gives a group its class, an admin everything, and names Markdown', async () => {
-    const team = await sessionCookie('user-team');
+    const team = await cookieFor('user-team');
     const markdown = await handle(
       get('/team/plan/index.md', { Cookie: team }),
       context(),
@@ -652,7 +644,7 @@ describe('the gate', () => {
         .status,
     ).toBe(403);
 
-    const admin = await sessionCookie('user-admin');
+    const admin = await cookieFor('user-admin');
     expect(
       (await handle(get('/content-health/', { Cookie: admin }), context()))
         .status,
@@ -667,7 +659,7 @@ describe('the gate', () => {
       snapshot: async () =>
         snapshot({ takenAt: new Date(NOW - 3 * 60 * 60 * 1000).toISOString() }),
     });
-    const admin = await sessionCookie('user-admin');
+    const admin = await cookieFor('user-admin');
     expect(
       (await handle(get('/team/plan/', { Cookie: admin }), stale)).status,
     ).toBe(403);
@@ -677,13 +669,13 @@ describe('the gate', () => {
   });
 
   it('admits no session without a directory, and none for someone who left', async () => {
-    const cookie = await sessionCookie('user-member');
+    const cookie = await cookieFor('user-member');
     const none = await handle(
       get('/handbook/', { ...page, Cookie: cookie }),
       context({ snapshot: async () => undefined }),
     );
     expect(none.status).toBe(503);
-    const gone = await sessionCookie('user-gone');
+    const gone = await cookieFor('user-gone');
     const left = await handle(
       get('/handbook/', { ...page, Cookie: gone }),
       context(),
@@ -697,7 +689,7 @@ describe('the gate', () => {
   });
 
   it('refuses a session from another environment', async () => {
-    const cookie = await sessionCookie(
+    const cookie = await cookieFor(
       'user-member',
       'https://staging.example.com',
     );
@@ -707,7 +699,7 @@ describe('the gate', () => {
   });
 
   it('lists the bundles a reader may open and the status to admins', async () => {
-    const team = await sessionCookie('user-team');
+    const team = await cookieFor('user-team');
     const classes = await handle(
       get(CLASSES_ROUTE, { Cookie: team }),
       context(),
@@ -717,7 +709,7 @@ describe('the gate', () => {
     expect(
       (await handle(get('/_kb/status', { Cookie: team }), context())).status,
     ).toBe(403);
-    const admin = await sessionCookie('user-admin');
+    const admin = await cookieFor('user-admin');
     const status = await handle(
       get('/_kb/status', { Cookie: admin }),
       context(),
@@ -732,7 +724,7 @@ describe('the gate', () => {
   });
 
   it("answers a person their own address, and no one else's", async () => {
-    const member = await sessionCookie('user-member');
+    const member = await cookieFor('user-member');
     const own = await handle(get(READER_ROUTE, { Cookie: member }), context());
     expect(own.status).toBe(200);
     expect(await own.json()).toEqual({ email: 'user-member@example.com' });
@@ -740,7 +732,7 @@ describe('the gate', () => {
 
     // Signed out, or signed in for another environment: nothing to show.
     expect((await handle(get(READER_ROUTE), context())).status).toBe(401);
-    const elsewhere = await sessionCookie(
+    const elsewhere = await cookieFor(
       'user-member',
       'https://staging.example.com',
     );
@@ -785,7 +777,7 @@ describe('the gate', () => {
     ).toBe(403);
 
     // An admin sees the key as the groups it reads as, without its hash.
-    const admin = await sessionCookie('user-admin');
+    const admin = await cookieFor('user-admin');
     const status = await handle(get('/_kb/status', { Cookie: admin }), gate);
     const body = await status.text();
     expect(JSON.parse(body).machineKeys).toEqual([
@@ -830,8 +822,8 @@ describe('the gate', () => {
       machineKeys: async () => records,
       publisherStatus: async () => publisher,
     });
-    const admin = await sessionCookie('user-admin');
-    const member = await sessionCookie('user-member');
+    const admin = await cookieFor('user-admin');
+    const member = await cookieFor('user-member');
 
     const machine = await handle(
       get(PUBLISHER_STATUS_ROUTE, { Authorization: `Bearer ${key}` }),
@@ -871,7 +863,7 @@ describe('the gate', () => {
   });
 
   it('refuses spellings that could slip past the map', async () => {
-    const cookie = await sessionCookie('user-member');
+    const cookie = await cookieFor('user-member');
     expect(
       (await handle(get('/team%2fplan/', { Cookie: cookie }), context()))
         .status,
@@ -951,7 +943,7 @@ describe('the gate', () => {
   });
 
   it('signs out only from the site itself', async () => {
-    const cookie = await sessionCookie('user-member');
+    const cookie = await cookieFor('user-member');
     const crossSite = await handle(
       get(
         '/auth/sign-out',
@@ -986,24 +978,10 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
     site: { ...map.site, driveAccess: true },
   };
 
-  function memory() {
-    const values = new Map<string, string>();
-    return {
-      values,
-      get: async (key: string) => values.get(key) ?? null,
-      put: async (key: string, value: string) => {
-        values.set(key, value);
-      },
-      delete: async (key: string) => {
-        values.delete(key);
-      },
-    };
-  }
-
   /** A sign-in from start to callback, Google answering with `extra`. */
   async function signInWith(
     extra: () => Record<string, unknown>,
-    tokens = memory(),
+    tokens = memoryKv(),
     begin = '/auth/sign-in?return=/team/plan/',
     more: Partial<WorkerContext> = {},
   ) {
@@ -1066,7 +1044,7 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
 
   it('asks Drive in the background as the sign-in ends, so the first page finds the set', async () => {
     const work: Promise<void>[] = [];
-    const tokens = memory();
+    const tokens = memoryKv();
     const { callback, gate } = await signInWith(
       () => ({ refresh_token: 'refresh-1', scope: `openid email ${DRIVE}` }),
       tokens,
@@ -1144,7 +1122,7 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
   it('clears the first transaction and keeps the return path safe through the consent leg', async () => {
     const { callback } = await signInWith(
       () => ({ scope: `openid email ${DRIVE}` }),
-      memory(),
+      memoryKv(),
       '/auth/sign-in?return=//evil.example/x',
     );
     const cookies = callback.headers.getSetCookie();
@@ -1159,7 +1137,7 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
 
   it('signs a reader in, keeping nothing, when the state namespace fails', async () => {
     const broken = {
-      ...memory(),
+      ...memoryKv(),
       put: async () => {
         throw new Error('KV down');
       },
@@ -1178,7 +1156,7 @@ describe('signing in when Drive decides who reads (ADR-059)', () => {
   });
 
   it('signs in without asking again when a token is already kept', async () => {
-    const tokens = memory();
+    const tokens = memoryKv();
     await signInWith(
       () => ({ refresh_token: 'refresh-1', scope: `openid email ${DRIVE}` }),
       tokens,
@@ -1230,20 +1208,6 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
     files: { ...map.files, '/doc/': 'drivedoc' },
   };
 
-  function memory(initial: Record<string, string> = {}) {
-    const values = new Map(Object.entries(initial));
-    return {
-      values,
-      get: async (key: string) => values.get(key) ?? null,
-      put: async (key: string, value: string) => {
-        values.set(key, value);
-      },
-      delete: async (key: string) => {
-        values.delete(key);
-      },
-    };
-  }
-
   /** Google answering the token and a batch: `readable` gets 200. */
   function drive(readable: boolean, down = false): typeof fetch {
     return (async (input: RequestInfo | URL) => {
@@ -1254,11 +1218,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
       if (down) {
         return new Response('down', { status: 503 });
       }
-      const status = readable ? '200 OK' : '404 Not Found';
-      return new Response(
-        `--b\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 ${status}\r\n\r\n{}\r\n--b--\r\n`,
-        { headers: { 'Content-Type': 'multipart/mixed; boundary=b' } },
-      );
+      return oneFileBatch(readable ? '200 OK' : '404 Not Found');
     }) as typeof fetch;
   }
 
@@ -1266,7 +1226,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
     const { driveTokenStore } = await import('./drive-tokens.js');
     const { forgetDriveSets } = await import('./drive-access.js');
     forgetDriveSets();
-    const tokens = memory();
+    const tokens = memoryKv();
     if (withToken) {
       await (await driveTokenStore(tokens, SECRET)).put('user-team', 'refresh');
     }
@@ -1296,7 +1256,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
   }
 
   it('serves a document Drive opens to the reader, and refuses one it does not', async () => {
-    const session = await sessionCookie('user-team');
+    const session = await cookieFor('user-team');
     const open = await handle(
       get('/doc/', { ...page, Cookie: session }),
       await gateWith(drive(true)),
@@ -1314,7 +1274,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('asks a reader with no token kept to allow Drive, returning them where they were', async () => {
     const answer = await handle(
-      get('/doc/', { ...page, Cookie: await sessionCookie('user-team') }),
+      get('/doc/', { ...page, Cookie: await cookieFor('user-team') }),
       await gateWith(drive(true), false),
     );
     expect(answer.status).toBe(403);
@@ -1324,7 +1284,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('fails closed, saying so, when Drive cannot be asked', async () => {
     const answer = await handle(
-      get('/doc/', { ...page, Cookie: await sessionCookie('user-team') }),
+      get('/doc/', { ...page, Cookie: await cookieFor('user-team') }),
       await gateWith(drive(true, true)),
     );
     expect(answer.status).toBe(503);
@@ -1333,7 +1293,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('serves no document to a request that is not a page while Drive cannot be asked', async () => {
     const answer = await handle(
-      get('/doc/', { Cookie: await sessionCookie('user-team') }),
+      get('/doc/', { Cookie: await cookieFor('user-team') }),
       await gateWith(drive(true, true)),
     );
     expect(answer.status).toBe(403);
@@ -1342,7 +1302,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('gives an admin no document Drive does not open to them', async () => {
     const answer = await handle(
-      get('/doc/', { ...page, Cookie: await sessionCookie('user-admin') }),
+      get('/doc/', { ...page, Cookie: await cookieFor('user-admin') }),
       await gateWith(drive(false)),
     );
     expect(answer.status).toBe(403);
@@ -1362,7 +1322,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
         }),
     };
     const answer = await handle(
-      get('/doc/', { ...page, Cookie: await sessionCookie('user-team') }),
+      get('/doc/', { ...page, Cookie: await cookieFor('user-team') }),
       gate,
     );
     expect(answer.status).not.toBe(200);
@@ -1373,7 +1333,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
     const answer = await handle(
       get('/content-health/', {
         ...page,
-        Cookie: await sessionCookie('user-admin'),
+        Cookie: await cookieFor('user-admin'),
       }),
       await gateWith(drive(true, true)),
     );
@@ -1411,11 +1371,11 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('keeps the reader’s set sealed in the state namespace, read by another isolate without Drive', async () => {
     const gate = await gateWith(drive(true));
-    const session = await sessionCookie('user-team');
+    const session = await cookieFor('user-team');
     expect(
       (await handle(get('/doc/', { ...page, Cookie: session }), gate)).status,
     ).toBe(200);
-    const namespace = gate.driveTokens as ReturnType<typeof memory>;
+    const namespace = gate.driveTokens as MemoryKv;
     const kept = [...namespace.values].filter(([key]) =>
       key.startsWith('drive-set:'),
     );
@@ -1439,7 +1399,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('answers a page a person cannot open as not found, offering to ask Drive again', async () => {
     const answer = await handle(
-      get('/missing/', { ...page, Cookie: await sessionCookie('user-team') }),
+      get('/missing/', { ...page, Cookie: await cookieFor('user-team') }),
       await gateWith(drive(true)),
     );
     expect(answer.status).toBe(404);
@@ -1450,7 +1410,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('asks Drive again at the person’s request and goes back where they were', async () => {
     const gate = await gateWith(drive(true));
-    const session = await sessionCookie('user-team');
+    const session = await cookieFor('user-team');
     const answer = await handle(
       recheck({ Cookie: session, Origin: ORIGIN }),
       gate,
@@ -1464,7 +1424,7 @@ describe('reading what Drive lets a reader open (ADR-059)', () => {
 
   it('refuses a request to ask Drive again from another site, without a session, or not posted', async () => {
     const gate = await gateWith(drive(true));
-    const session = await sessionCookie('user-team');
+    const session = await cookieFor('user-team');
     expect(
       (
         await handle(

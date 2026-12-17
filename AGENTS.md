@@ -52,58 +52,52 @@ library, the adapter and that step, and nothing else.
 ## Product invariants
 
 - Editorial source of truth: Google Docs, PDF files, spreadsheets, and the
-  Drive descriptions of video and audio files, in a Shared Drive.
-  Technical source of truth: the generated Markdown, assets, manifest, sidebar
-  and index committed to the project repository.
-- Synchronization is one way: Drive → Markdown → static site.
-- The target is Astro + Starlight + Pagefind on Cloudflare Workers Static
-  Assets. A deployment is private or public, declared per environment by
-  `visibility` in the project configuration; the checks follow the declaration
-  rather than assuming one. See ADR-016.
+  Drive descriptions of video and audio files, in a Shared Drive. Technical
+  source of truth: what is published from them — in a store project (ADR-053)
+  the content bucket's manifests, objects and `md/` copies; in a Git project
+  the Markdown, assets, manifest, sidebar and index committed to its
+  repository.
+- Publishing is one way: Drive → Markdown → site. Astro + Starlight on
+  Cloudflare Workers; a deployment is private or public per environment, by
+  `visibility`, and the checks follow the declaration (ADR-016).
 - A private deployment is served through the platform's Worker, which signs
-  readers in with Google and decides every request against the build's access
-  map (ADR-038). Google is the only identity provider: the Worker keeps no
-  passwords, profiles or roles of its own, and group membership is read from
-  Google into a snapshot (ADR-040).
-- Access per folder follows ADR-039: rules name Google groups by Drive folder,
-  a folder without a rule is closed to all but administrators, and a move in
-  Drive never gives a document readers it did not have until a rule on its new
-  place is confirmed. A store project may instead let Drive decide
-  (ADR-059): a person reads what Drive lets them open, asked as them, and
-  no one, administrators included, reads a document Drive does not open to
-  them; one filed under another document's class is read by administrators
-  alone.
-- Do not add server-side rendering or an LLM content transformation. The
-  Worker decides who may read a file; it serves pages and files as built and
-  never changes one. Its state is the directory snapshot, the groups' pins and
-  the machine keys in KV and, when the MCP server is on (ADR-041), the OAuth
-  library's records in the same namespace, under prefixes of its own, and,
-  when Drive decides who reads (ADR-059), each reader's Drive refresh token
-  and the set of documents Drive opens to them, encrypted, under prefixes
-  of their own, the set lapsing a day after it was written, both deleted
-  once the directory no longer lists them as active, and,
-  in a Git project, a copy of each
-  document's Markdown in R2, which AI Search indexes, beside a marker of the
-  build it holds; a store project's index reads the `md/` objects of its
-  content bucket, which the Worker only reads (ADR-053). Neither the bucket
-  nor the index decides access: the access map does, on every request.
-- The Worker may keep operational state in one D1 database (ADR-050): records
-  of use and editors' workflow state, and, in a store project, the
-  publisher's record of each publish (ADR-053). Never document content, never an access
-  decision, never a reader's identity, and never in the request's path: a
-  failed write is dropped and logged. The platform owns the schema as
-  append-only migrations and the retention of every record.
-- The Drive probe (ADR-057) watches Drive and starts the sync. It runs on a
-  cron of its own in a Worker that has no route: a Git project's directory
-  Worker, or a store project's publisher, whose cron also keeps the
-  directory snapshot and the database's upkeep, so a store project deploys
-  no other scheduled Worker. Its state is one Durable Object: fingerprints of the Drive listing, times, the run it
-  started and the Actions minutes spent. Never a name, a path or a
-  document's text.
-- Do not broaden scope to Slides, comments, suggestions, webhooks, or
-  bidirectional editing. Spreadsheets are published as tables (ADR-046);
-  a video or audio file gets a page from its Drive metadata and plays in
-  Drive's own embedded player; it is never downloaded, hosted or transcribed
+  readers in with Google and decides every request against the access map
+  (ADR-038). Google is the only identity provider: no passwords, profiles or
+  roles of its own; the directory is read from Google into a snapshot
+  (ADR-040).
+- Who reads what: either folder rules naming Google groups (ADR-039 — a
+  folder without a rule is closed to all but administrators, and a move never
+  widens readers until a rule on the new place is confirmed), or, in a store
+  project, Drive itself (ADR-059 — a person reads what Drive lets them open,
+  asked as them; no one, administrators included, reads what Drive does not
+  open to them; one filed under another document's class is read by
+  administrators alone).
+- No server-side rendering of content and no LLM content transformation. The
+  Worker decides who may read a file and serves what the build or the
+  publisher produced, never changing it. Its KV state: the directory
+  snapshot, group pins, machine keys, the MCP OAuth records (ADR-041) and,
+  where Drive decides, each reader's encrypted Drive refresh token and Drive
+  set (lapsing after a day; both deleted when the directory no longer lists
+  the person), each under prefixes of its own. In R2: a store project's
+  content bucket, which the Worker only reads (ADR-053), or, in a Git
+  project, a copy of each document's Markdown beside a marker of the build
+  it holds. AI Search indexes the Markdown; neither the bucket nor the index
+  decides access: the access map does, on every request.
+- One D1 database (ADR-050) holds operational records only: use, editors'
+  workflow state, publish records. Never content, an access decision or a
+  reader's identity, and never in a request's path: a failed write is
+  dropped and logged. The platform owns the schema as append-only migrations
+  and the retention of every record.
+- The Drive probe (ADR-057) watches Drive and starts the sync, on a cron in a
+  Worker with no route: a Git project's directory Worker, or a store
+  project's publisher, whose cron also keeps the directory snapshot and the
+  database's upkeep, so a store project deploys no other scheduled Worker.
+  Its state, one
+  Durable Object, holds fingerprints, times, the run it started and Actions
+  minutes — never a name, a path or text.
+- Out of scope: Slides, comments, suggestions, webhooks, bidirectional
+  editing. Spreadsheets are tables (ADR-046); video and audio get a page from
+  Drive metadata and play in Drive's player, never downloaded, hosted or transcribed
   (ADR-047).
 
 ## Priorities

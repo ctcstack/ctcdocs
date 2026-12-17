@@ -1,13 +1,10 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
-import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { parseSiteConfiguration } from '@ctcstack/ctcdocs-core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { parseSyncConfiguration } from './config.js';
-import { StaticGoogleAccessTokenProvider } from './google/auth.js';
 import {
   GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
   GOOGLE_DRIVE_FOLDER_MIME_TYPE,
@@ -22,7 +19,6 @@ import {
   type InventoryReport,
 } from './inventory/inventory-report.js';
 import { createSyncContext } from './project-context.js';
-import { runBasicMarkdownSync } from './run-sync.js';
 import { readSourceTitle } from './titles/source-title.js';
 import { createStoredZipFixture } from './test-support/create-zip-fixture.js';
 import {
@@ -35,36 +31,27 @@ import {
   testSiteConfiguration,
   testSyncContext,
 } from './test-support/project-fixture.js';
+import {
+  driveItem,
+  firstTimestamp,
+  runSync,
+  secondTimestamp,
+  temporaryRepositories,
+} from './test-support/run-sync-harness.js';
 
-const temporaryDirectories: string[] = [];
-const firstTimestamp = '2026-01-01T00:00:00.000Z';
-const secondTimestamp = '2026-01-02T00:00:00.000Z';
+const temporaryRepository = temporaryRepositories('kb-sync-run-');
 
-function folder(id: string, name: string, parents: string[]): DriveItem {
-  return {
-    id,
-    name,
-    mimeType: GOOGLE_DRIVE_FOLDER_MIME_TYPE,
-    parents,
-    modifiedTime: firstTimestamp,
-    createdTime: firstTimestamp,
-    trashed: false,
-  };
+function folder(id: string, name: string, parent: string): DriveItem {
+  return driveItem(id, name, GOOGLE_DRIVE_FOLDER_MIME_TYPE, parent);
 }
 
 function document(
   modifiedTime = firstTimestamp,
   name = '01 - Architecture',
 ): DriveItem {
-  return {
-    id: 'doc-one',
-    name,
-    mimeType: GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
-    parents: ['team'],
+  return driveItem('doc-one', name, GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team', {
     modifiedTime,
-    createdTime: firstTimestamp,
-    trashed: false,
-  };
+  });
 }
 
 function documentWithId(id: string, name: string): DriveItem {
@@ -80,8 +67,8 @@ function inventory(documentItem: DriveItem = document()): {
 } {
   const selection = buildInventorySelection(
     [
-      folder('root', 'Published', ['drive']),
-      folder('team', '01 - Team', ['root']),
+      folder('root', 'Published', 'drive'),
+      folder('team', '01 - Team', 'root'),
       documentItem,
     ],
     'root',
@@ -93,17 +80,6 @@ function inventory(documentItem: DriveItem = document()): {
     report: createInventoryReport(selection, 'drive', []),
   };
 }
-
-const configuration = parseSyncConfiguration(
-  {
-    GOOGLE_DRIVE_ID: 'drive',
-    GOOGLE_ROOT_FOLDER_ID: 'root',
-    SYNC_SITE_BASE_URL: 'https://docs.example.com',
-    SYNC_DEFAULT_LOCALE: 'en',
-  },
-  testSiteConfiguration,
-);
-const tokenProvider = new StaticGoogleAccessTokenProvider('test-token');
 
 async function pathExists(path: string): Promise<boolean> {
   try {
@@ -117,18 +93,9 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { force: true, recursive: true })),
-  );
-});
-
 describe('basic Markdown sync', () => {
   it('covers add, unchanged, update, stable slug, and zero diff', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-run-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository();
     const exports: string[] = [];
     let markdown = '# 01 - Architecture\n\nFirst body.\n';
     const markdownExporter = {
@@ -138,17 +105,11 @@ describe('basic Markdown sync', () => {
       },
     };
 
-    const first = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    const first = await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     expect(first.report.summary).toMatchObject({
       added: 1,
       changed: 0,
@@ -170,33 +131,21 @@ describe('basic Markdown sync', () => {
     );
     expect(firstMarkdown).not.toContain('# 01 - Architecture');
 
-    const second = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    const second = await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
     expect(second.report.summary.unchanged).toBe(1);
     expect(second.outputChanged).toBe(false);
     expect(exports).toEqual(['doc-one']);
 
     markdown = '# Renamed\n\nUpdated body.\n';
-    const updated = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(document(secondTimestamp, '02 - Renamed')),
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    const updated = await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(document(secondTimestamp, '02 - Renamed')),
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
     expect(updated.report.summary.changed).toBe(1);
     const updatedManifest = JSON.parse(
       await readFile(resolve(repository, 'data/sync-manifest.json'), 'utf8'),
@@ -210,8 +159,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('gives every folder a page listing what is in it', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-run-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository();
     const markdownExporter = {
       exportMarkdown(fileId: string) {
         return Promise.resolve(
@@ -225,9 +173,9 @@ describe('basic Markdown sync', () => {
     };
     const selection = buildInventorySelection(
       [
-        folder('root', 'Published', ['drive']),
-        folder('team', '01 - Team', ['root']),
-        folder('empty', '02 - Archive', ['root']),
+        folder('root', 'Published', 'drive'),
+        folder('team', '01 - Team', 'root'),
+        folder('empty', '02 - Archive', 'root'),
         document(),
         { ...documentWithId('doc-two', 'Overview'), parents: ['team'] },
       ],
@@ -236,20 +184,14 @@ describe('basic Markdown sync', () => {
       ['drive'],
     );
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: {
-          selection,
-          report: createInventoryReport(selection, 'drive', []),
-        },
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
+    await runSync(testSyncContext(repository), {
+      inventoryResult: {
+        selection,
+        report: createInventoryReport(selection, 'drive', []),
       },
-    );
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
 
     const teamPage = await readFile(
       resolve(repository, 'src/content/docs/_generated/section-team.md'),
@@ -286,26 +228,19 @@ describe('basic Markdown sync', () => {
     ) as { documents: unknown[] };
     expect(index.documents).toHaveLength(2);
 
-    const second = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: {
-          selection,
-          report: createInventoryReport(selection, 'drive', []),
-        },
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
+    const second = await runSync(testSyncContext(repository), {
+      inventoryResult: {
+        selection,
+        report: createInventoryReport(selection, 'drive', []),
       },
-    );
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
     expect(second.outputChanged).toBe(false);
   });
 
   it('lists subfolders first and says how many documents each holds', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-run-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository();
     const markdownExporter = {
       exportMarkdown() {
         return Promise.resolve(new TextEncoder().encode('Body.\n'));
@@ -313,11 +248,11 @@ describe('basic Markdown sync', () => {
     };
     const selection = buildInventorySelection(
       [
-        folder('root', 'Published', ['drive']),
-        folder('hub', 'Hub', ['root']),
-        folder('guides', 'Guides', ['hub']),
-        folder('deep', 'Deep', ['guides']),
-        folder('archive', 'Archive', ['hub']),
+        folder('root', 'Published', 'drive'),
+        folder('hub', 'Hub', 'root'),
+        folder('guides', 'Guides', 'hub'),
+        folder('deep', 'Deep', 'guides'),
+        folder('archive', 'Archive', 'hub'),
         { ...documentWithId('doc-appendix', 'Appendix'), parents: ['hub'] },
         { ...documentWithId('doc-guide', 'Guide'), parents: ['guides'] },
         { ...documentWithId('doc-deep', 'Deep note'), parents: ['deep'] },
@@ -327,20 +262,14 @@ describe('basic Markdown sync', () => {
       ['drive'],
     );
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: {
-          selection,
-          report: createInventoryReport(selection, 'drive', []),
-        },
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
+    await runSync(testSyncContext(repository), {
+      inventoryResult: {
+        selection,
+        report: createInventoryReport(selection, 'drive', []),
       },
-    );
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
 
     const hubPage = await readFile(
       resolve(repository, 'src/content/docs/_generated/section-hub.md'),
@@ -369,8 +298,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('renumbers folders without re-exporting the documents in them', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-run-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository();
     const exports: string[] = [];
     const markdownExporter = {
       exportMarkdown(fileId: string) {
@@ -388,9 +316,9 @@ describe('basic Markdown sync', () => {
     function twoFolders(teamName: string, opsName: string) {
       const selection = buildInventorySelection(
         [
-          folder('root', 'Published', ['drive']),
-          folder('team', teamName, ['root']),
-          folder('ops', opsName, ['root']),
+          folder('root', 'Published', 'drive'),
+          folder('team', teamName, 'root'),
+          folder('ops', opsName, 'root'),
           document(),
           { ...documentWithId('doc-two', 'Runbook'), parents: ['ops'] },
         ],
@@ -404,34 +332,22 @@ describe('basic Markdown sync', () => {
       };
     }
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: twoFolders('01 - Team', '02 - Ops'),
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: twoFolders('01 - Team', '02 - Ops'),
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     const firstSidebar = await readFile(sidebarPath, 'utf8');
     expect(firstSidebar.indexOf('"Team"')).toBeLessThan(
       firstSidebar.indexOf('"Ops"'),
     );
     const firstDocument = await readFile(documentPath, 'utf8');
 
-    const renumbered = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: twoFolders('02 - Team', '01 - Ops'),
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    const renumbered = await runSync(testSyncContext(repository), {
+      inventoryResult: twoFolders('02 - Team', '01 - Ops'),
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
 
     expect(exports).toEqual(['doc-one', 'doc-two']);
     expect(renumbered.report.summary).toMatchObject({
@@ -452,18 +368,14 @@ describe('basic Markdown sync', () => {
   });
 
   it('does not write a dry-run and preserves good output after conversion failure', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-run-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository();
     const generatedPath = resolve(
       repository,
       'src/content/docs/_generated/doc-one.md',
     );
 
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: true, full: false },
       {
         inventoryResult: inventory(),
         markdownExporter: {
@@ -472,51 +384,39 @@ describe('basic Markdown sync', () => {
         },
         now: () => new Date(firstTimestamp),
       },
+      { dryRun: true },
     );
     expect(await pathExists(generatedPath)).toBe(false);
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter: {
-          exportMarkdown: () =>
-            Promise.resolve(new TextEncoder().encode('# Title\n\nBody.\n')),
-        },
-        now: () => new Date(firstTimestamp),
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter: {
+        exportMarkdown: () =>
+          Promise.resolve(new TextEncoder().encode('# Title\n\nBody.\n')),
       },
-    );
+      now: () => new Date(firstTimestamp),
+    });
     const knownGood = await readFile(generatedPath, 'utf8');
 
     await expect(
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(document(secondTimestamp)),
-          markdownExporter: {
-            exportMarkdown: () =>
-              Promise.resolve(
-                new TextEncoder().encode(
-                  '![unsupported](https://example.com/private.png)',
-                ),
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(document(secondTimestamp)),
+        markdownExporter: {
+          exportMarkdown: () =>
+            Promise.resolve(
+              new TextEncoder().encode(
+                '![unsupported](https://example.com/private.png)',
               ),
-          },
-          now: () => new Date(secondTimestamp),
+            ),
         },
-      ),
+        now: () => new Date(secondTimestamp),
+      }),
     ).rejects.toThrow('HTML ZIP export is required');
     await expect(readFile(generatedPath, 'utf8')).resolves.toBe(knownGood);
   });
 
   it('supports a forced full export and removes documents absent from inventory', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-run-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository();
     let exportCount = 0;
     const markdownExporter = {
       exportMarkdown: () => {
@@ -525,54 +425,40 @@ describe('basic Markdown sync', () => {
       },
     };
 
-    await runBasicMarkdownSync(
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
+    const full = await runSync(
       testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
-    const full = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: true },
       {
         inventoryResult: inventory(),
         markdownExporter,
         now: () => new Date(secondTimestamp),
       },
+      { full: true },
     );
     expect(exportCount).toBe(2);
     expect(full.outputChanged).toBe(false);
 
     const emptySelection = buildInventorySelection(
       [
-        folder('root', 'Published', ['drive']),
-        folder('team', '01 - Team', ['root']),
+        folder('root', 'Published', 'drive'),
+        folder('team', '01 - Team', 'root'),
       ],
       'root',
       [],
       ['drive'],
     );
-    const removed = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: {
-          selection: emptySelection,
-          report: createInventoryReport(emptySelection, 'drive', []),
-        },
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
+    const removed = await runSync(testSyncContext(repository), {
+      inventoryResult: {
+        selection: emptySelection,
+        report: createInventoryReport(emptySelection, 'drive', []),
       },
-    );
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
     expect(removed.report.summary.removed).toBe(1);
     expect(
       await pathExists(
@@ -582,8 +468,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('uses HTML ZIP fallback and atomically writes deduplicated local assets', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-hybrid-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-hybrid-');
     const pixel = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
@@ -616,18 +501,12 @@ describe('basic Markdown sync', () => {
         }),
     };
 
-    const first = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        documentInspector,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    const first = await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      documentInspector,
+      now: () => new Date(firstTimestamp),
+    });
     expect(first.outputChanged).toBe(true);
     const manifest = JSON.parse(
       await readFile(resolve(repository, 'data/sync-manifest.json'), 'utf8'),
@@ -651,24 +530,17 @@ describe('basic Markdown sync', () => {
       ),
     ).resolves.toEqual(pixel);
 
-    const second = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        documentInspector,
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    const second = await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      documentInspector,
+      now: () => new Date(secondTimestamp),
+    });
     expect(second.outputChanged).toBe(false);
   });
 
   it('counts images without a description, and once for a page written before', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-alt-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-alt-');
     const pixel = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
@@ -682,35 +554,29 @@ describe('basic Markdown sync', () => {
       { path: 'images/pixel.png', bytes: pixel },
     ]);
     const run = (now: string) =>
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(),
-          markdownExporter: {
-            exportMarkdown: () =>
-              Promise.resolve(
-                new TextEncoder().encode(
-                  '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
-                ),
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(),
+        markdownExporter: {
+          exportMarkdown: () =>
+            Promise.resolve(
+              new TextEncoder().encode(
+                '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
               ),
-            exportHtmlZip: () => Promise.resolve(archive),
-          },
-          documentInspector: {
-            inspectDocument: () =>
-              Promise.resolve({
-                hasEmbeddedDrawings: false,
-                hasImages: true,
-                inlineObjectCount: 2,
-                positionedObjectCount: 0,
-                tabCount: 1,
-              }),
-          },
-          now: () => new Date(now),
+            ),
+          exportHtmlZip: () => Promise.resolve(archive),
         },
-      );
+        documentInspector: {
+          inspectDocument: () =>
+            Promise.resolve({
+              hasEmbeddedDrawings: false,
+              hasImages: true,
+              inlineObjectCount: 2,
+              positionedObjectCount: 0,
+              tabCount: 1,
+            }),
+        },
+        now: () => new Date(now),
+      });
     const manifestPath = resolve(repository, 'data/sync-manifest.json');
     const pagePath = resolve(
       repository,
@@ -758,8 +624,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('writes the empty alt on the export that counts a page written before', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-alt-old-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-alt-old-');
     const pixel = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
@@ -773,35 +638,29 @@ describe('basic Markdown sync', () => {
         { path: 'images/pixel.png', bytes: pixel },
       ]);
     const run = (archive: Uint8Array) =>
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(),
-          markdownExporter: {
-            exportMarkdown: () =>
-              Promise.resolve(
-                new TextEncoder().encode(
-                  '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
-                ),
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(),
+        markdownExporter: {
+          exportMarkdown: () =>
+            Promise.resolve(
+              new TextEncoder().encode(
+                '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
               ),
-            exportHtmlZip: () => Promise.resolve(archive),
-          },
-          documentInspector: {
-            inspectDocument: () =>
-              Promise.resolve({
-                hasEmbeddedDrawings: false,
-                hasImages: true,
-                inlineObjectCount: 1,
-                positionedObjectCount: 0,
-                tabCount: 1,
-              }),
-          },
-          now: () => new Date(firstTimestamp),
+            ),
+          exportHtmlZip: () => Promise.resolve(archive),
         },
-      );
+        documentInspector: {
+          inspectDocument: () =>
+            Promise.resolve({
+              hasEmbeddedDrawings: false,
+              hasImages: true,
+              inlineObjectCount: 1,
+              positionedObjectCount: 0,
+              tabCount: 1,
+            }),
+        },
+        now: () => new Date(firstTimestamp),
+      });
     const manifestPath = resolve(repository, 'data/sync-manifest.json');
     const pagePath = resolve(
       repository,
@@ -839,15 +698,11 @@ describe('basic Markdown sync', () => {
   });
 
   it('keeps a page whose export changed, and records how it was made', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-mode-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-mode-');
     let inlineObjectCount = 1;
     const run = (full: boolean) =>
-      runBasicMarkdownSync(
+      runSync(
         testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full },
         {
           inventoryResult: inventory(),
           markdownExporter: {
@@ -879,6 +734,7 @@ describe('basic Markdown sync', () => {
           },
           now: () => new Date(firstTimestamp),
         },
+        { full },
       );
     const manifestPath = resolve(repository, 'data/sync-manifest.json');
     type Recorded = {
@@ -920,8 +776,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('notes an image over the size the project sets, from the file itself', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-large-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-large-');
     // A PNG signature is all the asset check reads; the rest is the size.
     const heavy = Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -936,16 +791,13 @@ describe('basic Markdown sync', () => {
       { path: 'images/heavy.png', bytes: heavy },
     ]);
     const run = (largeImageMegabytes?: number) =>
-      runBasicMarkdownSync(
+      runSync(
         largeImageMegabytes === undefined
           ? testSyncContext(repository)
           : createSyncContext(repository, {
               ...testSiteConfiguration,
               sync: { ...testSiteConfiguration.sync, largeImageMegabytes },
             }),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
         {
           inventoryResult: inventory(),
           markdownExporter: {
@@ -988,8 +840,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('notes a document by the length of the Markdown fetch returns', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-long-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-long-');
     /*
      * Five paragraphs of 901 characters: a body of 4,513 with the blank lines
      * between them. What `fetch` returns and cuts adds the title, 4,530
@@ -1004,7 +855,7 @@ describe('basic Markdown sync', () => {
       sync: Record<string, unknown>,
       mcp?: Record<string, unknown>,
     ) =>
-      runBasicMarkdownSync(
+      runSync(
         createSyncContext(
           repository,
           parseSiteConfiguration({
@@ -1013,9 +864,6 @@ describe('basic Markdown sync', () => {
             ...(mcp ? { mcp } : {}),
           }),
         ),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
         {
           inventoryResult: inventory(),
           markdownExporter: {
@@ -1067,8 +915,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('crops, once, an image an earlier version published whole', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-crop-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-crop-');
     const grid = gridPng(64, 32);
     const archiveWith = (image: string) =>
       createStoredZipFixture([
@@ -1082,35 +929,29 @@ describe('basic Markdown sync', () => {
     const cropped =
       '<span style="overflow: hidden; display: inline-block; width: 312.00px; height: 333.00px;"><img alt="Grid" src="images/grid.png" style="width: 624.00px; height: 333.00px; margin-left: 0.00px; margin-top: 0.00px;"></span>';
     const run = (archive: Uint8Array) =>
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(),
-          markdownExporter: {
-            exportMarkdown: () =>
-              Promise.resolve(
-                new TextEncoder().encode(
-                  '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
-                ),
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(),
+        markdownExporter: {
+          exportMarkdown: () =>
+            Promise.resolve(
+              new TextEncoder().encode(
+                '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
               ),
-            exportHtmlZip: () => Promise.resolve(archive),
-          },
-          documentInspector: {
-            inspectDocument: () =>
-              Promise.resolve({
-                hasEmbeddedDrawings: false,
-                hasImages: true,
-                inlineObjectCount: 1,
-                positionedObjectCount: 0,
-                tabCount: 1,
-              }),
-          },
-          now: () => new Date(firstTimestamp),
+            ),
+          exportHtmlZip: () => Promise.resolve(archive),
         },
-      );
+        documentInspector: {
+          inspectDocument: () =>
+            Promise.resolve({
+              hasEmbeddedDrawings: false,
+              hasImages: true,
+              inlineObjectCount: 1,
+              positionedObjectCount: 0,
+              tabCount: 1,
+            }),
+        },
+        now: () => new Date(firstTimestamp),
+      });
     const manifestPath = resolve(repository, 'data/sync-manifest.json');
     const imagePath = resolve(
       repository,
@@ -1157,8 +998,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('exports once, and keeps, a crop it cannot apply', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-jpeg-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-jpeg-');
     // A JPEG signature is all the asset check reads.
     const photo = Buffer.concat([
       Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
@@ -1173,35 +1013,29 @@ describe('basic Markdown sync', () => {
       { path: 'images/photo.jpg', bytes: photo },
     ]);
     const run = () =>
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(),
-          markdownExporter: {
-            exportMarkdown: () =>
-              Promise.resolve(
-                new TextEncoder().encode(
-                  '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
-                ),
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(),
+        markdownExporter: {
+          exportMarkdown: () =>
+            Promise.resolve(
+              new TextEncoder().encode(
+                '# Architecture\n\n![temporary](data:image/png;base64,fixture)\n',
               ),
-            exportHtmlZip: () => Promise.resolve(archive),
-          },
-          documentInspector: {
-            inspectDocument: () =>
-              Promise.resolve({
-                hasEmbeddedDrawings: false,
-                hasImages: true,
-                inlineObjectCount: 1,
-                positionedObjectCount: 0,
-                tabCount: 1,
-              }),
-          },
-          now: () => new Date(firstTimestamp),
+            ),
+          exportHtmlZip: () => Promise.resolve(archive),
         },
-      );
+        documentInspector: {
+          inspectDocument: () =>
+            Promise.resolve({
+              hasEmbeddedDrawings: false,
+              hasImages: true,
+              inlineObjectCount: 1,
+              positionedObjectCount: 0,
+              tabCount: 1,
+            }),
+        },
+        now: () => new Date(firstTimestamp),
+      });
     const manifestPath = resolve(repository, 'data/sync-manifest.json');
     type Recorded = {
       documents: Record<
@@ -1246,15 +1080,14 @@ describe('basic Markdown sync', () => {
   });
 
   it('rewrites corpus links and restores an external link after target removal', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-links-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-links-');
     const source = documentWithId('doc-one', '01 - Source');
     const target = documentWithId('doc-two', '02 - Target');
     const inventoryWithTarget = inventory(source);
     inventoryWithTarget.selection = buildInventorySelection(
       [
-        folder('root', 'Published', ['drive']),
-        folder('team', '01 - Team', ['root']),
+        folder('root', 'Published', 'drive'),
+        folder('team', '01 - Team', 'root'),
         source,
         target,
       ],
@@ -1278,17 +1111,11 @@ describe('basic Markdown sync', () => {
         ),
     };
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryWithTarget,
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventoryWithTarget,
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     const sourcePath = resolve(
       repository,
       'src/content/docs/_generated/doc-one.md',
@@ -1308,17 +1135,11 @@ describe('basic Markdown sync', () => {
       readFile(resolve(repository, 'src/generated/redirects.ts'), 'utf8'),
     ).resolves.toContain(`"/d/${targetShortId ?? ''}/": "/team/target/"`);
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(source),
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(source),
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
     await expect(readFile(sourcePath, 'utf8')).resolves.toContain(
       '](https://docs.google.com/document/d/doc-two/edit)',
     );
@@ -1330,14 +1151,13 @@ describe('basic Markdown sync', () => {
   });
 
   it('reexports only a requested file and does not delete other manifest records', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-file-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-file-');
     const source = documentWithId('doc-one', '01 - Source');
     const target = documentWithId('doc-two', '02 - Target');
     const selection = buildInventorySelection(
       [
-        folder('root', 'Published', ['drive']),
-        folder('team', '01 - Team', ['root']),
+        folder('root', 'Published', 'drive'),
+        folder('team', '01 - Team', 'root'),
         source,
         target,
       ],
@@ -1357,29 +1177,21 @@ describe('basic Markdown sync', () => {
       },
     };
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: completeInventory,
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: completeInventory,
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     exports.length = 0;
 
-    const targeted = await runBasicMarkdownSync(
+    const targeted = await runSync(
       testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, fileId: 'doc-one', full: false },
       {
         inventoryResult: inventory(source),
         markdownExporter,
         now: () => new Date(secondTimestamp),
       },
+      { fileId: 'doc-one' },
     );
 
     expect(exports).toEqual(['doc-one']);
@@ -1399,8 +1211,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('does not add a newly discovered unrelated document during targeted sync', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-new-file-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-new-file-');
     const source = documentWithId('doc-one', '01 - Source');
     const newcomer = documentWithId('doc-new', '02 - New document');
     const exports: string[] = [];
@@ -1411,22 +1222,16 @@ describe('basic Markdown sync', () => {
       },
     };
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(source),
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(source),
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     exports.length = 0;
     const expandedSelection = buildInventorySelection(
       [
-        folder('root', 'Published', ['drive']),
-        folder('team', '01 - Team', ['root']),
+        folder('root', 'Published', 'drive'),
+        folder('team', '01 - Team', 'root'),
         source,
         newcomer,
       ],
@@ -1435,11 +1240,8 @@ describe('basic Markdown sync', () => {
       ['drive'],
     );
 
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, fileId: 'doc-one', full: false },
       {
         inventoryResult: {
           selection: expandedSelection,
@@ -1448,6 +1250,7 @@ describe('basic Markdown sync', () => {
         markdownExporter,
         now: () => new Date(secondTimestamp),
       },
+      { fileId: 'doc-one' },
     );
 
     expect(exports).toEqual(['doc-one']);
@@ -1461,15 +1264,11 @@ describe('basic Markdown sync', () => {
   });
 
   it('rejects a targeted file outside the selected corpus', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-file-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-file-');
 
     await expect(
-      runBasicMarkdownSync(
+      runSync(
         testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: true, fileId: 'outside', full: false },
         {
           inventoryResult: inventory(),
           markdownExporter: {
@@ -1478,29 +1277,23 @@ describe('basic Markdown sync', () => {
           },
           now: () => new Date(firstTimestamp),
         },
+        { dryRun: true, fileId: 'outside' },
       ),
     ).rejects.toThrow('not a document in the selected corpus');
   });
 
   it('requires a full sync after the converter version changes', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-version-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-version-');
     const markdownExporter = {
       exportMarkdown: () =>
         Promise.resolve(new TextEncoder().encode('Body.\n')),
     };
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     const manifestPath = resolve(repository, 'data/sync-manifest.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<
       string,
@@ -1510,65 +1303,44 @@ describe('basic Markdown sync', () => {
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
     await expect(
-      runBasicMarkdownSync(
+      runSync(
         testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: true, fileId: 'doc-one', full: false },
         {
           inventoryResult: inventory(),
           markdownExporter,
           now: () => new Date(secondTimestamp),
         },
+        { dryRun: true, fileId: 'doc-one' },
       ),
     ).rejects.toThrow('requires a full-corpus sync');
   });
 
   it('reseeds a slug with a persistent validated redirect', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-reseed-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-reseed-');
     let markdown = '[Legacy self-link](/team/architecture/)\n';
     const markdownExporter = {
       exportMarkdown: () => Promise.resolve(new TextEncoder().encode(markdown)),
     };
 
-    await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory(),
-        markdownExporter,
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await runSync(testSyncContext(repository), {
+      inventoryResult: inventory(),
+      markdownExporter,
+      now: () => new Date(firstTimestamp),
+    });
     const renamed = inventory(document(secondTimestamp, '02 - Renamed'));
-    await runBasicMarkdownSync(
+    await runSync(testSyncContext(repository), {
+      inventoryResult: renamed,
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
+    const reseeded = await runSync(
       testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       {
         inventoryResult: renamed,
         markdownExporter,
         now: () => new Date(secondTimestamp),
       },
-    );
-    const reseeded = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      {
-        dryRun: false,
-        full: false,
-        reseedSlugFileId: 'doc-one',
-      },
-      {
-        inventoryResult: renamed,
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
-      },
+      { reseedSlugFileId: 'doc-one' },
     );
 
     expect(reseeded.slugChange).toEqual({
@@ -1594,23 +1366,16 @@ describe('basic Markdown sync', () => {
     ).resolves.toContain('"/team/architecture/": "/team/renamed/"');
 
     markdown = 'Body after reseed.\n';
-    const unchanged = await runBasicMarkdownSync(
-      testSyncContext(repository),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: renamed,
-        markdownExporter,
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    const unchanged = await runSync(testSyncContext(repository), {
+      inventoryResult: renamed,
+      markdownExporter,
+      now: () => new Date(secondTimestamp),
+    });
     expect(unchanged.outputChanged).toBe(false);
   });
 
   it('moves addresses that follow names and keeps one earlier address each', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-follow-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-follow-');
     const following = createSyncContext(repository, {
       ...testSiteConfiguration,
       navigation: {
@@ -1627,32 +1392,26 @@ describe('basic Markdown sync', () => {
       folderName: string,
       documentName: string,
     ) =>
-      runBasicMarkdownSync(
-        context,
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: (() => {
-            const selection = buildInventorySelection(
-              [
-                folder('root', 'Published', ['drive']),
-                folder('team', folderName, ['root']),
-                document(secondTimestamp, documentName),
-              ],
-              'root',
-              [],
-              ['drive'],
-            );
-            return {
-              selection,
-              report: createInventoryReport(selection, 'drive', []),
-            };
-          })(),
-          markdownExporter,
-          now: () => new Date(secondTimestamp),
-        },
-      );
+      runSync(context, {
+        inventoryResult: (() => {
+          const selection = buildInventorySelection(
+            [
+              folder('root', 'Published', 'drive'),
+              folder('team', folderName, 'root'),
+              document(secondTimestamp, documentName),
+            ],
+            'root',
+            [],
+            ['drive'],
+          );
+          return {
+            selection,
+            report: createInventoryReport(selection, 'drive', []),
+          };
+        })(),
+        markdownExporter,
+        now: () => new Date(secondTimestamp),
+      });
     const readManifest = async () =>
       JSON.parse(
         await readFile(resolve(repository, 'data/sync-manifest.json'), 'utf8'),
@@ -1739,8 +1498,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('removes the redirects of a document that leaves the corpus', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-prune-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-prune-');
     const markdownExporter = {
       exportMarkdown: () =>
         Promise.resolve(new TextEncoder().encode('Body.\n')),
@@ -1748,23 +1506,16 @@ describe('basic Markdown sync', () => {
     const run = (items: DriveItem[], reseedSlugFileId?: string) => {
       const selection = buildInventorySelection(
         [
-          folder('root', 'Published', ['drive']),
-          folder('team', '01 - Team', ['root']),
+          folder('root', 'Published', 'drive'),
+          folder('team', '01 - Team', 'root'),
           ...items,
         ],
         'root',
         [],
         ['drive'],
       );
-      return runBasicMarkdownSync(
+      return runSync(
         testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        {
-          dryRun: false,
-          full: false,
-          ...(reseedSlugFileId ? { reseedSlugFileId } : {}),
-        },
         {
           inventoryResult: {
             selection,
@@ -1773,6 +1524,7 @@ describe('basic Markdown sync', () => {
           markdownExporter,
           now: () => new Date(secondTimestamp),
         },
+        { ...(reseedSlugFileId ? { reseedSlugFileId } : {}) },
       );
     };
     const kept = documentWithId('doc-two', 'Glossary');
@@ -1788,8 +1540,7 @@ describe('basic Markdown sync', () => {
   });
 
   it('reports how each document opens, and keeps it for unchanged documents', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-titles-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-titles-');
     const markdownExporter = {
       exportMarkdown: () =>
         Promise.resolve(
@@ -1829,18 +1580,12 @@ describe('basic Markdown sync', () => {
       lastModifyingUser: { displayName: 'Editor One' },
     };
     const run = (now: string) =>
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(edited),
-          markdownExporter,
-          documentInspector,
-          now: () => new Date(now),
-        },
-      );
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(edited),
+        markdownExporter,
+        documentInspector,
+        now: () => new Date(now),
+      });
 
     const first = await run(firstTimestamp);
     expect(first.headingsMixingAlphabets).toBe(1);
@@ -1906,26 +1651,19 @@ describe('basic Markdown sync', () => {
   });
 
   it('blocks publication of a broken internal page link', async () => {
-    const repository = await mkdtemp(resolve(tmpdir(), 'kb-sync-broken-link-'));
-    temporaryDirectories.push(repository);
+    const repository = await temporaryRepository('kb-sync-broken-link-');
 
     await expect(
-      runBasicMarkdownSync(
-        testSyncContext(repository),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventory(),
-          markdownExporter: {
-            exportMarkdown: () =>
-              Promise.resolve(
-                new TextEncoder().encode('[Missing](/missing/page/)\n'),
-              ),
-          },
-          now: () => new Date(firstTimestamp),
+      runSync(testSyncContext(repository), {
+        inventoryResult: inventory(),
+        markdownExporter: {
+          exportMarkdown: () =>
+            Promise.resolve(
+              new TextEncoder().encode('[Missing](/missing/page/)\n'),
+            ),
         },
-      ),
+        now: () => new Date(firstTimestamp),
+      }),
     ).rejects.toThrow('broken internal page link');
     expect(
       await pathExists(

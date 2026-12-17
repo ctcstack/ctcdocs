@@ -68,8 +68,8 @@ a change alters architecture, and the runbooks when it alters operations.
 
 ## Architecture decisions
 
-`docs/ADR/` holds the decision record. If your change contradicts one, add an
-ADR that supersedes it rather than quietly diverging.
+`docs/ADR/` holds the decision record. If your change contradicts one, revise
+that ADR in place, with a short dated note, rather than quietly diverging.
 
 ## Releasing
 

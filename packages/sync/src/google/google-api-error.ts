@@ -66,12 +66,6 @@ export class GoogleApiError extends Error {
   }
 }
 
-export function categorizeGoogleApiStatus(
-  status: number,
-): GoogleApiErrorCategory {
-  return categorizeGoogleApiFailure(status, []);
-}
-
 export function categorizeGoogleApiFailure(
   status: number,
   reasons: readonly string[],
@@ -95,10 +89,6 @@ export function categorizeGoogleApiFailure(
     return 'rate_limit';
   }
   return status >= 500 ? 'server' : 'invalid_response';
-}
-
-export function isRetryableGoogleApiStatus(status: number): boolean {
-  return isRetryableGoogleApiFailure(status, []);
 }
 
 export function isRetryableGoogleApiFailure(

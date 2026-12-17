@@ -1,6 +1,6 @@
 # ADR-031: Apply the crop Google Docs makes to an image
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-030 in part: a cropped image is published cropped, not

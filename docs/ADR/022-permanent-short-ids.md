@@ -1,6 +1,6 @@
 # ADR-022: Every page has a permanent short ID
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-26
 - Owners: CTCDocs maintainers
 - Supersedes: none
