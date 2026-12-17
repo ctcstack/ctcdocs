@@ -162,17 +162,18 @@ reader, which documents they may open. In the project of the sign-in client:
 Each person sees one consent screen, the first time they sign in, naming
 "See information about your Google Drive files". Their refresh token is kept
 encrypted in the environment's KV namespace and deleted when they leave the
-directory or Google refuses it. Removing the site from the third-party
-connections of their Google Account takes the permission back; the site then
-asks them to allow it again.
+directory or Google says it no longer works. Removing the site from the
+third-party connections of their Google Account takes the permission back:
+each page then asks them to allow it again, though a set another isolate
+kept for them answers until it falls due, within about half an hour.
 
 Drive's own rules decide what each person reads, so editors should know them:
 
 - **Every member of a shared drive reads all of it**, except folders with
   limited access. Keep members to those who manage the drive, and share
   folders and documents, or use limited-access folders, to narrow who reads.
-- **A document shared by link with the organization is open to everyone in
-  it**, on the site as in Drive.
+- **A document shared by link, with the organization or with anyone, is
+  open to everyone in the organization**, on the site as in Drive.
 - **Someone outside the organization cannot sign in,** whatever is shared with
   them: the client is Internal.
 - **A group a document is shared with needs no setting of its own**: Drive

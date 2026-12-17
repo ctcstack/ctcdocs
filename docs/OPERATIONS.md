@@ -658,7 +658,9 @@ opens to them, sealed in KV under `drive-set:`, beside their token under
   refresh ends their sessions and deletes their token and set.
 - **An assistant reads as its person** through the MCP server, from the same
   set, and never waits for a document just published: it finds it once the
-  background check settles it, a few seconds later.
+  background check settles it, a few seconds later. Its first request with
+  no set waits for the whole check, as a first page does; after Google
+  refuses its person, it is told so for half a minute without asking again.
 - **A stale directory snapshot opens no document to anyone,** assistants
   included: no document is open to every member.
 - **While Drive cannot be asked,** a reader keeps the set they have for up to
@@ -666,8 +668,8 @@ opens to them, sealed in KV under `drive-set:`, beside their token under
   reads nothing at once and sees a page saying Drive could not be asked.
 
 Each check logs one `drive-check` event, never a reader or a file: `outcome`
-(`checked`, `failed`, `no-token`), `trigger` (`request`, `sign-in`,
-`recheck`), `whole`, `asked` (calls made), `unsettled`, `limited` (calls Drive
+(`checked`, `failed`, `no-token`), `trigger` (`request`, `agent` for an
+assistant through the MCP server, `sign-in`, `recheck`), `whole`, `asked` (calls made), `unsettled`, `limited` (calls Drive
 refused for its rate limit) and `age` (seconds since the last whole check).
 Watch for:
 

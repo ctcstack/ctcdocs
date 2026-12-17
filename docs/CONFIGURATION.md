@@ -489,9 +489,11 @@ shared it — with them, a group they are in, the organization, or by link.
   Drive as; the access smoke test checks the gate and the index without one.
   An assistant connected through the MCP server reads as its person.
 - **Search finds less for someone who reads a small part of a large site.**
-  Each document is a class of its own, and past about 80 classes either side
-  AI Search cannot be told which ones the reader may open: it ranks passages
-  from the whole site, and the Worker drops those the reader may not read.
+  Each document is a class of its own. Past 40 classes on both sides — those
+  the reader may open and the rest — keyword matching gives way to meaning
+  alone; past 100, AI Search cannot be told which ones the reader may open:
+  it ranks passages from the whole site, and the Worker drops those the
+  reader may not read.
 
 [Google Workspace setup](GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads)
 lists what the organization has to allow, and

@@ -491,20 +491,33 @@ describe('which documents Drive opens to a reader (ADR-059)', () => {
 
   it('lets no assistant ask Google for half a minute after it refused a reader, but asks for a page', async () => {
     const gone = google({ readable: new Set(['g0']), scopeGone: true });
-    const agent = (now: number, fetcher = gone.fetcher) =>
-      readableOf(options({ fetch: fetcher, now, trigger: 'agent' }));
+    const agent = (now: number, fetcher = gone.fetcher, count = 3) =>
+      readableOf(
+        options({ fetch: fetcher, now, trigger: 'agent', files: files(count) }),
+      );
     expect(await agent(NOW)).toBe('no-token');
     const asked = gone.calls.batches + gone.calls.token;
     for (const at of [1000, 2000]) {
       expect(await agent(NOW + at)).toBe('no-token');
     }
     expect(gone.calls.batches + gone.calls.token).toBe(asked);
-    // A page asks: its reader may have just allowed the site again elsewhere.
-    const back = google({ readable: new Set(['g0']) });
+    // Past half a minute it asks again.
+    await agent(NOW + 31_000);
+    expect(gone.calls.batches + gone.calls.token).toBeGreaterThan(asked);
+
+    // A page asks: its reader may have just allowed the site again elsewhere,
+    // with an access token of its own, since the refused one was dropped.
+    const back = google({ readable: new Set(['g0', 'g3']) });
     expect(
-      await readableOf(options({ fetch: back.fetcher, now: NOW + 3000 })),
+      await readableOf(options({ fetch: back.fetcher, now: NOW + 32_000 })),
     ).toEqual(['doc0']);
-    // And signing in again here lets the assistant ask at once.
+    expect(back.calls.token).toBe(1);
+    // Drive answered as the reader: the refusal no longer holds back their
+    // assistant, which asks about a new document.
+    expect(await agent(NOW + 33_000, back.fetcher, 4)).toEqual(['doc0']);
+    expect(back.calls.asked.at(-1)).toEqual(['g3']);
+
+    // Signing in again lets the assistant ask at once.
     forgetDriveSets();
     expect(await agent(NOW)).toBe('no-token');
     await forgetDriveFailure('sub-1');

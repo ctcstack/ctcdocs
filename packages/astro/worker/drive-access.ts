@@ -678,6 +678,8 @@ async function refresh(
       sets.set(key, stored);
     }
   }
+  // Drive answered as the reader: a refusal before this no longer holds.
+  refusals.delete(key);
   log({ event: 'drive-check', outcome: 'checked', ...metrics });
   return { kind: 'checked', set: next };
 }
@@ -780,7 +782,10 @@ async function access(
     pass < PASSES - 1 &&
     wait &&
     ((whole && !running.whole) ||
-      (needsDocument && !running.asked.has(documentFile)))
+      (needsDocument && !running.asked.has(documentFile)) ||
+      // A check under way may have started with the token this sign-in
+      // just replaced.
+      options.trigger === 'sign-in')
   ) {
     // The check under way does not answer what this request waits for:
     // let it finish, then decide again from the set it left.

@@ -558,6 +558,43 @@ test('post-deploy, when Drive decides, proves the machine key is served no docum
   );
 });
 
+test('post-deploy, when Drive decides, refuses a home page that lists a document or may be cached', async () => {
+  const home = (body, cacheControl) => {
+    const { fetchImplementation } = driveDeployment('# Example\n');
+    return async (url, init) => {
+      if (init.headers && new URL(url).pathname === '/') {
+        return new Response(body, {
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': cacheControl,
+            'x-robots-tag': 'noindex',
+          },
+        });
+      }
+      return fetchImplementation(url, init);
+    };
+  };
+  const page = `<meta name="robots" content="noindex"><h1>${siteConfig.brand.siteTitle}</h1>`;
+  const options = (fetchImplementation) =>
+    postDeployOptions(fetchImplementation, {
+      site: driveSite(),
+      markdownPath: undefined,
+      propagationTimeoutMs: 0,
+    });
+  await assert.rejects(
+    verifyPostDeploy(
+      options(
+        home(`${page}<a href="/section/guide/index.md">Guide</a>`, 'no-store'),
+      ),
+    ),
+    /lists a document the machine key may not read/u,
+  );
+  await assert.rejects(
+    verifyPostDeploy(options(home(page, 'public, max-age=600'))),
+    /Unexpected cache-control/u,
+  );
+});
+
 test('post-deploy, when rules decide, still needs a document to read', async () => {
   const { fetchImplementation } = deployedProduction();
   await assert.rejects(
