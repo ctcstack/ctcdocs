@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   categorizeGoogleApiFailure,
-  categorizeGoogleApiStatus,
   describeGoogleApiError,
   GoogleApiError,
   isRetryableGoogleApiFailure,
-  isRetryableGoogleApiStatus,
   parseGoogleApiErrorReasons,
   readGoogleApiErrorReasons,
 } from './google-api-error.js';
@@ -33,14 +31,14 @@ describe('Google API error classification', () => {
     [500, 'server'],
     [400, 'invalid_response'],
   ] as const)('categorizes status %i as %s', (status, category) => {
-    expect(categorizeGoogleApiStatus(status)).toBe(category);
+    expect(categorizeGoogleApiFailure(status, [])).toBe(category);
   });
 
   it('retries only rate limits and transient server statuses', () => {
-    expect([429, 500, 502, 503, 504].every(isRetryableGoogleApiStatus)).toBe(
-      true,
-    );
-    expect([400, 401, 403, 404].some(isRetryableGoogleApiStatus)).toBe(false);
+    const retryable = (status: number) =>
+      isRetryableGoogleApiFailure(status, []);
+    expect([429, 500, 502, 503, 504].every(retryable)).toBe(true);
+    expect([400, 401, 403, 404].some(retryable)).toBe(false);
   });
 
   it.each([

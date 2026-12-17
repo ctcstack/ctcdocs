@@ -1,6 +1,6 @@
 # ADR-027: Publish PDF files from Drive
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-28
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-020 in part: a document named with a letter from another

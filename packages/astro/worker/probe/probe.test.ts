@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { pemKeyPair } from '../google-test-support.js';
 import {
   billedMinutes,
   dispatchWorkflow,
@@ -24,28 +25,6 @@ const TARGET: GitHubTarget = {
   workflow: 'sync.yml',
   ref: 'main',
 };
-
-async function keyPair(): Promise<{ pem: string; publicKey: CryptoKey }> {
-  const pair = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify'],
-  );
-  const der = new Uint8Array(
-    await crypto.subtle.exportKey('pkcs8', pair.privateKey),
-  );
-  const body = btoa(String.fromCharCode(...der));
-  return {
-    // A key made for this test; the label is assembled so no scanner flags it.
-    pem: `-----BEGIN ${'PRIVATE'} KEY-----\n${body}\n-----END ${'PRIVATE'} KEY-----\n`,
-    publicKey: pair.publicKey,
-  };
-}
 
 function decodeSegment(segment: string): Record<string, unknown> {
   const base64 = segment.replace(/-/gu, '+').replace(/_/gu, '/');
@@ -154,8 +133,8 @@ function fakeServices(options: {
 }
 
 async function environment(overrides: Record<string, string> = {}) {
-  const drive = await keyPair();
-  const app = await keyPair();
+  const drive = await pemKeyPair();
+  const app = await pemKeyPair();
   return {
     env: {
       PROBE: {
@@ -196,7 +175,7 @@ describe('the probe talks to GitHub', () => {
   });
 
   it('asks for a token limited to one repository and to Actions, signed by the App', async () => {
-    const { pem, publicKey } = await keyPair();
+    const { pem, publicKey } = await pemKeyPair();
     const services = fakeServices({ files: [] });
 
     const token = await installationToken(

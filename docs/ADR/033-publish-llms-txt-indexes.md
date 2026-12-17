@@ -1,6 +1,6 @@
 # ADR-033: Publish llms.txt indexes and describe pages for agents
 
-- Status: Proposed; superseded in part by
+- Status: Accepted; superseded in part by
   [ADR-039](039-open-a-folder-only-to-the-google-groups-its-rule-names.md), under which
   an index describes only documents of its own access class, and by
   [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)

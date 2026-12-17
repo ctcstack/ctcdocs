@@ -1,6 +1,8 @@
 # ADR-041: Agents read the site through an MCP server, as their reader
 
 - Status: Accepted; superseded in part by
+  [ADR-042](042-an-assistants-search-returns-the-passages-that-match.md), under which `search` returns the passages that match
+  above a minimum relevance score, and by
   [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
   for a project in the store mode, whose MCP server reads the `md/` objects
   its publisher writes to the content bucket: the site Worker copies no

@@ -1,6 +1,6 @@
 # ADR-052: The brand icons are served before sign-in
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-17
 - Owners: CTCStack
 - Supersedes: ADR-038 in part: that nothing is served to an anonymous

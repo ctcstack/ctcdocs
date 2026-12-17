@@ -1,6 +1,6 @@
 # ADR-024: A content health page that turns checks into work
 
-- Status: Proposed; superseded in part by
+- Status: Accepted; superseded in part by
   [ADR-037](037-rank-the-content-health-page-by-priority.md), under which the
   page is ordered by priority rather than by severity; and by
   [ADR-039](039-open-a-folder-only-to-the-google-groups-its-rule-names.md), under which

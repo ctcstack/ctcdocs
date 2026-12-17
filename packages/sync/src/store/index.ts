@@ -22,9 +22,7 @@ export {
   checkedStorePrefix,
   memoryStoreBucket,
   r2StoreBucket,
-  readOnlyStoreBucket,
   StorePreconditionError,
-  StoreReadOnlyError,
   type ListedObject,
   type PutOptions,
   type R2BucketLike,
@@ -76,7 +74,6 @@ export {
 export {
   checkStore,
   collectGarbage,
-  repairMd,
   RETENTION,
   type StoreCheck,
 } from './maintain.js';

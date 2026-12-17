@@ -9,27 +9,14 @@ import {
   tokenNamespace,
   type TokenNamespace,
 } from './drive-tokens.js';
+import { memoryKv } from './state/test-support.js';
 
 const SECRET = 'a-session-secret-of-at-least-thirty-two-characters';
 const NEXT = 'another-session-secret-of-thirty-two-characters-or-more';
 
-function memory(): TokenNamespace & { readonly values: Map<string, string> } {
-  const values = new Map<string, string>();
-  return {
-    values,
-    get: async (key) => values.get(key) ?? null,
-    put: async (key, value) => {
-      values.set(key, value);
-    },
-    delete: async (key) => {
-      values.delete(key);
-    },
-  };
-}
-
 describe('readers’ Drive tokens (ADR-059)', () => {
   it('keeps a token sealed under a digest of the person, and opens it again', async () => {
-    const namespace = memory();
+    const namespace = memoryKv();
     const store = await driveTokenStore(namespace, SECRET);
     await store.put('sub-1', 'refresh-token-1');
 
@@ -43,7 +30,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   });
 
   it('opens nothing a record moved to another person’s key', async () => {
-    const namespace = memory();
+    const namespace = memoryKv();
     const store = await driveTokenStore(namespace, SECRET);
     await store.put('sub-1', 'refresh-token-1');
     namespace.values.set(
@@ -54,7 +41,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   });
 
   it('opens what the previous secret sealed while a new one rolls out, and nothing else', async () => {
-    const namespace = memory();
+    const namespace = memoryKv();
     await (await driveTokenStore(namespace, SECRET)).put('sub-1', 'kept');
 
     expect(
@@ -71,7 +58,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   });
 
   it('opens nothing from a record that is not one, and forgets on delete', async () => {
-    const namespace = memory();
+    const namespace = memoryKv();
     const store = await driveTokenStore(namespace, SECRET);
     namespace.values.set(await driveTokenKey('sub-1'), 'not json');
     expect(await store.get('sub-1')).toBeUndefined();
@@ -81,7 +68,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   });
 
   it('seals a record again under the current secret when the previous one opens it', async () => {
-    const namespace = memory();
+    const namespace = memoryKv();
     await (await driveTokenStore(namespace, SECRET)).put('sub-1', 'kept');
     await (await driveTokenStore(namespace, NEXT, SECRET)).get('sub-1');
     // A second rotation: the old secret is gone, the record still opens.
@@ -130,7 +117,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   it('lets KV expire a set a day after it is written, and never a token', async () => {
     const options: unknown[] = [];
     const namespace: TokenNamespace = {
-      ...memory(),
+      ...memoryKv(),
       put: async (_key, _value, given) => {
         options.push(given);
       },
@@ -143,7 +130,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   });
 
   it('seals sets under a key of their own, which opens no token record', async () => {
-    const namespace = memory();
+    const namespace = memoryKv();
     const sets = await sealedRecords(namespace, DRIVE_SETS, SECRET);
     await sets.put('sub-1', '{"readable":[]}');
     expect(await sets.get('sub-1')).toBe('{"readable":[]}');
@@ -167,7 +154,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
     expect(await driveTokenKey('sub-1')).toBe(
       `drive-token:${await hex('drive-refresh-token\nsub-1')}`,
     );
-    const namespace = memory();
+    const namespace = memoryKv();
     await (await driveTokenStore(namespace, SECRET)).put('sub-1', 'token');
     const [record] = [...namespace.values.values()];
     expect(JSON.parse(record ?? '{}').kid).toBe(
@@ -176,7 +163,7 @@ describe('readers’ Drive tokens (ADR-059)', () => {
   });
 
   it('refuses a guessable secret', async () => {
-    await expect(driveTokenStore(memory(), 'short')).rejects.toThrow(
+    await expect(driveTokenStore(memoryKv(), 'short')).rejects.toThrow(
       /at least 32/u,
     );
   });

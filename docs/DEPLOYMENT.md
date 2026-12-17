@@ -161,10 +161,12 @@ gives, never by detaching Access first.
 Local `.env` values are never read by GitHub Actions. They must be copied to
 GitHub environment variables or secrets through the GitHub UI.
 
-Open **Repository → Settings → Environments**. Create the environments below.
-For every environment, restrict deployment branches to `main`. Add required
-reviewers when the repository plan supports them; production should require a
-reviewer distinct from the person initiating the deployment where possible.
+Open **Repository → Settings → Environments**. Create the environments below
+before enabling the workflows. For every environment, restrict deployment
+branches to `main`. Add required reviewers when the repository plan supports
+them; production should require a reviewer distinct from the person
+initiating the deployment where possible. Never copy a credential between
+environments.
 
 ### `development-deploy` and `production-deploy`
 
@@ -180,11 +182,18 @@ Environment secret:
 CLOUDFLARE_API_TOKEN
 ```
 
-Use the matching environment's deploy token.
+Use the matching environment's own deploy token. Scope it to the project's
+account and the project's zone. The production token may deploy
+`example-docs-production` and, in Git, `example-docs-directory-production`
+or, in the store, `example-docs-publisher-production`, and manage the
+configured custom-domain binding, but it must not hold Workers KV
+permissions — deploying a binding does not need them, and without them it
+can neither write the directory snapshot nor mint a machine key — nor manage
+unrelated Workers, broad DNS administration, or account settings.
 
 ### `development-smoke` and `production-smoke`
 
-Environment variable:
+Environment variable, the environment's own hostname:
 
 ```text
 CTCDOCS_BASE_URL=https://docs.example.com
@@ -196,9 +205,12 @@ Environment secret:
 CTCDOCS_MACHINE_KEY
 ```
 
-Use the matching environment's smoke key. While a deployment still stands
-behind Cloudflare Access, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`
-sit beside it; the smoke test sends both.
+Use the matching environment's own smoke key; see
+[Operations](OPERATIONS.md#machine-keys). The smoke key reads what every
+member reads, and nothing else. It is not a Cloudflare credential and grants
+no API access. While a deployment still stands behind Cloudflare Access,
+`CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` sit beside it; the smoke
+test sends both.
 
 ### `production-sync`
 
@@ -218,6 +230,8 @@ GOOGLE_IGNORED_FOLDER_IDS
 
 `GOOGLE_IGNORED_FOLDER_IDS` may be empty. The other values must be populated.
 The identity must have read-only access to the production Shared Drive scope.
+The workflow obtains a short-lived `drive.readonly` access token through
+GitHub OIDC and Workload Identity Federation.
 
 Optional environment secret:
 
@@ -410,38 +424,9 @@ environment. Never paste tokens directly into shell commands.
 
 ## Rollback production
 
-1. Open **Cloudflare → Workers & Pages → `example-docs-production` →
-   Deployments**.
-2. Copy the version ID of a previously smoke-tested deployment.
-3. Open **GitHub → Actions → Production rollback**.
-4. Select **Run workflow** on `main`.
-5. Enter the version ID.
-6. Enter `ROLLBACK` in the confirmation field.
-7. Approve the production environment gate if configured.
-8. Wait for the post-rollback protected smoke test.
-9. Record the incident, restored version, root cause, and follow-up fix.
-
-A gated deployment's rollback refuses a version without the
-`ctcdocs-gate-v1` tag: such a version predates the Worker and would serve
-everything to everyone.
-
-A version carries the Worker secrets it was deployed with, and a rollback
-brings them back. So the rollback also refuses a version older than a change
-to the secrets — a rotated `SESSION_SECRET` would revive the sessions its
-rotation ended — and a version older than the ten Wrangler lists, after which
-nothing shows what changed. When restoring the older secrets is intended, run
-it again with **restore_older_secrets**, then rotate them again on the
-restored version if they were rotated for a reason. Machine keys are in KV and
-are not touched by a rollback.
-
-A rollback restores the site Worker with its own access map; the directory
-Worker, or in the store the publisher, keeps reading the groups of the latest
-build, so a group only the older
-map names admits no one until the next deployment.
-
-If the boundary itself is failing, stop deployments and follow the security
-incident procedure in [Operations](OPERATIONS.md) instead of rolling
-application code.
+Roll back through the **Production rollback** workflow, as
+[Operations](OPERATIONS.md#rollback) describes, which also covers a failing
+boundary.
 
 ## Troubleshooting
 

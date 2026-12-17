@@ -49,10 +49,6 @@ export class StorePreconditionError extends Error {
   override readonly name = 'StorePreconditionError';
 }
 
-export class StoreReadOnlyError extends Error {
-  override readonly name = 'StoreReadOnlyError';
-}
-
 /** The part of a Worker's R2 binding the store uses. */
 export interface R2BucketLike {
   get(key: string): Promise<{
@@ -164,22 +160,6 @@ export function r2StoreBucket(binding: R2BucketLike): StoreBucket {
       } while (cursor);
       return objects;
     },
-  };
-}
-
-/**
- * The same bucket, refusing every write: what the site Worker and local
- * tools reach it through, since an R2 binding cannot be made read-only.
- */
-export function readOnlyStoreBucket(bucket: StoreBucket): StoreBucket {
-  const refuse = () =>
-    Promise.reject(new StoreReadOnlyError('This bucket is read-only.'));
-  return {
-    get: (key) => bucket.get(key),
-    list: async (prefix, options) =>
-      bucket.list(checkedStorePrefix(prefix), options),
-    put: refuse,
-    delete: refuse,
   };
 }
 

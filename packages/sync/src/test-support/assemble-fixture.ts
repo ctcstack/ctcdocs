@@ -82,6 +82,8 @@ export interface RunInput {
   /** Drop a document's conversion, as a broken step would. */
   readonly lose?: string;
   readonly parts?: PartsRenderer;
+  /** The md/ objects the bucket check found stale or extra. */
+  readonly bucketMd?: { stale: string[]; extra: string[] };
 }
 
 /** What `RENDERED` was given, which its parts are the JSON of. */
@@ -169,6 +171,7 @@ export async function publishRun(
       return Promise.resolve(bucket.get(key));
     },
     parts: input.parts,
+    ...(input.bucketMd ? { bucketMd: input.bucketMd } : {}),
   });
   return { plan, assembled, read: read.sort(), bucket };
 }

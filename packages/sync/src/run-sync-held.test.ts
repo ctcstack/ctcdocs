@@ -2,16 +2,13 @@
  * A document that cannot be published for a reason of its own is held back,
  * and the rest of the corpus is published without it (ADR-026).
  */
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createDocumentSecretScan } from './automation/scan-generated-diff.js';
-import { parseSyncConfiguration } from './config.js';
 import type { SyncReport } from './generation/sync-report.js';
-import { StaticGoogleAccessTokenProvider } from './google/auth.js';
 import {
   GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
   GOOGLE_DRIVE_FOLDER_MIME_TYPE,
@@ -21,47 +18,40 @@ import { GoogleApiError } from './google/google-api-error.js';
 import { buildInventorySelection } from './inventory/inventory-graph.js';
 import { createInventoryReport } from './inventory/inventory-report.js';
 import type { SyncManifest } from './manifest.js';
-import { createSyncContext } from './project-context.js';
-import { runBasicMarkdownSync } from './run-sync.js';
+import { createSyncContext, type SyncContext } from './project-context.js';
+import type { RunSyncDependencies, RunSyncOptions } from './run-sync.js';
 import {
   testSiteConfiguration,
   testSyncContext,
 } from './test-support/project-fixture.js';
+import {
+  driveItem,
+  firstTimestamp,
+  runSync,
+  secondTimestamp,
+  temporaryRepositories,
+  testSyncConfiguration,
+} from './test-support/run-sync-harness.js';
 
-const temporaryDirectories: string[] = [];
-const firstTimestamp = '2026-01-01T00:00:00.000Z';
-const secondTimestamp = '2026-01-02T00:00:00.000Z';
+const repository = temporaryRepositories('kb-sync-held-');
+const configuration = testSyncConfiguration({
+  GOOGLE_IGNORED_FOLDER_IDS: 'drafts',
+});
 
-const configuration = parseSyncConfiguration(
-  {
-    GOOGLE_DRIVE_ID: 'drive',
-    GOOGLE_ROOT_FOLDER_ID: 'root',
-    GOOGLE_IGNORED_FOLDER_IDS: 'drafts',
-    SYNC_SITE_BASE_URL: 'https://docs.example.com',
-    SYNC_DEFAULT_LOCALE: 'en',
-  },
-  testSiteConfiguration,
-);
-const tokenProvider = new StaticGoogleAccessTokenProvider('test-token');
+/** Runs the sync with the drafts folder ignored, as every run here does. */
+const sync = (
+  context: SyncContext,
+  dependencies: RunSyncDependencies,
+  options: Partial<RunSyncOptions> = {},
+) => runSync(context, dependencies, options, configuration);
 
-function item(
+const item = (
   id: string,
   name: string,
   mimeType: string,
   parent: string,
   modifiedTime = firstTimestamp,
-): DriveItem {
-  return {
-    id,
-    name,
-    mimeType,
-    parents: [parent],
-    modifiedTime,
-    createdTime: firstTimestamp,
-    trashed: false,
-  };
-}
-
+) => driveItem(id, name, mimeType, parent, { modifiedTime });
 const folder = (id: string, name: string, parent: string) =>
   item(id, name, GOOGLE_DRIVE_FOLDER_MIME_TYPE, parent);
 const document = (
@@ -115,12 +105,6 @@ function exporterOf(
   };
 }
 
-async function repository(): Promise<string> {
-  const directory = await mkdtemp(resolve(tmpdir(), 'kb-sync-held-'));
-  temporaryDirectories.push(directory);
-  return directory;
-}
-
 async function readJson<T>(root: string, path: string): Promise<T> {
   return JSON.parse(await readFile(resolve(root, path), 'utf8')) as T;
 }
@@ -134,35 +118,52 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { force: true, recursive: true })),
-  );
-});
+/*
+ * A stand-in for the scanner: it reports the marker wherever it is, on the
+ * line it is on. The real scanner is exercised in scan-generated-diff.
+ */
+const MARKER = 'stand-in-secret';
+function scannerOf(scanned: string[][] = []) {
+  return async (
+    files: readonly {
+      path: string;
+      content: () => Promise<string | Uint8Array>;
+    }[],
+  ) => {
+    scanned.push(files.map((file) => file.path));
+    const findings = [];
+    for (const file of files) {
+      const content = await file.content();
+      const text =
+        typeof content === 'string'
+          ? content
+          : new TextDecoder().decode(content);
+      const index = text.split('\n').findIndex((line) => line.includes(MARKER));
+      if (index >= 0) {
+        findings.push({
+          ruleId: 'generic-api-key',
+          path: file.path,
+          line: index + 1,
+          plainTextOnly: false,
+        });
+      }
+    }
+    return findings;
+  };
+}
 
 describe('documents held back', () => {
   it('publishes the rest when a new document is too large to export', async () => {
     const root = await repository();
     const calls: string[] = [];
-    const result = await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha'),
-          document('doc-huge', 'Huge'),
-        ]),
-        markdownExporter: exporterOf(
-          { 'doc-huge': tooLarge('doc-huge') },
-          calls,
-        ),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    const result = await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf([
+        document('doc-alpha', 'Alpha'),
+        document('doc-huge', 'Huge'),
+      ]),
+      markdownExporter: exporterOf({ 'doc-huge': tooLarge('doc-huge') }, calls),
+      now: () => new Date(firstTimestamp),
+    });
 
     expect(result.report.summary).toMatchObject({
       added: 1,
@@ -194,81 +195,94 @@ describe('documents held back', () => {
     expect(calls.filter((fileId) => fileId === 'doc-alpha')).toHaveLength(1);
   });
 
-  it('keeps the published version of a document that stops exporting', async () => {
-    const root = await repository();
-    const context = testSyncContext(root);
-    await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
+  it.each([
+    [
+      'stops exporting',
       {
+        reason: 'export-too-large',
+        name: 'Beta renamed',
+        body: tooLarge('doc-beta'),
+        scan: false,
+      },
+    ],
+    [
+      'gains a finding',
+      {
+        reason: 'secret-found',
+        name: 'Beta',
+        body: `Password: ${MARKER}\n`,
+        scan: true,
+      },
+    ],
+  ] as const)(
+    'keeps the published version of a document that %s',
+    async (_what, { reason, name, body, scan }) => {
+      const root = await repository();
+      const context = testSyncContext(root);
+      const scanning = () => (scan ? { secretScan: scannerOf() } : {});
+      await sync(context, {
         inventoryResult: inventoryOf([
           document('doc-alpha', 'Alpha'),
           document('doc-beta', 'Beta'),
         ]),
         markdownExporter: exporterOf({}),
         now: () => new Date(firstTimestamp),
-      },
-    );
-    const publishedPath = resolve(
-      root,
-      'src/content/docs/_generated/doc-beta.md',
-    );
-    const published = await readFile(publishedPath, 'utf8');
-    const manifestBefore = await readJson<SyncManifest>(
-      root,
-      'data/sync-manifest.json',
-    );
+        ...scanning(),
+      });
+      const publishedPath = resolve(
+        root,
+        'src/content/docs/_generated/doc-beta.md',
+      );
+      const published = await readFile(publishedPath, 'utf8');
+      const manifestBefore = await readJson<SyncManifest>(
+        root,
+        'data/sync-manifest.json',
+      );
 
-    const result = await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
+      const result = await sync(context, {
         inventoryResult: inventoryOf([
           document('doc-alpha', 'Alpha', 'team', secondTimestamp),
-          document('doc-beta', 'Beta renamed', 'team', secondTimestamp),
+          document('doc-beta', name, 'team', secondTimestamp),
         ]),
         markdownExporter: exporterOf({
           'doc-alpha': 'Alpha, edited.\n',
-          'doc-beta': tooLarge('doc-beta'),
+          'doc-beta': body,
         }),
         now: () => new Date(secondTimestamp),
-      },
-    );
+        ...scanning(),
+      });
 
-    expect(result.report.summary).toMatchObject({
-      changed: 1,
-      notPublished: 0,
-      outOfDate: 1,
-    });
-    expect(result.report.unpublished).toEqual([
-      expect.objectContaining({
-        id: 'doc-beta',
-        name: 'Beta renamed',
-        status: 'out-of-date',
-        reason: 'export-too-large',
-        slug: 'team/beta',
-        publishedVersion: firstTimestamp,
-      }),
-    ]);
-    await expect(readFile(publishedPath, 'utf8')).resolves.toBe(published);
-    const manifest = await readJson<SyncManifest>(
-      root,
-      'data/sync-manifest.json',
-    );
-    expect(manifest.documents['doc-beta']).toEqual(
-      manifestBefore.documents['doc-beta'],
-    );
-    await expect(
-      readFile(
-        resolve(root, 'src/content/docs/_generated/doc-alpha.md'),
-        'utf8',
-      ),
-    ).resolves.toContain('Alpha, edited.');
-  });
+      expect(result.report.summary).toMatchObject({
+        changed: 1,
+        notPublished: 0,
+        outOfDate: 1,
+      });
+      expect(result.report.unpublished).toEqual([
+        expect.objectContaining({
+          id: 'doc-beta',
+          name,
+          status: 'out-of-date',
+          reason,
+          slug: 'team/beta',
+          publishedVersion: firstTimestamp,
+        }),
+      ]);
+      await expect(readFile(publishedPath, 'utf8')).resolves.toBe(published);
+      const manifest = await readJson<SyncManifest>(
+        root,
+        'data/sync-manifest.json',
+      );
+      expect(manifest.documents['doc-beta']).toEqual(
+        manifestBefore.documents['doc-beta'],
+      );
+      await expect(
+        readFile(
+          resolve(root, 'src/content/docs/_generated/doc-alpha.md'),
+          'utf8',
+        ),
+      ).resolves.toContain('Alpha, edited.');
+    },
+  );
 
   it('keeps the address of a held document whose name changed', async () => {
     const root = await repository();
@@ -281,38 +295,26 @@ describe('documents held back', () => {
     });
     const linking =
       '[Beta](https://docs.google.com/document/d/doc-beta/edit)\n';
-    await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha'),
-          document('doc-beta', 'Beta'),
-        ]),
-        markdownExporter: exporterOf({ 'doc-alpha': linking }),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await sync(context, {
+      inventoryResult: inventoryOf([
+        document('doc-alpha', 'Alpha'),
+        document('doc-beta', 'Beta'),
+      ]),
+      markdownExporter: exporterOf({ 'doc-alpha': linking }),
+      now: () => new Date(firstTimestamp),
+    });
 
-    const result = await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha', 'team', secondTimestamp),
-          document('doc-beta', 'Gamma', 'team', secondTimestamp),
-        ]),
-        markdownExporter: exporterOf({
-          'doc-alpha': linking,
-          'doc-beta': tooLarge('doc-beta'),
-        }),
-        now: () => new Date(secondTimestamp),
-      },
-    );
+    const result = await sync(context, {
+      inventoryResult: inventoryOf([
+        document('doc-alpha', 'Alpha', 'team', secondTimestamp),
+        document('doc-beta', 'Gamma', 'team', secondTimestamp),
+      ]),
+      markdownExporter: exporterOf({
+        'doc-alpha': linking,
+        'doc-beta': tooLarge('doc-beta'),
+      }),
+      now: () => new Date(secondTimestamp),
+    });
 
     expect(result.addressesMoved).toBe(0);
     const manifest = await readJson<SyncManifest>(
@@ -342,33 +344,27 @@ describe('documents held back', () => {
       },
     });
     const run = (folderName: string, exporter: ReturnType<typeof exporterOf>) =>
-      runBasicMarkdownSync(
-        context,
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: (() => {
-            const selection = buildInventorySelection(
-              [
-                folder('root', 'Published', 'drive'),
-                folder('team', folderName, 'root'),
-                document('doc-alpha', 'Alpha'),
-                document('doc-beta', 'Beta'),
-              ],
-              'root',
-              [],
-              ['drive'],
-            );
-            return {
-              selection,
-              report: createInventoryReport(selection, 'drive', []),
-            };
-          })(),
-          markdownExporter: exporter,
-          now: () => new Date(secondTimestamp),
-        },
-      );
+      sync(context, {
+        inventoryResult: (() => {
+          const selection = buildInventorySelection(
+            [
+              folder('root', 'Published', 'drive'),
+              folder('team', folderName, 'root'),
+              document('doc-alpha', 'Alpha'),
+              document('doc-beta', 'Beta'),
+            ],
+            'root',
+            [],
+            ['drive'],
+          );
+          return {
+            selection,
+            report: createInventoryReport(selection, 'drive', []),
+          };
+        })(),
+        markdownExporter: exporter,
+        now: () => new Date(secondTimestamp),
+      });
 
     await run('Team', exporterOf({}));
     const result = await run(
@@ -393,24 +389,18 @@ describe('documents held back', () => {
 
   it('holds back a document whose content conversion refuses', async () => {
     const root = await repository();
-    const result = await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha'),
-          document('doc-images', 'Images'),
-        ]),
-        markdownExporter: {
-          ...exporterOf({ 'doc-images': '![x](https://example.com/a.png)\n' }),
-          exportHtmlZip: () =>
-            Promise.resolve(new TextEncoder().encode('not a zip')),
-        },
-        now: () => new Date(firstTimestamp),
+    const result = await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf([
+        document('doc-alpha', 'Alpha'),
+        document('doc-images', 'Images'),
+      ]),
+      markdownExporter: {
+        ...exporterOf({ 'doc-images': '![x](https://example.com/a.png)\n' }),
+        exportHtmlZip: () =>
+          Promise.resolve(new TextEncoder().encode('not a zip')),
       },
-    );
+      now: () => new Date(firstTimestamp),
+    });
 
     expect(result.report.unpublished).toEqual([
       expect.objectContaining({
@@ -425,11 +415,8 @@ describe('documents held back', () => {
   it('still stops the whole run on a failure that is not the document’s own', async () => {
     const root = await repository();
     const run = (error: Error, options = { full: false }) =>
-      runBasicMarkdownSync(
+      sync(
         testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, ...options },
         {
           inventoryResult: inventoryOf([
             document('doc-alpha', 'Alpha'),
@@ -438,6 +425,7 @@ describe('documents held back', () => {
           markdownExporter: exporterOf({ 'doc-beta': error }),
           now: () => new Date(firstTimestamp),
         },
+        { ...options },
       );
 
     await expect(
@@ -463,28 +451,20 @@ describe('documents held back', () => {
       document('doc-alpha', 'Alpha'),
       document('doc-huge', 'Huge'),
     ];
-    await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf(items),
-        markdownExporter: exporterOf({ 'doc-huge': tooLarge('doc-huge') }),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf(items),
+      markdownExporter: exporterOf({ 'doc-huge': tooLarge('doc-huge') }),
+      now: () => new Date(firstTimestamp),
+    });
 
-    const targeted = await runBasicMarkdownSync(
+    const targeted = await sync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false, fileId: 'doc-alpha' },
       {
         inventoryResult: inventoryOf(items),
         markdownExporter: exporterOf({ 'doc-alpha': 'Edited.\n' }),
         now: () => new Date(secondTimestamp),
       },
+      { fileId: 'doc-alpha' },
     );
 
     expect(targeted.report.unpublished).toEqual([
@@ -504,17 +484,11 @@ describe('documents held back', () => {
       document('doc-mixed', 'Сontacts'),
     ];
     const calls: string[] = [];
-    const result = await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf(items),
-        markdownExporter: exporterOf({}, calls),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    const result = await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf(items),
+      markdownExporter: exporterOf({}, calls),
+      now: () => new Date(firstTimestamp),
+    });
 
     expect(calls).toEqual(['doc-alpha']);
     expect(result.report.unpublished).toEqual([
@@ -526,44 +500,34 @@ describe('documents held back', () => {
       }),
     ]);
     await expect(
-      runBasicMarkdownSync(
+      sync(
         testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false, fileId: 'doc-mixed' },
         {
           inventoryResult: inventoryOf(items),
           markdownExporter: exporterOf({}),
           now: () => new Date(secondTimestamp),
         },
+        { fileId: 'doc-mixed' },
       ),
     ).rejects.toMatchObject({ issues: [{ code: 'mixed_script_name' }] });
   });
 
   it('stops a targeted run on the document it was asked for', async () => {
     const root = await repository();
-    await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([document('doc-alpha', 'Alpha')]),
-        markdownExporter: exporterOf({}),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf([document('doc-alpha', 'Alpha')]),
+      markdownExporter: exporterOf({}),
+      now: () => new Date(firstTimestamp),
+    });
     await expect(
-      runBasicMarkdownSync(
+      sync(
         testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false, fileId: 'doc-alpha' },
         {
           inventoryResult: inventoryOf([document('doc-alpha', 'Alpha')]),
           markdownExporter: exporterOf({ 'doc-alpha': tooLarge('doc-alpha') }),
           now: () => new Date(secondTimestamp),
         },
+        { fileId: 'doc-alpha' },
       ),
     ).rejects.toThrow('10 MB');
   });
@@ -592,17 +556,11 @@ describe('files not on the site', () => {
   it('lists unsupported files, shortcuts and ignored folders, and rewrites nothing when unchanged', async () => {
     const root = await repository();
     const run = (items: DriveItem[], timestamp: string) =>
-      runBasicMarkdownSync(
-        testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventoryOf(items),
-          markdownExporter: exporterOf({}),
-          now: () => new Date(timestamp),
-        },
-      );
+      sync(testSyncContext(root), {
+        inventoryResult: inventoryOf(items),
+        markdownExporter: exporterOf({}),
+        now: () => new Date(timestamp),
+      });
 
     const first = await run(extra, firstTimestamp);
     expect(
@@ -669,16 +627,14 @@ describe('what a run changed', () => {
       timestamp: string,
       inventory = items,
     ) =>
-      runBasicMarkdownSync(
+      sync(
         testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full },
         {
           inventoryResult: inventoryOf(inventory),
           markdownExporter: exporterOf(bodies),
           now: () => new Date(timestamp),
         },
+        { full },
       );
 
     const first = await run({}, false, firstTimestamp);
@@ -731,16 +687,14 @@ describe('a held document between runs', () => {
     options: { full?: boolean; timestamp?: string } = {},
   ) {
     const calls: string[] = [];
-    const result = await runBasicMarkdownSync(
+    const result = await sync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: options.full ?? false },
       {
         inventoryResult: inventoryOf(items),
         markdownExporter: exporterOf(bodies, calls),
         now: () => new Date(options.timestamp ?? firstTimestamp),
       },
+      { full: options.full ?? false },
     );
     return { result, calls };
   }
@@ -895,21 +849,15 @@ describe('phase timings', () => {
   it('reports how long each phase took, and writes none of it', async () => {
     const root = await repository();
     let tick = 0;
-    const result = await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha'),
-          document('doc-huge', 'Huge'),
-        ]),
-        markdownExporter: exporterOf({ 'doc-huge': tooLarge('doc-huge') }),
-        now: () => new Date(firstTimestamp),
-        clock: () => (tick += 10),
-      },
-    );
+    const result = await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf([
+        document('doc-alpha', 'Alpha'),
+        document('doc-huge', 'Huge'),
+      ]),
+      markdownExporter: exporterOf({ 'doc-huge': tooLarge('doc-huge') }),
+      now: () => new Date(firstTimestamp),
+      clock: () => (tick += 10),
+    });
 
     expect(result.timings.phases.map((phase) => phase.phase)).toEqual([
       'inventory',
@@ -939,62 +887,20 @@ describe('phase timings', () => {
 });
 
 describe('documents held back for a secret scan finding (ADR-056)', () => {
-  /*
-   * A stand-in for the scanner: it reports the marker wherever it is, on the
-   * line it is on. The real scanner is exercised in scan-generated-diff.
-   */
-  const MARKER = 'stand-in-secret';
-  function scannerOf(scanned: string[][] = []) {
-    return async (
-      files: readonly {
-        path: string;
-        content: () => Promise<string | Uint8Array>;
-      }[],
-    ) => {
-      scanned.push(files.map((file) => file.path));
-      const findings = [];
-      for (const file of files) {
-        const content = await file.content();
-        const text =
-          typeof content === 'string'
-            ? content
-            : new TextDecoder().decode(content);
-        const index = text
-          .split('\n')
-          .findIndex((line) => line.includes(MARKER));
-        if (index >= 0) {
-          findings.push({
-            ruleId: 'generic-api-key',
-            path: file.path,
-            line: index + 1,
-            plainTextOnly: false,
-          });
-        }
-      }
-      return findings;
-    };
-  }
-
   it('publishes the rest and leaves out a new document with a finding', async () => {
     const root = await repository();
     const scanned: string[][] = [];
-    const result = await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha'),
-          document('doc-keys', 'Keys'),
-        ]),
-        markdownExporter: exporterOf({
-          'doc-keys': `Intro.\n\nKey: ${MARKER}\n`,
-        }),
-        now: () => new Date(firstTimestamp),
-        secretScan: scannerOf(scanned),
-      },
-    );
+    const result = await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf([
+        document('doc-alpha', 'Alpha'),
+        document('doc-keys', 'Keys'),
+      ]),
+      markdownExporter: exporterOf({
+        'doc-keys': `Intro.\n\nKey: ${MARKER}\n`,
+      }),
+      now: () => new Date(firstTimestamp),
+      secretScan: scannerOf(scanned),
+    });
 
     expect(result.report.summary).toMatchObject({ added: 1, notPublished: 1 });
     expect(result.report.unpublished).toEqual([
@@ -1024,99 +930,26 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
     ]);
   });
 
-  it('keeps the published version of a document that gains a finding', async () => {
-    const root = await repository();
-    const context = testSyncContext(root);
-    await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha'),
-          document('doc-beta', 'Beta'),
-        ]),
-        markdownExporter: exporterOf({}),
-        now: () => new Date(firstTimestamp),
-        secretScan: scannerOf(),
-      },
-    );
-    const publishedPath = resolve(
-      root,
-      'src/content/docs/_generated/doc-beta.md',
-    );
-    const published = await readFile(publishedPath, 'utf8');
-
-    const result = await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([
-          document('doc-alpha', 'Alpha', 'team', secondTimestamp),
-          document('doc-beta', 'Beta', 'team', secondTimestamp),
-        ]),
-        markdownExporter: exporterOf({
-          'doc-alpha': 'Alpha, edited.\n',
-          'doc-beta': `Password: ${MARKER}\n`,
-        }),
-        now: () => new Date(secondTimestamp),
-        secretScan: scannerOf(),
-      },
-    );
-
-    expect(result.report.summary).toMatchObject({ changed: 1, outOfDate: 1 });
-    expect(result.report.unpublished).toEqual([
-      expect.objectContaining({
-        id: 'doc-beta',
-        status: 'out-of-date',
-        reason: 'secret-found',
-        publishedVersion: firstTimestamp,
-      }),
-    ]);
-    await expect(readFile(publishedPath, 'utf8')).resolves.toBe(published);
-    await expect(
-      readFile(
-        resolve(root, 'src/content/docs/_generated/doc-alpha.md'),
-        'utf8',
-      ),
-    ).resolves.toContain('Alpha, edited.');
-  });
-
   it('tries a held document again on the next run, and publishes it once clean', async () => {
     const root = await repository();
     const context = testSyncContext(root);
     const inventory = inventoryOf([document('doc-keys', 'Keys')]);
-    await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory,
-        markdownExporter: exporterOf({ 'doc-keys': `Key: ${MARKER}\n` }),
-        now: () => new Date(firstTimestamp),
-        secretScan: scannerOf(),
-      },
-    );
+    await sync(context, {
+      inventoryResult: inventory,
+      markdownExporter: exporterOf({ 'doc-keys': `Key: ${MARKER}\n` }),
+      now: () => new Date(firstTimestamp),
+      secretScan: scannerOf(),
+    });
 
     // Drive reports the same version: an allowlist entry in the project, not
     // an edit, can be what clears it, so it is exported and scanned again.
     const calls: string[] = [];
-    const result = await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory,
-        markdownExporter: exporterOf({ 'doc-keys': 'Clean now.\n' }, calls),
-        now: () => new Date(secondTimestamp),
-        secretScan: scannerOf(),
-      },
-    );
+    const result = await sync(context, {
+      inventoryResult: inventory,
+      markdownExporter: exporterOf({ 'doc-keys': 'Clean now.\n' }, calls),
+      now: () => new Date(secondTimestamp),
+      secretScan: scannerOf(),
+    });
 
     expect(calls).toContain('doc-keys');
     expect(result.report.unpublished).toEqual([]);
@@ -1146,29 +979,20 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
       },
     ) {
       const calls: string[] = [];
-      const result = await runBasicMarkdownSync(
-        testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventoryOf([
-            document('doc-alpha', 'Alpha'),
-            document(
-              'doc-keys',
-              'Keys',
-              'team',
-              options.modifiedTime ?? firstTimestamp,
-            ),
-          ]),
-          markdownExporter: exporterOf(
-            { 'doc-keys': `Key: ${MARKER}\n` },
-            calls,
+      const result = await sync(testSyncContext(root), {
+        inventoryResult: inventoryOf([
+          document('doc-alpha', 'Alpha'),
+          document(
+            'doc-keys',
+            'Keys',
+            'team',
+            options.modifiedTime ?? firstTimestamp,
           ),
-          now: () => new Date(options.timestamp ?? firstTimestamp),
-          ...(options.secretScan ? { secretScan: options.secretScan } : {}),
-        },
-      );
+        ]),
+        markdownExporter: exporterOf({ 'doc-keys': `Key: ${MARKER}\n` }, calls),
+        now: () => new Date(options.timestamp ?? firstTimestamp),
+        ...(options.secretScan ? { secretScan: options.secretScan } : {}),
+      });
       return { result, calls };
     }
 
@@ -1267,18 +1091,12 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
         root,
         'src/content/docs/_generated/doc-keys.md',
       );
-      await runBasicMarkdownSync(
-        context,
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventoryOf([document('doc-keys', 'Keys')]),
-          markdownExporter: exporterOf({ 'doc-keys': 'Clean.\n' }),
-          now: () => new Date(firstTimestamp),
-          secretScan: scannerWith(SETUP_A),
-        },
-      );
+      await sync(context, {
+        inventoryResult: inventoryOf([document('doc-keys', 'Keys')]),
+        markdownExporter: exporterOf({ 'doc-keys': 'Clean.\n' }),
+        now: () => new Date(firstTimestamp),
+        secretScan: scannerWith(SETUP_A),
+      });
       const published = await readFile(publishedPath, 'utf8');
       await syncKeys(root, {
         secretScan: scannerWith(SETUP_A),
@@ -1311,30 +1129,24 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
       { length: 8 },
       (_, index) => `User ${index}: ${MARKER}`,
     );
-    const result = await runBasicMarkdownSync(
-      testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventoryOf([document('doc-logins', 'Logins')]),
-        markdownExporter: exporterOf({
-          'doc-logins': `${rows.join('\n\n')}\n`,
-        }),
-        now: () => new Date(firstTimestamp),
-        secretScan: (files) =>
-          Promise.resolve(
-            files.flatMap((file) =>
-              Array.from({ length: 8 }, (_, index) => ({
-                ruleId: 'generic-api-key',
-                path: file.path,
-                line: 10 + index,
-                plainTextOnly: false,
-              })),
-            ),
+    const result = await sync(testSyncContext(root), {
+      inventoryResult: inventoryOf([document('doc-logins', 'Logins')]),
+      markdownExporter: exporterOf({
+        'doc-logins': `${rows.join('\n\n')}\n`,
+      }),
+      now: () => new Date(firstTimestamp),
+      secretScan: (files) =>
+        Promise.resolve(
+          files.flatMap((file) =>
+            Array.from({ length: 8 }, (_, index) => ({
+              ruleId: 'generic-api-key',
+              path: file.path,
+              line: 10 + index,
+              plainTextOnly: false,
+            })),
           ),
-      },
-    );
+        ),
+    });
 
     expect(result.report.unpublished[0]?.detail).toBe(
       [10, 11, 12, 13, 14]
@@ -1348,30 +1160,22 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
     const root = await repository();
     const context = testSyncContext(root);
     const inventory = inventoryOf([document('doc-alpha', 'Alpha')]);
-    await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory,
-        markdownExporter: exporterOf({}),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await sync(context, {
+      inventoryResult: inventory,
+      markdownExporter: exporterOf({}),
+      now: () => new Date(firstTimestamp),
+    });
 
     const scanned: string[][] = [];
-    await runBasicMarkdownSync(
+    await sync(
       context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: true },
       {
         inventoryResult: inventory,
         markdownExporter: exporterOf({}),
         now: () => new Date(secondTimestamp),
         secretScan: scannerOf(scanned),
       },
+      { full: true },
     );
 
     expect(scanned).toEqual([[]]);
@@ -1381,30 +1185,22 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
     const root = await repository();
     const context = testSyncContext(root);
     const inventory = inventoryOf([document('doc-keys', 'Keys')]);
-    await runBasicMarkdownSync(
-      context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
-      {
-        inventoryResult: inventory,
-        markdownExporter: exporterOf({}),
-        now: () => new Date(firstTimestamp),
-      },
-    );
+    await sync(context, {
+      inventoryResult: inventory,
+      markdownExporter: exporterOf({}),
+      now: () => new Date(firstTimestamp),
+    });
 
     const scanned: string[][] = [];
-    await runBasicMarkdownSync(
+    await sync(
       context,
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false, fileId: 'doc-keys' },
       {
         inventoryResult: inventory,
         markdownExporter: exporterOf({ 'doc-keys': `Key: ${MARKER}\n` }),
         now: () => new Date(secondTimestamp),
         secretScan: scannerOf(scanned),
       },
+      { fileId: 'doc-keys' },
     );
 
     expect(scanned).toEqual([]);
@@ -1424,23 +1220,17 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
       if (!secretScan) {
         throw new Error('The scanner is installed, so the scan is on.');
       }
-      const result = await runBasicMarkdownSync(
-        testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventoryOf([
-            document('doc-alpha', 'Alpha'),
-            document('doc-cron', 'Cron'),
-          ]),
-          markdownExporter: exporterOf({
-            'doc-cron': `Nightly:\n\n<https://leads.example.test/api/restore.php?token=${token}>\n`,
-          }),
-          now: () => new Date(firstTimestamp),
-          secretScan,
-        },
-      );
+      const result = await sync(testSyncContext(root), {
+        inventoryResult: inventoryOf([
+          document('doc-alpha', 'Alpha'),
+          document('doc-cron', 'Cron'),
+        ]),
+        markdownExporter: exporterOf({
+          'doc-cron': `Nightly:\n\n<https://leads.example.test/api/restore.php?token=${token}>\n`,
+        }),
+        now: () => new Date(firstTimestamp),
+        secretScan,
+      });
 
       expect(result.report.unpublished).toEqual([
         expect.objectContaining({
@@ -1461,26 +1251,20 @@ describe('documents held back for a secret scan finding (ADR-056)', () => {
   it('fails closed when the scan reports a file it was not given', async () => {
     const root = await repository();
     await expect(
-      runBasicMarkdownSync(
-        testSyncContext(root),
-        configuration,
-        tokenProvider,
-        { dryRun: false, full: false },
-        {
-          inventoryResult: inventoryOf([document('doc-alpha', 'Alpha')]),
-          markdownExporter: exporterOf({}),
-          now: () => new Date(firstTimestamp),
-          secretScan: () =>
-            Promise.resolve([
-              {
-                ruleId: 'generic-api-key',
-                path: 'data/sidebar.json',
-                line: 1,
-                plainTextOnly: false,
-              },
-            ]),
-        },
-      ),
+      sync(testSyncContext(root), {
+        inventoryResult: inventoryOf([document('doc-alpha', 'Alpha')]),
+        markdownExporter: exporterOf({}),
+        now: () => new Date(firstTimestamp),
+        secretScan: () =>
+          Promise.resolve([
+            {
+              ruleId: 'generic-api-key',
+              path: 'data/sidebar.json',
+              line: 1,
+              plainTextOnly: false,
+            },
+          ]),
+      }),
     ).rejects.toThrow('The secret scanner reported a file it was not given.');
   });
 });

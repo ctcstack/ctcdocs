@@ -1,11 +1,11 @@
 # ADR-045: An access review page shows admins who may read each folder
 
-- Status: Proposed
+- Status: Accepted
 - Set aside by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a store project that takes its access from
   Drive, whose publisher cannot read permissions
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
-- Supersedes: ADR-037 and ADR-011 in part, once accepted: status colors are
+- Supersedes: ADR-037 and ADR-011 in part: status colors are
   used on this page as well as on the content health page
 
 ## Context
@@ -227,4 +227,3 @@ grey, which do not read as good or bad.
   Drive (ADR-039).
 - Give a document its own row once rules on single documents exist
   (ADR-039).
-- Mark ADR-037 and ADR-011 superseded in part when this record is accepted.

@@ -1,6 +1,6 @@
 # ADR-029: Say when an image has no alt text
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-28
 - Owners: CTCDocs maintainers
 - Supersedes: none

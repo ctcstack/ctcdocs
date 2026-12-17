@@ -1,6 +1,6 @@
 # ADR-019: Folders before documents, and a section page that tells them apart
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-23
 - Owners: CTCDocs maintainers
 - Supersedes: none

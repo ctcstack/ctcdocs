@@ -1,6 +1,6 @@
 # ADR-055: The secret scan reads generated Markdown as plain text too
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-22
 - Owners: CTCDocs maintainers
 - Supersedes: none; amends ADR-018

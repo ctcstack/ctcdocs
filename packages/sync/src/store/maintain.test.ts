@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { planFor } from '../test-support/store-plan.js';
 import { memoryStoreBucket, type StoreBucket } from './bucket.js';
 import { mdKey, POINTER_KEY, runKey } from './layout.js';
-import { checkStore, collectGarbage, repairMd, RETENTION } from './maintain.js';
+import { checkStore, collectGarbage, RETENTION } from './maintain.js';
 import { publish } from './publish.js';
-import { readManifest, readPointer, StoreStateError } from './state.js';
+import { readManifest, readPointer } from './state.js';
 
 /** `value`, which the test has just made sure exists. */
 function defined<T>(value: T | null | undefined): T {
@@ -36,8 +36,8 @@ const textOf = async (bucket: StoreBucket, manifest: string) =>
     key.startsWith('text/'),
   );
 
-describe('checkStore and repairMd', () => {
-  it('finds missing objects and stale or extra md/, and repairs md/', async () => {
+describe('checkStore', () => {
+  it('finds missing objects and stale or extra md/', async () => {
     const bucket = memoryStoreBucket();
     const plan = await planFor(bucket, [
       { shortId: 'a1', text: 'First' },
@@ -63,21 +63,6 @@ describe('checkStore and repairMd', () => {
       staleMd: ['a1', 'b2'],
       extraMd: ['constructor', 'zz'],
     });
-
-    const projections = new Map(
-      plan.md.put.map((md) => [md.metadata.short_id, md]),
-    );
-    await expect(
-      repairMd(bucket, check, index, async () => ({
-        bytes: new TextEncoder().encode('wrong'),
-        metadata: defined(projections.get('a1')).metadata,
-      })),
-    ).rejects.toBeInstanceOf(StoreStateError);
-    const repaired = await repairMd(bucket, check, index, async (shortId) =>
-      defined(projections.get(shortId)),
-    );
-    expect(repaired).toEqual({ written: 2, deleted: 2 });
-    expect((await checkStore(bucket, index)).staleMd).toEqual([]);
   });
 });
 

@@ -2,74 +2,46 @@
  * A video or audio file in a published folder gets a page written from what
  * Drive says about it, and is never downloaded (ADR-047).
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { parseSyncConfiguration } from './config.js';
-import { StaticGoogleAccessTokenProvider } from './google/auth.js';
+import { GOOGLE_VIDS_MIME_TYPE, type DriveItem } from './google/drive-types.js';
+import { testSyncContext } from './test-support/project-fixture.js';
 import {
-  GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
-  GOOGLE_DRIVE_FOLDER_MIME_TYPE,
-  GOOGLE_VIDS_MIME_TYPE,
-  type DriveItem,
-} from './google/drive-types.js';
-import { buildInventorySelection } from './inventory/inventory-graph.js';
-import { createInventoryReport } from './inventory/inventory-report.js';
-import type { SyncManifest } from './manifest.js';
-import { runBasicMarkdownSync } from './run-sync.js';
-import {
-  testSiteConfiguration,
-  testSyncContext,
-} from './test-support/project-fixture.js';
+  driveItem,
+  firstTimestamp,
+  readManifest,
+  runSync,
+  secondTimestamp,
+  teamInventory,
+  temporaryRepositories,
+} from './test-support/run-sync-harness.js';
 
-const temporaryDirectories: string[] = [];
-const firstTimestamp = '2026-01-01T00:00:00.000Z';
-const secondTimestamp = '2026-01-02T00:00:00.000Z';
-
-const configuration = parseSyncConfiguration(
-  {
-    GOOGLE_DRIVE_ID: 'drive',
-    GOOGLE_ROOT_FOLDER_ID: 'root',
-    SYNC_SITE_BASE_URL: 'https://docs.example.com',
-    SYNC_DEFAULT_LOCALE: 'en',
-  },
-  testSiteConfiguration,
-);
-const tokenProvider = new StaticGoogleAccessTokenProvider('test-token');
-
-function item(
-  id: string,
-  name: string,
-  mimeType: string,
-  parent: string,
-  extra: Partial<DriveItem> = {},
-): DriveItem {
-  return {
-    id,
-    name,
-    mimeType,
-    parents: [parent],
-    modifiedTime: firstTimestamp,
-    createdTime: firstTimestamp,
-    trashed: false,
-    ...extra,
-  };
-}
+const repository = temporaryRepositories('kb-sync-media-');
 
 const lesson = (description: string) =>
-  item('video-lesson', 'Lesson 1_ Getting started.mp4', 'video/mp4', 'team', {
-    size: '73400320',
-    sha256Checksum: 'a'.repeat(64),
-    description,
-    videoMediaMetadata: { width: 1920, height: 1080, durationMillis: 252_400 },
-  });
+  driveItem(
+    'video-lesson',
+    'Lesson 1_ Getting started.mp4',
+    'video/mp4',
+    'team',
+    {
+      size: '73400320',
+      sha256Checksum: 'a'.repeat(64),
+      description,
+      videoMediaMetadata: {
+        width: 1920,
+        height: 1080,
+        durationMillis: 252_400,
+      },
+    },
+  );
 const recordings = (description: string) => [
   lesson(description),
-  item('vids-tour', 'Product tour', GOOGLE_VIDS_MIME_TYPE, 'team'),
-  item('audio-call', 'Kick-off call.m4a', 'audio/mp4', 'team', {
+  driveItem('vids-tour', 'Product tour', GOOGLE_VIDS_MIME_TYPE, 'team'),
+  driveItem('audio-call', 'Kick-off call.m4a', 'audio/mp4', 'team', {
     size: '1048576',
     sha256Checksum: 'b'.repeat(64),
   }),
@@ -82,22 +54,8 @@ function dependencies(
   downloads: string[],
   timestamp = firstTimestamp,
 ) {
-  const selection = buildInventorySelection(
-    [
-      item('root', 'Published', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'drive'),
-      item('team', 'Team', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
-      item('doc-alpha', 'Alpha', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
-      ...extra,
-    ],
-    'root',
-    [],
-    ['drive'],
-  );
   return {
-    inventoryResult: {
-      selection,
-      report: createInventoryReport(selection, 'drive', []),
-    },
+    inventoryResult: teamInventory(extra),
     markdownExporter: {
       exportMarkdown: () =>
         Promise.resolve(
@@ -116,39 +74,16 @@ function dependencies(
   };
 }
 
-async function repository(): Promise<string> {
-  const directory = await mkdtemp(resolve(tmpdir(), 'kb-sync-media-'));
-  temporaryDirectories.push(directory);
-  return directory;
-}
-
-async function readManifest(root: string): Promise<SyncManifest> {
-  return JSON.parse(
-    await readFile(resolve(root, 'data/sync-manifest.json'), 'utf8'),
-  ) as SyncManifest;
-}
-
 const pageOf = (root: string, id: string) =>
   readFile(resolve(root, `src/content/docs/_generated/${id}.md`), 'utf8');
-
-afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { force: true, recursive: true })),
-  );
-});
 
 describe('recordings', () => {
   it('publishes a page for each from its Drive metadata, and downloads nothing', async () => {
     const root = await repository();
     const downloads: string[] = [];
 
-    const first = await runBasicMarkdownSync(
+    const first = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(recordings(described), downloads),
     );
 
@@ -234,30 +169,22 @@ describe('recordings', () => {
   it('writes a page again when only its description changed', async () => {
     const root = await repository();
     const downloads: string[] = [];
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(recordings(described), downloads),
     );
 
     // Unchanged in Drive: a full sync rewrites nothing.
-    const unchanged = await runBasicMarkdownSync(
+    const unchanged = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: true },
       dependencies(recordings(described), downloads, secondTimestamp),
+      { full: true },
     );
     expect(unchanged.outputChanged).toBe(false);
 
     // Drive need not report the file modified for its description to change.
-    const changed = await runBasicMarkdownSync(
+    const changed = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         recordings('Where to find the monthly report.'),
         downloads,

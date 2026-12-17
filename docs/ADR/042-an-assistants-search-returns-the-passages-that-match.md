@@ -1,13 +1,15 @@
 # ADR-042: An assistant's search returns the passages that match
 
-- Status: Proposed; superseded in part by
+- Status: Accepted; superseded in part by
+  [ADR-044](044-assistants-list-a-folder-and-recent-changes-and-narrow-a-search.md), under which the MCP server serves four tools and a
+  search shows whole chunks in the index's order, and by
   [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md)
   for a project in the store mode: the objects AI Search indexes are the
   `md/` objects its publisher writes, and a passage is held under the
   store class its object carries
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
-- Supersedes: ADR-041 in part, once accepted: what `search` and `fetch`
+- Supersedes: ADR-041 in part: what `search` and `fetch`
   return, the minimum relevance score, and what its follow-up on moving
   generated content from Git to R2 must keep apart
 
@@ -355,7 +357,6 @@ cache is not relied on for anything.
 
 ### Follow-up
 
-- When ADR-042 is accepted, mark ADR-041 as superseded in part.
 - The record that moves generated content from Git to R2 keeps it apart from
   the bucket of documents assistants read, as decided above.
 - An evaluation: the platform runs a set of questions against a deployment

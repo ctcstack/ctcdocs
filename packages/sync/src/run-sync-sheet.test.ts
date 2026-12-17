@@ -3,14 +3,11 @@
  * tables, and how its formulas calculate (ADR-046).
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { parseSyncConfiguration } from './config.js';
-import { StaticGoogleAccessTokenProvider } from './google/auth.js';
 import {
   GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
   GOOGLE_DRIVE_FOLDER_MIME_TYPE,
@@ -20,48 +17,19 @@ import {
 } from './google/drive-types.js';
 import { buildInventorySelection } from './inventory/inventory-graph.js';
 import { createInventoryReport } from './inventory/inventory-report.js';
-import type { SyncManifest } from './manifest.js';
-import { runBasicMarkdownSync } from './run-sync.js';
 import { SHEET_VERSION } from './sheet/sheet-markdown.js';
 import { createXlsxFixture } from './test-support/create-xlsx-fixture.js';
+import { testSyncContext } from './test-support/project-fixture.js';
 import {
-  testSiteConfiguration,
-  testSyncContext,
-} from './test-support/project-fixture.js';
+  driveItem,
+  firstTimestamp,
+  readManifest,
+  runSync,
+  secondTimestamp,
+  temporaryRepositories,
+} from './test-support/run-sync-harness.js';
 
-const temporaryDirectories: string[] = [];
-const firstTimestamp = '2026-01-01T00:00:00.000Z';
-const secondTimestamp = '2026-01-02T00:00:00.000Z';
-
-const configuration = parseSyncConfiguration(
-  {
-    GOOGLE_DRIVE_ID: 'drive',
-    GOOGLE_ROOT_FOLDER_ID: 'root',
-    SYNC_SITE_BASE_URL: 'https://docs.example.com',
-    SYNC_DEFAULT_LOCALE: 'en',
-  },
-  testSiteConfiguration,
-);
-const tokenProvider = new StaticGoogleAccessTokenProvider('test-token');
-
-function item(
-  id: string,
-  name: string,
-  mimeType: string,
-  parent: string,
-  extra: Partial<DriveItem> = {},
-): DriveItem {
-  return {
-    id,
-    name,
-    mimeType,
-    parents: [parent],
-    modifiedTime: firstTimestamp,
-    createdTime: firstTimestamp,
-    trashed: false,
-    ...extra,
-  };
-}
+const repository = temporaryRepositories('kb-sync-sheet-');
 
 /** An uploaded file as Drive lists it: with its size and checksum. */
 function uploaded(
@@ -70,7 +38,7 @@ function uploaded(
   mimeType: string,
   bytes: Uint8Array,
 ): DriveItem {
-  return item(id, name, mimeType, 'team', {
+  return driveItem(id, name, mimeType, 'team', {
     size: String(bytes.byteLength),
     sha256Checksum: createHash('sha256').update(bytes).digest('hex'),
   });
@@ -109,10 +77,17 @@ function dependencies(
 ) {
   const selection = buildInventorySelection(
     [
-      item('root', 'Published', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'drive'),
-      item('team', 'Team', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
+      driveItem('root', 'Published', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'drive'),
+      driveItem('team', 'Team', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
       ...(alpha
-        ? [item('doc-alpha', 'Alpha', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team')]
+        ? [
+            driveItem(
+              'doc-alpha',
+              'Alpha',
+              GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
+              'team',
+            ),
+          ]
         : []),
       ...extra,
     ],
@@ -142,26 +117,6 @@ function dependencies(
   };
 }
 
-async function repository(): Promise<string> {
-  const directory = await mkdtemp(resolve(tmpdir(), 'kb-sync-sheet-'));
-  temporaryDirectories.push(directory);
-  return directory;
-}
-
-async function readManifest(root: string): Promise<SyncManifest> {
-  return JSON.parse(
-    await readFile(resolve(root, 'data/sync-manifest.json'), 'utf8'),
-  ) as SyncManifest;
-}
-
-afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { force: true, recursive: true })),
-  );
-});
-
 describe('spreadsheets', () => {
   it('publishes a workbook as tables, and downloads nothing it already has', async () => {
     const root = await repository();
@@ -170,11 +125,8 @@ describe('spreadsheets', () => {
       uploaded('sheet-budget', 'Budget 2026.xlsx', XLSX_MIME_TYPE, budget),
     ];
 
-    const first = await runBasicMarkdownSync(
+    const first = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(extra, { 'sheet-budget': budget }, downloads),
     );
 
@@ -234,12 +186,10 @@ describe('spreadsheets', () => {
     ).toBe('sheet');
 
     // Unchanged in Drive: a full sync rewrites nothing and downloads nothing.
-    const second = await runBasicMarkdownSync(
+    const second = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: true },
       dependencies(extra, {}, downloads, secondTimestamp),
+      { full: true },
     );
     expect(second.outputChanged).toBe(false);
     expect(downloads).toEqual(['sheet-budget']);
@@ -248,14 +198,11 @@ describe('spreadsheets', () => {
   it('exports a Google Sheet and reads a CSV file', async () => {
     const root = await repository();
     const downloads: string[] = [];
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         [
-          item('sheet-native', 'Budget', GOOGLE_SHEETS_MIME_TYPE, 'team'),
+          driveItem('sheet-native', 'Budget', GOOGLE_SHEETS_MIME_TYPE, 'team'),
           uploaded('sheet-prices', 'Prices.csv', 'text/csv', prices),
         ],
         { 'sheet-native': budget, 'sheet-prices': prices },
@@ -296,11 +243,8 @@ describe('spreadsheets', () => {
     const root = await repository();
     const fake = new TextEncoder().encode('<html>not a workbook</html>');
 
-    const result = await runBasicMarkdownSync(
+    const result = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         [uploaded('sheet-fake', 'Fake.xlsx', XLSX_MIME_TYPE, fake)],
         { 'sheet-fake': fake },
@@ -326,11 +270,8 @@ describe('spreadsheets', () => {
       size: String(51 * 1024 * 1024),
     };
 
-    const result = await runBasicMarkdownSync(
+    const result = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies([huge], {}, downloads),
     );
 
@@ -349,20 +290,14 @@ describe('spreadsheets', () => {
     const extra = [
       uploaded('sheet-budget', 'Budget.xlsx', XLSX_MIME_TYPE, budget),
     ];
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(extra, { 'sheet-budget': budget }, downloads),
     );
 
     // The linked document is gone; the workbook has not changed.
-    const second = await runBasicMarkdownSync(
+    const second = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         extra,
         { 'sheet-budget': budget },
@@ -400,11 +335,8 @@ describe('spreadsheets', () => {
         },
       ],
     });
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         [uploaded('sheet-plan', 'Plan.xlsx', XLSX_MIME_TYPE, titled)],
         { 'sheet-plan': titled },
@@ -414,11 +346,8 @@ describe('spreadsheets', () => {
     const pagePath = resolve(root, 'src/content/docs/_generated/sheet-plan.md');
     expect(await readFile(pagePath, 'utf8')).toContain('## Quarter plan');
 
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         [uploaded('sheet-plan', 'Quarter plan.xlsx', XLSX_MIME_TYPE, titled)],
         { 'sheet-plan': titled },

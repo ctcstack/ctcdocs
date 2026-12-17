@@ -17,7 +17,8 @@ Rejected
 
 - One ADR covers one decision.
 - An ADR describes context and consequences, not the discussion history.
-- An accepted ADR is not rewritten retroactively. A new ADR supersedes it.
+- A changed decision is revised in place, with a short dated note in its
+  status, not superseded by a new ADR. A new ADR records a new decision.
 - Changes to the manifest schema, authentication strategy, hosting topology, or
   converter architecture always require an ADR.
 
@@ -68,43 +69,41 @@ Rejected
   ADR-028 in part, and ADR-011 in part for status colors on that page.
 - ADR-038: a private deployment signs readers in itself, with Google.
   Supersedes ADR-004, and ADR-016, ADR-010 and ADR-007 in part. Superseded in
-  part by ADR-041.
+  part by ADR-041 and ADR-052.
 - ADR-039: open a folder only to the Google groups its rule names. Supersedes
   ADR-033, ADR-032, ADR-024 and ADR-037 in part.
 - ADR-040: a Worker cron keeps a snapshot of group membership. Amended by
   ADR-057 and ADR-053.
 - ADR-041: agents read the site through an MCP server, as their reader.
-  Supersedes ADR-038 in part.
-- ADR-042: an assistant's search returns the passages that match. Proposed;
-  supersedes ADR-041 in part once accepted.
-- ADR-043: content health names documents too long to read whole. Proposed.
+  Supersedes ADR-038 in part. Superseded in part by ADR-042.
+- ADR-042: an assistant's search returns the passages that match.
+  Supersedes ADR-041 in part.
+- ADR-043: content health names documents too long to read whole.
 - ADR-044: assistants list a folder and recent changes, and narrow a search.
-  Proposed; supersedes ADR-042 in part once accepted.
+  Supersedes ADR-042 in part.
 - ADR-045: an access review page shows admins who may read each folder.
-  Proposed; supersedes ADR-037 and ADR-011 in part once accepted.
-- ADR-046: publish spreadsheets as tables. Proposed; supersedes ADR-025 in
-  part once accepted.
-- ADR-047: publish a page for each video and audio file. Proposed;
-  supersedes ADR-025 in part once accepted.
+  Supersedes ADR-037 and ADR-011 in part.
+- ADR-046: publish spreadsheets as tables. Supersedes ADR-025 in part.
+- ADR-047: publish a page for each video and audio file. Supersedes ADR-025
+  in part.
 - ADR-048: the indexed copy says where each section sits. Rejected after
   measuring no gain.
 - ADR-049: content health names stale and near-duplicate documents.
-  Proposed.
 - ADR-050: the Worker keeps operational state in one D1 database. Supersedes
   the "no database" clause of the product invariant in part; amended by
   ADR-053.
 - ADR-051: content health shows what people and assistants could not find.
-- ADR-052: the brand icons are served before sign-in. Proposed; supersedes
-  ADR-038 in part once accepted.
+- ADR-052: the brand icons are served before sign-in. Supersedes ADR-038 in
+  part.
 - ADR-053: content is kept in one R2 bucket and published one document at a
   time, by a Workflow the Drive probe starts; the Worker serves pages from
   the bucket and AI Search indexes it. Supersedes ADR-002 and ADR-009, and
   ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part, and amends
   ADR-040, ADR-050, ADR-056 and ADR-057, as the slices that build it land.
-- ADR-054: content health leaves alone files kept on purpose. Proposed;
-  amends ADR-025 and ADR-049.
+- ADR-054: content health leaves alone files kept on purpose. Amends ADR-025
+  and ADR-049.
 - ADR-055: the secret scan reads generated Markdown as plain text too.
-  Proposed; amends ADR-018.
+  Amends ADR-018.
 - ADR-056: a secret scan finding holds back its document, not the run.
   Supersedes ADR-018 in part; amended by ADR-053.
 - ADR-057: a Drive probe starts the sync when Drive changes. Supersedes

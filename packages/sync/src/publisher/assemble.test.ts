@@ -237,6 +237,25 @@ describe('assemblePublish', () => {
     );
   });
 
+  it('writes again the md/ objects the bucket check found stale, and deletes the extra ones', async () => {
+    const first = await publishRun({ previous: EMPTY, items: BASE });
+    const before = first.assembled.manifest;
+    const alpha = document(before, 'doc-a').shortId;
+    // Nothing changed in Drive; a publish cut short left Alpha's md/ stale.
+    const second = await publishRun(
+      {
+        previous: before,
+        items: BASE,
+        bucketMd: { stale: [alpha], extra: ['zz'] },
+      },
+      first.bucket,
+    );
+    await expectChecked(second.assembled, ACCESS);
+    const { md } = second.assembled;
+    expect(md.put.map((entry) => entry.metadata.short_id)).toEqual([alpha]);
+    expect(md.delete).toContain('zz');
+  });
+
   it('keeps the readers both places allow while a widening move waits for a rule', async () => {
     const first = await publishRun({ previous: EMPTY, items: BASE });
     // Beta moves from the team's folder up to one every member reads.

@@ -1,6 +1,6 @@
 # ADR-043: Content health names documents too long to read whole
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
 - Supersedes: none

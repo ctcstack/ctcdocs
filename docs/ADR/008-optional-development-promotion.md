@@ -5,49 +5,15 @@
 - Owners: CTCDocs maintainers
 - Supersedes: the mandatory development promotion in ADR-007
 
-> The mechanism below belonged to a repository that held both the platform and
-> one deployment, and it is gone: no workflow reads
-> `ENABLE_DEVELOPMENT_DEPLOYMENT`. A project now calls `project-deploy.yml` once
-> per environment and decides for itself whether production `needs:` the
-> development job. The reasoning is preserved because the question it answers —
-> whether an unused environment should gate every release — is one each project
-> still has to answer.
+## What was decided, and why it changed
 
-## Context
-
-The development environment is not currently used as a routine release gate.
-Automatically deploying every production candidate to development consumes
-runner time and Cloudflare API operations without supporting an active product
-workflow.
-
-The standalone development workflow remains useful for explicit validation and
-future release processes.
-
-## Decision
-
-Skip automatic development promotion by default. Keep the standalone
-development workflow manually dispatchable from `main`.
-
-The repository Actions variable
-`ENABLE_DEVELOPMENT_DEPLOYMENT=true` restores automatic development deployment
-and its protected smoke test as a blocking production gate.
-
-## Consequences
-
-### Positive
-
-- Routine production releases avoid an unused deployment stage.
-- Development can still be exercised manually.
-- The original promotion gate can be restored without a code change.
-
-### Negative
-
-- Production candidates are not automatically exercised in development by
-  default.
-- Operators must remember to enable the variable when development becomes part
-  of the release process again.
-
-### Follow-up
-
-- Re-enable automatic promotion when an active release task depends on the
-  development environment.
+A production release no longer deployed every candidate to the development
+environment first, since that environment was not a routine release gate
+and the stage cost runner time and Cloudflare API operations. The
+development workflow stayed manually dispatchable, and a repository
+variable, `ENABLE_DEVELOPMENT_DEPLOYMENT=true`, restored automatic
+promotion and its smoke test as a blocking gate. The mechanism belonged to
+a repository that held both the platform and one deployment. Since ADR-015
+no workflow reads that variable: a project calls `project-deploy.yml` once
+per environment and decides for itself whether production `needs:` the
+development job, which is the same question this record answered.

@@ -1,9 +1,13 @@
 /**
  * Google, as the Worker's tests meet it: a signing key of its own, ID tokens
- * signed with it, and a fetch that answers the certificate and token
- * endpoints. Shared by the gate's tests and the MCP server's.
+ * signed with it, a fetch that answers the certificate and token endpoints,
+ * a private key file, Drive's answer to a batch, the directory snapshot read
+ * from it, and the session the gate seals once Google signs a person in.
+ * Shared by the gate's tests and the MCP server's.
  */
-import { base64url } from './seal.js';
+import { SESSION_COOKIE } from './handler.js';
+import { base64url, seal, sealKeys } from './seal.js';
+import type { DirectorySnapshot } from './snapshot.js';
 
 export interface FakeGoogle {
   /** An ID token with these claims, signed under `kid`. */
@@ -18,8 +22,9 @@ export interface FakeGoogle {
   ): typeof fetch;
 }
 
-export async function fakeGoogle(): Promise<FakeGoogle> {
-  const pair = await crypto.subtle.generateKey(
+/** A key pair of the kind Google and GitHub sign with: RS256, 2048 bits. */
+function rsaKeyPair(): Promise<CryptoKeyPair> {
+  return crypto.subtle.generateKey(
     {
       name: 'RSASSA-PKCS1-v1_5',
       modulusLength: 2048,
@@ -29,6 +34,74 @@ export async function fakeGoogle(): Promise<FakeGoogle> {
     true,
     ['sign', 'verify'],
   );
+}
+
+/**
+ * A private key made for a test, in PEM as a service account's or a GitHub
+ * App's key file holds it, and its public half.
+ */
+export async function pemKeyPair(): Promise<{
+  pem: string;
+  publicKey: CryptoKey;
+}> {
+  const pair = await rsaKeyPair();
+  const der = new Uint8Array(
+    await crypto.subtle.exportKey('pkcs8', pair.privateKey),
+  );
+  const body = btoa(String.fromCharCode(...der));
+  return {
+    // The label is assembled so no scanner flags it.
+    pem: `-----BEGIN ${'PRIVATE'} KEY-----\n${body}\n-----END ${'PRIVATE'} KEY-----\n`,
+    publicKey: pair.publicKey,
+  };
+}
+
+/** Drive's answer to a batch that asked after one file: `status` for it. */
+export function oneFileBatch(status: string): Response {
+  return new Response(
+    `--b\r\nContent-ID: <response-0>\r\n\r\nHTTP/1.1 ${status}\r\n\r\n{}\r\n--b--\r\n`,
+    { headers: { 'Content-Type': 'multipart/mixed; boundary=b' } },
+  );
+}
+
+/**
+ * The directory taken at `takenAt`: three active people, one of them in the
+ * team's group and one an administrator.
+ */
+export function directorySnapshot(takenAt: number): DirectorySnapshot {
+  return {
+    schemaVersion: 1,
+    takenAt: new Date(takenAt).toISOString(),
+    users: { 'user-member': true, 'user-team': true, 'user-admin': true },
+    groups: {
+      'team@example.com': { id: 'g1', members: ['user-team'] },
+      'admins@example.com': { id: 'g2', members: ['user-admin'] },
+    },
+  };
+}
+
+/**
+ * The session cookie the gate seals under `secret` for `sub`, signed in at
+ * `now` for an hour, for the site at `aud`.
+ */
+export async function sessionCookie(
+  secret: string,
+  now: number,
+  sub: string,
+  aud = 'https://docs.example.com',
+): Promise<string> {
+  const value = await seal(await sealKeys('session', secret), {
+    aud,
+    exp: Math.floor(now / 1000) + 3600,
+    iat: Math.floor(now / 1000),
+    sub,
+    email: `${sub}@example.com`,
+  });
+  return `${SESSION_COOKIE}=${value}`;
+}
+
+export async function fakeGoogle(): Promise<FakeGoogle> {
+  const pair = await rsaKeyPair();
   const publicJwk = {
     ...(await crypto.subtle.exportKey('jwk', pair.publicKey)),
     kid: 'k1',

@@ -1,6 +1,6 @@
 # ADR-035: Open a folder with its page when it has no landing document
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-014 in part: the folder's page is in the sidebar when the

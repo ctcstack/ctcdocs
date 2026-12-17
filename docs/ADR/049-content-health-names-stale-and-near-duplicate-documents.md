@@ -1,6 +1,6 @@
 # ADR-049: Content health names stale and near-duplicate documents
 
-- Status: Proposed
+- Status: Accepted; amended by [ADR-054](054-content-health-leaves-alone-files-kept-on-purpose.md)
 - Date: 2026-10-11
 - Owners: CTCDocs maintainers
 - Supersedes: none

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { pemKeyPair } from '../google-test-support.js';
 import type { DirectorySnapshot } from '../snapshot.js';
 import {
   accessToken,
@@ -261,20 +262,7 @@ describe('plausible', () => {
 
 describe('the service account token', () => {
   it('signs an assertion Google can verify and reads the token back', async () => {
-    const pair = await crypto.subtle.generateKey(
-      {
-        name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
-        publicExponent: new Uint8Array([1, 0, 1]),
-        hash: 'SHA-256',
-      },
-      true,
-      ['sign', 'verify'],
-    );
-    const pkcs8 = new Uint8Array(
-      await crypto.subtle.exportKey('pkcs8', pair.privateKey),
-    );
-    const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----\n`;
+    const { pem, publicKey } = await pemKeyPair();
     const key = parseServiceAccountKey(
       JSON.stringify({
         client_email: 'reader@project.iam.gserviceaccount.com',
@@ -312,7 +300,7 @@ describe('the service account token', () => {
     expect(
       await crypto.subtle.verify(
         'RSASSA-PKCS1-v1_5',
-        pair.publicKey,
+        publicKey,
         decode(signature as string),
         new TextEncoder().encode(`${header}.${payload}`),
       ),

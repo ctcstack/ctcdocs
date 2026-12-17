@@ -1,9 +1,9 @@
 # ADR-044: Assistants list a folder and recent changes, and narrow a search
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
-- Supersedes: ADR-042 in part, once accepted: the MCP server serves four
+- Supersedes: ADR-042 in part: the MCP server serves four
   tools, not two; a search shows whole chunks in the index's order and
   lists the other documents it finds, instead of cutting a passage of each;
   and a note is a field of the answer, not a text item beside it
@@ -398,6 +398,5 @@ that counting them needs no document read.
   the budget, if chunks that do not fit turn out to cost answers. It is
   cheap and calls no model, but it is a cut, and a query in another language
   than the document finds no words to centre on.
-- Mark ADR-042 superseded in part when this record is accepted.
 - Raise forty if AI Search's keyword search comes to take more values. It is
   AI Search's limit, not a project's choice, so it is not a setting.

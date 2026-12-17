@@ -3,66 +3,31 @@
  * serve it, and its text for search and agents (ADR-027).
  */
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { parseSyncConfiguration } from './config.js';
-import { StaticGoogleAccessTokenProvider } from './google/auth.js';
 import {
-  GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
-  GOOGLE_DRIVE_FOLDER_MIME_TYPE,
   GOOGLE_DRIVE_PDF_MIME_TYPE,
   type DriveItem,
 } from './google/drive-types.js';
-import { buildInventorySelection } from './inventory/inventory-graph.js';
-import { createInventoryReport } from './inventory/inventory-report.js';
-import type { SyncManifest } from './manifest.js';
 import { PDF_TEXT_VERSION } from './pdf/read-pdf.js';
-import { runBasicMarkdownSync } from './run-sync.js';
 import { createPdfFixture } from './test-support/create-pdf-fixture.js';
+import { testSyncContext } from './test-support/project-fixture.js';
 import {
-  testSiteConfiguration,
-  testSyncContext,
-} from './test-support/project-fixture.js';
+  driveItem,
+  firstTimestamp,
+  readManifest,
+  runSync,
+  secondTimestamp,
+  teamInventory,
+  temporaryRepositories,
+} from './test-support/run-sync-harness.js';
 
-const temporaryDirectories: string[] = [];
-const firstTimestamp = '2026-01-01T00:00:00.000Z';
-const secondTimestamp = '2026-01-02T00:00:00.000Z';
-
-const configuration = parseSyncConfiguration(
-  {
-    GOOGLE_DRIVE_ID: 'drive',
-    GOOGLE_ROOT_FOLDER_ID: 'root',
-    SYNC_SITE_BASE_URL: 'https://docs.example.com',
-    SYNC_DEFAULT_LOCALE: 'en',
-  },
-  testSiteConfiguration,
-);
-const tokenProvider = new StaticGoogleAccessTokenProvider('test-token');
+const repository = temporaryRepositories('kb-sync-pdf-');
 
 const MiB = 1024 * 1024;
-
-function item(
-  id: string,
-  name: string,
-  mimeType: string,
-  parent: string,
-  extra: Partial<DriveItem> = {},
-): DriveItem {
-  return {
-    id,
-    name,
-    mimeType,
-    parents: [parent],
-    modifiedTime: firstTimestamp,
-    createdTime: firstTimestamp,
-    trashed: false,
-    ...extra,
-  };
-}
 
 /** A PDF as Drive lists it: with its size and checksum. */
 function pdfItem(
@@ -71,26 +36,11 @@ function pdfItem(
   bytes: Uint8Array,
   modifiedTime = firstTimestamp,
 ): DriveItem {
-  return item(id, name, GOOGLE_DRIVE_PDF_MIME_TYPE, 'team', {
+  return driveItem(id, name, GOOGLE_DRIVE_PDF_MIME_TYPE, 'team', {
     modifiedTime,
     size: String(bytes.byteLength),
     sha256Checksum: createHash('sha256').update(bytes).digest('hex'),
   });
-}
-
-function inventoryOf(extra: DriveItem[]) {
-  const selection = buildInventorySelection(
-    [
-      item('root', 'Published', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'drive'),
-      item('team', 'Team', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
-      item('doc-alpha', 'Alpha', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
-      ...extra,
-    ],
-    'root',
-    [],
-    ['drive'],
-  );
-  return { selection, report: createInventoryReport(selection, 'drive', []) };
 }
 
 function dependencies(
@@ -100,7 +50,7 @@ function dependencies(
   timestamp = firstTimestamp,
 ) {
   return {
-    inventoryResult: inventoryOf(extra),
+    inventoryResult: teamInventory(extra),
     markdownExporter: {
       exportMarkdown: () =>
         Promise.resolve(new TextEncoder().encode('Alpha body.\n')),
@@ -120,26 +70,6 @@ function dependencies(
   };
 }
 
-async function repository(): Promise<string> {
-  const directory = await mkdtemp(resolve(tmpdir(), 'kb-sync-pdf-'));
-  temporaryDirectories.push(directory);
-  return directory;
-}
-
-async function readManifest(root: string): Promise<SyncManifest> {
-  return JSON.parse(
-    await readFile(resolve(root, 'data/sync-manifest.json'), 'utf8'),
-  ) as SyncManifest;
-}
-
-afterEach(async () => {
-  await Promise.all(
-    temporaryDirectories
-      .splice(0)
-      .map((directory) => rm(directory, { force: true, recursive: true })),
-  );
-});
-
 describe('PDF files', () => {
   const handbook = createPdfFixture([
     ['Employee handbook', 'Welcome to the team.'],
@@ -151,11 +81,8 @@ describe('PDF files', () => {
     const downloads: string[] = [];
     const extra = [pdfItem('pdf-handbook', '02 - Handbook.PDF', handbook)];
 
-    const first = await runBasicMarkdownSync(
+    const first = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(extra, { 'pdf-handbook': handbook }, downloads),
     );
 
@@ -197,12 +124,10 @@ describe('PDF files', () => {
     ]);
 
     // Unchanged in Drive: a full sync rewrites nothing and downloads nothing.
-    const second = await runBasicMarkdownSync(
+    const second = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: true },
       dependencies(extra, {}, downloads, secondTimestamp),
+      { full: true },
     );
     expect(second.outputChanged).toBe(false);
     expect(downloads).toEqual(['pdf-handbook']);
@@ -212,11 +137,8 @@ describe('PDF files', () => {
     const root = await repository();
     const downloads: string[] = [];
     const extra = [pdfItem('pdf-handbook', 'Handbook.pdf', handbook)];
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(extra, { 'pdf-handbook': handbook }, downloads),
     );
     // As a page written by 0.10.0 records it: without a text version.
@@ -226,11 +148,8 @@ describe('PDF files', () => {
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
     // A normal sync, not a full one: nothing else about the PDF changed.
-    const again = await runBasicMarkdownSync(
+    const again = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(extra, { 'pdf-handbook': handbook }, downloads),
     );
 
@@ -244,11 +163,8 @@ describe('PDF files', () => {
   it('moves the file with a rename without downloading it again', async () => {
     const root = await repository();
     const downloads: string[] = [];
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         [pdfItem('pdf-handbook', 'Handbook.pdf', handbook)],
         { 'pdf-handbook': handbook },
@@ -256,11 +172,8 @@ describe('PDF files', () => {
       ),
     );
 
-    await runBasicMarkdownSync(
+    await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies(
         [
           pdfItem(
@@ -290,11 +203,8 @@ describe('PDF files', () => {
     const root = await repository();
     const large = createPdfFixture([['Large report.']], 25 * MiB);
 
-    const result = await runBasicMarkdownSync(
+    const result = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies([pdfItem('pdf-large', 'Large.pdf', large)], {
         'pdf-large': large,
       }),
@@ -327,11 +237,8 @@ describe('PDF files', () => {
       size: String(101 * MiB),
     };
 
-    const result = await runBasicMarkdownSync(
+    const result = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies([huge], {}, downloads),
     );
 
@@ -355,11 +262,8 @@ describe('PDF files', () => {
     const root = await repository();
     const scan = createPdfFixture([[], []]);
 
-    const result = await runBasicMarkdownSync(
+    const result = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies([pdfItem('pdf-scan', 'Scan.pdf', scan)], {
         'pdf-scan': scan,
       }),
@@ -381,11 +285,8 @@ describe('PDF files', () => {
     const root = await repository();
     const fake = new TextEncoder().encode('<html>not a pdf</html>');
 
-    const result = await runBasicMarkdownSync(
+    const result = await runSync(
       testSyncContext(root),
-      configuration,
-      tokenProvider,
-      { dryRun: false, full: false },
       dependencies([pdfItem('pdf-fake', 'Fake.pdf', fake)], {
         'pdf-fake': fake,
       }),

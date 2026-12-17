@@ -1,7 +1,9 @@
 /**
- * The database of operational state in memory: SQLite, with the platform's
- * migrations applied in order, behind the interface the Worker uses. The
- * stand-in for D1 in the unit tests, so the SQL they run is the Worker's.
+ * The Worker's state in memory. The database of operational state: SQLite,
+ * with the platform's migrations applied in order, behind the interface the
+ * Worker uses, the stand-in for D1 in the unit tests, so the SQL they run is
+ * the Worker's. And the state namespace: a map behind the part of KV's
+ * interface the Worker uses.
  * Never bundled into the Worker, nor published.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -88,4 +90,51 @@ export function rowsOf(
   return database.sqlite
     .prepare(`SELECT * FROM ${table} ORDER BY ${order}`)
     .all() as Record<string, unknown>[];
+}
+
+/** The state namespace in memory, its values open to the test. */
+export interface MemoryKv {
+  readonly values: Map<string, string>;
+  get(key: string, type: 'json'): Promise<unknown>;
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options: { prefix: string; cursor?: string }): Promise<{
+    keys: { name: string }[];
+    list_complete: boolean;
+    cursor?: string;
+  }>;
+}
+
+/** A KV namespace in memory that lists `pageSize` keys at a time. */
+export function memoryKv(pageSize = Number.POSITIVE_INFINITY): MemoryKv {
+  const values = new Map<string, string>();
+  const get = async (key: string, type?: 'json') => {
+    const value = values.get(key);
+    if (value === undefined) {
+      return null;
+    }
+    return type === 'json' ? (JSON.parse(value) as unknown) : value;
+  };
+  return {
+    values,
+    get: get as MemoryKv['get'],
+    put: async (key, value) => {
+      values.set(key, value);
+    },
+    delete: async (key) => {
+      values.delete(key);
+    },
+    list: async ({ prefix, cursor }) => {
+      const names = [...values.keys()]
+        .filter((name) => name.startsWith(prefix))
+        .sort();
+      const start = cursor === undefined ? 0 : Number(cursor);
+      const next = start + pageSize;
+      const keys = names.slice(start, next).map((name) => ({ name }));
+      return next < names.length
+        ? { keys, list_complete: false, cursor: String(next) }
+        : { keys, list_complete: true };
+    },
+  };
 }

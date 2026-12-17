@@ -1,6 +1,6 @@
 # ADR-054: Content health leaves alone files kept on purpose
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-03
 - Owners: CTCDocs maintainers
 - Supersedes: none

@@ -1,6 +1,10 @@
 # ADR-025: Name every file the site leaves out, and why
 
-- Status: Proposed
+- Status: Accepted; superseded in part by [ADR-046](046-publish-spreadsheets-as-tables.md),
+  under which spreadsheets are published as tables, and by
+  [ADR-047](047-publish-a-page-for-each-video-and-audio-file.md), under which video and audio files get a page;
+  amended by [ADR-054](054-content-health-leaves-alone-files-kept-on-purpose.md), under which content health leaves
+  alone files kept on purpose
 - Date: 2026-09-28
 - Owners: CTCDocs maintainers
 - Supersedes: none

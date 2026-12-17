@@ -3,13 +3,15 @@
 A documentation platform for teams whose writers live in Google Docs and whose
 readers should not.
 
-CTCDocs synchronizes a Google Shared Drive one way into standard Markdown,
-commits the result to a private repository, and builds it into a static
-Astro/Starlight site deployed as Cloudflare Workers Static Assets. A private
-deployment signs its readers in with Google in a small Worker of its own, and
-serves each folder only to the Google groups allowed to read it. There is no
-server-side rendering and no editing surface: the Google Doc is the source of
-truth, and everything the site serves is a file somebody can read in a diff.
+CTCDocs publishes a Google Shared Drive one way into standard Markdown and an
+Astro/Starlight site on Cloudflare Workers. A publisher Worker converts each
+changed document into a content bucket within minutes (store mode, ADR-053);
+a project may instead commit the generated corpus to its repository and
+build it into static assets (Git mode). A private deployment signs its readers
+in with Google, and either lets Drive decide — a person reads what Drive lets
+them open (ADR-059) — or serves each folder to the Google groups a rule
+names (ADR-039). There is no editing surface: the Google Doc is the source of
+truth.
 
 > **Status: 0.x.** The packages are used in production by their first
 > deployment, and the API is still allowed to move between minor versions: a
@@ -25,23 +27,25 @@ choice:
 
 - **Writers keep Google Docs.** Comments, suggestions, sharing, and the editing
   habits a team already has.
-- **Readers get a static site.** Fast, searchable with Pagefind, keyboard- and
-  screen-reader-accessible, and either private — Google sign-in, folders
-  opened per Google group — or open to the world. One setting, and the checks
-  follow it.
+- **Readers get a static site.** Fast, searchable (Pagefind in Git mode, AI Search
+  in the store), keyboard- and
+  screen-reader-accessible, and either private — Google sign-in, documents
+  opened per Google group or as Drive opens them — or open to the world. One setting, and the
+  checks follow it.
 - **Machines get plain Markdown.** Every page is also served as `.md`, and
   `/llms.txt` lists every document in the reader's order, so an agent can find
   and read the documentation without scraping HTML. A private site can also
   serve an MCP server, through which people read it from claude.ai, ChatGPT,
   Claude Code or Cursor as themselves, seeing exactly what they may open.
-- **Operators get a boring system.** Generated output is committed, so a bad
-  sync is a revert. Two runs over unchanged input produce zero diff.
+- **Operators get a boring system.** Every publish is a manifest a pointer
+  names, so a bad one is rolled back by moving the pointer. Two runs over
+  unchanged input produce the same bytes.
 
 Starlight on its own, GitBook, and Markdown-in-Git all assume the people who
 write the documentation will work in the documentation tool. CTCDocs assumes
 they will not. Confluence and Notion answer the same refusal with an editor and
-a database; this answers it with committed Markdown you can diff, review and
-revert. Publishing a Doc to the web gives you a page; this gives you a corpus
+a database; this answers it with plain Markdown you can read, diff and roll
+back. Publishing a Doc to the web gives you a page; this gives you a corpus
 with search, stable URLs, and one setting deciding who may read it.
 
 ## Before you start
@@ -53,14 +57,13 @@ wrong tool, and it is cheaper to find that out now:
   equivalent of the drive-wide read-only identity this depends on.
 - The site deploys to **Cloudflare** as Workers Static Assets, on a zone you
   control.
-- Automation runs in **GitHub Actions**. Synchronization and deployment ship as
-  reusable workflows.
-- Synchronization authenticates with a **short-lived OAuth token**, normally
-  from GitHub OIDC through Google Workload Identity Federation. The pipeline
-  never reads a service-account key file, by design.
-- A private deployment's readers sign in with **Google Workspace** accounts,
-  and its folder rules name **Google groups**. Reading group membership needs
-  a Workspace super administrator to create a read-only admin role, once.
+- Deployment runs in **GitHub Actions**, through reusable workflows.
+- The publisher reads Drive and the directory as one **read-only service
+  account**, whose key lives only in the publisher's secret. (A Git project
+  syncs with a short-lived token from GitHub OIDC instead.)
+- A private deployment's readers sign in with **Google Workspace** accounts.
+  Reading the directory needs a Workspace super administrator to create a
+  read-only admin role, once.
 - **Node 22.13 or newer** (below 23) and **pnpm 12**.
 
 Standing a project up involves a Google Workspace administrator and a

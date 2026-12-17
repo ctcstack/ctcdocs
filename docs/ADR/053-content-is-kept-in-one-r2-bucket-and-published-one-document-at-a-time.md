@@ -1,113 +1,12 @@
 # ADR-053: Content is kept in one R2 bucket and published one document at a time
 
-- Status: Accepted. First written 2026-10-27; revised 2026-12-01 (a
-  container that rebuilt and redeployed the site, started by the Drive
-  probe); revised 2026-12-02: each changed document is published on its own
-  by a Workflow into one bucket, which the Worker serves pages from and AI
-  Search indexes. No container, and no site build or deploy for an edit.
-  Revised 2026-12-03: the store is one of two modes a project chooses; the
-  Git pipeline stays the other, and neither costs a project of the other
-  mode time or money. Revised again 2026-12-03, as the publisher landed:
-  one document to a Workflow step until a measurement says otherwise, and
-  how the configuration names the mode and the buckets. Revised again
-  2026-12-03, as the probe moved: it starts the GitHub sync only from the
-  migration on (slice 6), and keeps the Drive-wide quiet period until the
-  quiet period per document lands. Revised 2026-12-04, as the scan's port
-  landed: its engine, what it follows of `gitleaks` and what it refuses.
-  Revised again 2026-12-04, as the scan joined a document's step: what it
-  reads, under which paths, and how the project's files reach it.
-  Revised again 2026-12-04, as the publisher started the index: a run that
-  committed starts the AI Search sync in a step of its own, a sync the
-  instance refuses is owed to the probe's next tick, and MCP over the
-  bucket and the removal of the site Worker's copy to R2 move to slice 4.
-  Revised again 2026-12-04, as the renderer landed: a part holds the
-  document's content alone, its frame is the shell's, and how the renderer
-  follows the site's build.
-  Revised again 2026-12-04, as the publish began writing parts: they are
-  rendered in the write step with the `md/` projection, since the link
-  rule needs every document's final class; the rule applies to both views;
-  a stored file is served at its key; and the renderer's version is the
-  platform's release.
-  Revised again 2026-12-04, as the site Worker began reading the store: a
-  store project deploys its own entry point to the same gate, which reads
-  the deployed `access` section and writes the readers it finds as the
-  gate's classes; a folder answers as unknown until folder pages are drawn
-  from the map, and a file is served by byte range.
-  Revised again 2026-12-04, as the shell landed: the build places slots in
-  one page, its markers and values, and the Worker joins the pieces with
-  the parts and the map's facts without parsing HTML; the page's title is
-  the shell's, so the head part holds no `<title>`.
-  Revised again 2026-12-04, as the frames landed: a shell for each frame a
-  page has, chosen by the document's format, and the map holds each
-  document's Drive file, its source link and its frame's facts.
-  Revised again 2026-12-04, as the navigation was drawn per reader: the
-  build cuts Starlight's sidebar and previous and next links into
-  templates the Worker fills with the part of the map's tree a reader's
-  classes may read, kept per set of classes; folder pages and the lists
-  follow in two more pull requests.
-  Revised again 2026-12-04, as folder pages were drawn: a folder with a
-  published document has a page, read by the classes of the documents
-  below it, which lists the rows its reader may read in a shell of its
-  own; the trail links each folder, and the navigation leads each group
-  with its page as a Git project's sidebar does.
-  Revised again 2026-12-04, as `llms.txt` was written per reader: the site
-  Worker writes the site's index and each top-level section's from the
-  map's tree for the reader's classes, so a store build writes neither;
-  the home page's lists and the full index follow in one more pull request.
-  Revised again 2026-12-04, as the home page and the full index were drawn
-  per reader: the build cuts both from the platform's own components over
-  a sample corpus, and the site Worker fills them with the part of the
-  map's corpus a reader's classes may read, so a store build injects
-  neither page; the four pull requests of navigation and listings are in.
-  Revised again 2026-12-04, as MCP moved to the bucket: a store project's
-  MCP server reads each document's `md/` object by the map, judges a
-  document by its page's class and a passage by the store class of a
-  document the reader may open, and the map carries each document's
-  length; the site Worker copies nothing to R2. Revised again 2026-12-04,
-  as the site's search moved to AI Search: it asks with the project's
-  `mcp.search` settings whether MCP is on or not, lists ten documents with
-  a short excerpt each, and holds each reader to a Rate Limiting binding;
-  the public daily cap waits until a store project serves a public
-  environment through its Worker. Revised again 2026-12-04, as the store
-  suite landed: CI publishes the fixture corpus from its synthetic Drive
-  into a local bucket with the publisher itself and runs the store site
-  Worker over it, signed in through the real gate; a store build leaves
-  out a generated corpus its repository still holds; and the developer's
-  local site
-  reads the real bucket through a remote binding, not a copy. Revised
-  2026-12-05, as the local site landed: it is built once and served by the
-  store site Worker at a local address, with a copy of the access map that
-  names only that address, a real Google sign-in through a development
-  client of the developer's own, and the database left unbound. Revised
-  again 2026-12-05, as slice 5 began: it lands in three pull requests; the
-  publish record expires its own old rows; the probe's age is read through
-  a service binding from the publisher, by an admin and by a machine key;
-  and content health and the access review are rendered by functions the
-  build and the publisher share. Revised again 2026-12-05, as the reports
-  began: after every run the publisher writes the title report and the
-  sync report in the shapes a Git sync writes them, the access review is
-  derived from the manifest when its page is rendered, and the reports
-  land in two pull requests, notes second. Revised again 2026-12-05, as
-  the move began: the Git manifest reaches the bucket as one object the
-  first publish reads, which exports every document again, stops for one
-  it cannot publish, and checks what it kept before it writes; the move
-  lands in parts, the seed first. Revised again 2026-12-05, as the
-  comparison landed: a command reads both sides, the bucket through a
-  remote binding, and names each difference by code and Drive ID.
-  Revised 2026-12-06, as the move's environment landed: a Git project
-  moves one environment other than production to the store first and
-  runs it beside its Git site; that environment's build is a store build;
-  the publisher's probe there starts its own Workflow, so it never starts
-  the GitHub sync; and production is seeded from Git anew when it moves.
-  Revised 2026-12-07, to run a store project on two Workers: the
-  publisher's cron also refreshes the directory snapshot and does the
-  database's upkeep, so a store project deploys no directory Worker and
-  its site Worker has no schedule; one service account, given both
-  read-only roles, reads Drive and the directory, so the Drive key and the
-  directory key are one key in the publisher; every environment in the
-  store runs its probe on that cron; and the OAuth library keeps its
-  records in the state namespace, so no project binds a namespace of its
-  own for them.
+- Status: Accepted. First written 2026-10-27; revised in place through
+  2026-12-07 as its slices landed: each changed document is published on
+  its own by a Workflow into one bucket that the Worker serves pages from
+  and AI Search indexes, with no container and no site build or deploy for
+  an edit; the store is one of two modes a project chooses, and a store
+  project runs on two Workers, the publisher's cron also keeping the
+  directory snapshot and the database's upkeep.
 - Amended by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a project that takes its access from Drive:
   each document is a class of its own, and the caches kept per set of
   classes are bounded
@@ -1092,99 +991,18 @@ stand:
 
 ### What the spike measured
 
-A spike on 2026-12-02 ran the parts of this design against one deployment's
-real content: 309 documents in 105 folders, 415 Markdown pages counting the
-folder pages and the hand-authored ones. Its Cloudflare resources and every copy of the content were
-deleted afterwards.
-
-**The converter runs in a Worker.** The sync's conversion of 274 documents
-(201 Google Docs through their HTML export, 51 through Markdown, 17
-spreadsheets, 5 PDFs; the 35 videos have only metadata) gave byte for byte
-the output it gives in Node:
-
-| Kind             | Conversion, median / p95 / max | Export from Drive, median |
-| ---------------- | ------------------------------ | ------------------------- |
-| Doc, HTML export | 45 / 257 / 1,183 ms            | 3.3 s                     |
-| Doc, Markdown    | 9 / 24 / 48 ms                 | 2.0 s                     |
-| Spreadsheet      | 13 / 222 / 222 ms              | 1.0 s                     |
-| PDF              | 116 / 217 / 217 ms             | 3.7 s                     |
-
-- The 48 heaviest documents, up to a 20.8 MB PDF and a 9.2 MB HTML export,
-  converted one at a time within the runtime's limits in a Cloudflare remote
-  preview.
-- Three changes were needed, and slice 1 made them:
-  - `inflateRawSync` from `node:zlib` with `maxOutputLength` throws "Memory
-    limit exceeded" in `workerd` for output within the limit: it grows its
-    buffer 64 KiB at a time. The converter now gives it 64 KiB of room and
-    measures the output against the limit itself;
-  - a Worker bundle picks Turndown's browser build, which needs
-    `DOMParser`. The converter now gives Turndown a tree parsed by domino,
-    as Turndown parses it in Node;
-  - a crop decodes at most 2048 × 2048 pixels and image data no larger than
-    that of an 8-bit RGBA image of that size, so it fits a Worker; the
-    decoder is never given an embedded color profile (ADR-031).
-- **The converter's time grows with its input.** Synthetic exports of 1,
-  2 and 4 MB of HTML first took 2.7, 7.8 and 28 seconds in Node, and in a Cloudflare remote preview 1 MB took 17
-  seconds and 2 MB exceeded the Worker's resources. Four steps grew with the
-  square of the document: selectors over the body (css-select checks that no
-  context holds another), cheerio's `contents()` over many elements,
-  Turndown's joining of each block to all the text before it, and GFM's
-  literal autolinks, which look up each paragraph's position among all the
-  blocks. The converter now walks the tree itself, gives Turndown the body's
-  blocks in sections, and finds autolinks block by block, with output
-  unchanged byte for byte: 1, 2, 4 and 8 MB take 1.3, 2.5, 5.3 and 11
-  seconds in Node, and 1 and 2 MB take 6 and 14 seconds in the remote
-  preview, byte for byte as Node converts them. At 4 MB the Worker first
-  exceeded its 128 MB of memory: a cheerio tree, a domino tree and the
-  Markdown's syntax tree each take tens of megabytes. Each is now built
-  after the one before can be collected, and the parse that looks for code
-  fences is skipped when no line is one; 4 MB then stops at the remote
-  preview's CPU time instead, which a deployed Worker can raise to five
-  minutes. The largest real document is 158 KB of Markdown, a tenth of what
-  the 2 MB export makes.
-- **A document's whole way through the publish is a few seconds,** most of
-  it Drive's export.
-
-**The renderer runs in a Worker.** The platform's and Starlight's Markdown
-plugins, run per document in `workerd` on each document's own Markdown,
-rendered all 415 pages in about 4 seconds, 4 to 6 ms each at the median.
-Against the content of the pages the build makes:
-
-- 257 identical, about 100 of them except the image tags Astro's image
-  pipeline rewrites;
-- 153 differing only by a platform component around the body: the frames
-  of 35 videos, 17 spreadsheets and 5 PDFs, which contain the body whole,
-  and the listings of 96 folder pages, which become lists drawn for the
-  reader;
-- 3 differing by Expressive Code's frames around code blocks, which the
-  spike left out;
-- 2 with no built page at their address to compare.
-
-It needed a stub for the virtual module Astro's Cloudflare adapter gives
-Prism, which the site does not use.
-
-**One shell serves every page.** With the navigation, the contents, the main
-column and the head metadata taken out, all 413 pages compared, folder
-pages among them, left one template of about 14 KB, apart from optional
-head tags by kind of source. The navigation is 157 KB of an average 199 KB
-page.
-
-**Starlight cannot render from R2.** Starlight 0.41's routes and sidebar
-read only the build-time, file-based `docs` collection. `<StarlightPage>`
-can wrap other content with a sidebar of its own, but still only in a build,
-so no page is rendered per request from R2.
-
-**One bucket serves AI Search.** An instance over a bucket laid out by
-document, with 60 documents of which 10 in a second class:
-
-- indexed only `md/`: HTML, images, the manifest and a Markdown file outside
-  `md/` were not;
-- with the first class as its filter, returned none of the second class's
-  documents; with both, found them;
-- found an edit 38 seconds after its object was written and a sync started;
-- dropped a deleted document from its results about 7 minutes after;
-- took about 25 minutes to index the 60 documents the first time, retrying
-  files refused as `vectorize_rate_limited`.
+A spike on 2026-12-02 ran this design against one deployment's real
+content, about 300 documents, and deleted every copy afterwards. The
+converter and the renderer ran in `workerd` byte for byte as in Node, a
+document's way through the publish took a few seconds, most of it Drive's
+export, and one shell of about 14 KB served every page. Starlight cannot
+render a page from R2 per request, which is why parts are rendered at
+publish. One AI Search instance over the bucket indexed only `md/`, kept
+classes apart by its filter, found an edit within a minute of its sync,
+and took about 25 minutes to index 60 documents the first time. The
+converter changes the spike called for (the ZIP reader's room, Turndown's
+tree, the crop's limits, and time that grows with the input) landed in
+slice 1.
 
 ### What was not chosen
 
@@ -1332,130 +1150,18 @@ For a project in the store mode; a Git project keeps what it has.
 
 ### Follow-up
 
-- **Before slice 3:** check that renaming a Google Doc changes its
-  modification time, which the quiet period per document relies on; if it
-  does not, the plan also compares names.
-- **Settled in slices 3 and 4, with tests that would fail if they were
-  wrong:**
-  - a limit per client in front of a public deployment's daily search cap;
-  - another environment rendering again after a new version, through "Sync
-    now" from its deploy;
-  - the credential the shadow publisher needs to read the Git manifest
-    during a migration, and its removal after the switch.
-- **Slices, each one reviewable:**
-  1. The converter runs in `workerd`: the ZIP reader's room, the Turndown
-     tree and the crop's limits, with a `workerd` test of the HTML-export
-     converter, the ZIP reader and the crop against Node's output, hostile
-     archives included. Then, before slice 3, the converter's time made to
-     grow with its input, and the largest export a Worker converts measured.
-  2. The store, `@ctcstack/ctcdocs-sync/store`: the layout, the bucket and its
-     read-only wrapper, the pointer and a manifest's store index, the
-     publish's writes and commit, the check and repair of `md/`, and garbage
-     collection; the archive, its `content` commands and the unreleased
-     `deployment.contentBucket` go.
-  3. The publisher, in four parts:
-     1. the manifest's and the map's schemas, classes named by rules, the
-        readers the deployed configuration gives them, and the check step;
-     2. the plan and its reconciliation with Drive, off the file system, so
-        the Workflow runs them against the store: one planning function the
-        sync and the publisher share, each giving it the facts it reads, and
-        the confirm step; the quiet period per document follows once the
-        check before slice 3 is done;
-     3. the publisher, in four parts of its own:
-        1. one document's conversion, from Drive's export to its text,
-           files and facts, which the sync and the publisher share, with
-           its layout in the store, tested in `workerd`;
-        2. the publisher Worker and its Workflow, and a bucket name per
-           environment, in two pull requests: first the assembly of the
-           manifest, the map and `md/` from the plan and the converted
-           documents, a pure function with the readers rules the sync
-           uses, tested in Node and `workerd`; then the Worker, the
-           Workflow, the mode and the bucket in the configuration, and a
-           whole publish run locally;
-        3. the probe in the publisher of a store project, which starts its
-           Workflow; a Git project's probe stays in its directory Worker.
-           Starting the GitHub sync as well while a project migrates comes
-           with the move, in slice 6, where it is needed;
-        4. the platform's port of the secret scan rules, in the Workflow's
-           step that publishes a document, before the bucket is indexed;
-     4. the index: the publisher binds the AI Search instance over the
-        bucket, a run that committed starts its sync, and the probe starts
-        a sync a run owes. MCP over the bucket needs the site Worker to
-        read the store's map, so it moves to slice 4 with the removal of
-        the site Worker's copy to R2.
+Every slice of this record has landed. Still open:
 
-     Nothing is deployed for slices 3 to 5: they are tested in `workerd`
-     with a local bucket, and deployed once when slice 5 is done.
-
-  4. The renderer and the shell, in five parts:
-     1. the renderer, in two pull requests: first the renderer itself,
-        compared with the build in CI and run in `workerd`; then its place
-        in the publish: the `html/` objects, the manifest's parts, links by
-        the rules, and every document rendered again from `text/` when the
-        renderer changes;
-     2. the shell: pages assembled by the site Worker from the pointer and
-        the map, with each request decided, and the frames of PDFs,
-        spreadsheets and recordings drawn from the map's facts;
-     3. navigation and listings per reader, folder pages among them, in
-        four pull requests: the sidebar and the previous and next links;
-        folder pages, their addresses and the trail's links to them;
-        `llms.txt`; the home page's lists and the full index. All four
-        are in;
-     4. search through AI Search, in two pull requests: first MCP over
-        the bucket with the site Worker's copy to R2 removed, which is in;
-        then the site's search through AI Search with its limits, in
-        place of Pagefind. Both are in;
-     5. how the local site reads the bucket, with the browser and
-        accessibility suites run against the store's pages and search, in
-        two pull requests: first the store suite in CI over a local bucket
-        the publisher fills; then the developer's local site over the
-        environment's bucket through a remote binding. Both are in.
-  5. Content health and the reports from the bucket, after each publish and
-     daily, with the probe's age, and the Workflow's record of each publish
-     in D1 (its step 7), in three pull requests:
-     1. the publish record and the probe's age, read by the site Worker
-        through the publisher's service binding;
-     2. the reports: the publisher writes the title report and the sync
-        report into `reports/` after every run (step 8), in two pull
-        requests: first the step, the title report and the sync report's
-        summary, unpublished list and ignored folders; then its notes,
-        which need each page's body. Both are in;
-     3. the pages: their bodies become functions the build and the
-        publisher share, so the Git page stays as it is and the publisher
-        writes the same HTML to `reports/`, which the site Worker places
-        in a shell for admins only; each reads without script. In three
-        pull requests: content health's body as a function, then the
-        access review's, then the publisher's pages, the store build's
-        shells and the Worker's admins-only route, the last in two: the
-        publisher's pages, then the shells and the route. All are in;
-  6. A project's move to the store, for a project that chooses it, in
-     parts:
-     1. the manifest seeded from Git and checked, with the store suite
-        publishing the fixture from its Git manifest, which is in;
-     2. the comparison of what both pipelines publish while they run side
-        by side, `ctcdocs-compare-store`, which CI runs over the fixture,
-        which is in;
-     3. the moving environment: a Git project's environment other than
-        production in the store, built as a store build for it, which is
-        in; then the checks of its store site Worker's and publisher's
-        Wrangler files, the site's in the one `wrangler.jsonc`, where the
-        environment names its own `main`, which are in; then its deploy
-        in the platform's deploy workflow, which is in. Its publisher's
-        probe starts its own Workflow, and production's goes on starting
-        the GitHub sync, so no probe starts both;
-     4. the switch, then a repository without content or its history, and
-        the GitHub App and the federated login removed from that project.
-
-     The Git mode stays for every project that does not move.
-- **Now, in each deployment:** check each AI Search instance's sync interval
+- **The quiet period per document:** first check that renaming a Google
+  Doc changes its modification time; if it does not, the plan also
+  compares names. Until then the probe keeps the quiet period over the
+  whole Drive.
+- **In each deployment:** check each AI Search instance's sync interval
   and set it to 15 minutes, as ADR-041 says.
 - **Measure** the time a page takes with its bucket read, the number of
   classes, and the cost of AI Search with people searching too, after a
   month.
-- **As the slices land:** mark ADR-002 and ADR-009 superseded, ADR-003,
-  ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise the bodies of
-  ADR-040, ADR-050, ADR-056 and ADR-057, which carry their amendment notes
-  already; update `AGENTS.md`, `README.md`,
-  `docs/DEPLOYMENT.md`, `docs/OPERATIONS.md`, `docs/NEW_PROJECT.md`,
-  `docs/CONFIGURATION.md`, `docs/CLOUDFLARE_SETUP.md` and
-  `docs/LOCAL_DEVELOPMENT.md`.
+- **Mark the records this one changes:** ADR-002 and ADR-009 superseded,
+  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise the
+  bodies of ADR-040, ADR-050, ADR-056 and ADR-057, which carry their
+  amendment notes already.
