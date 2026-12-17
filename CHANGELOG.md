@@ -2,7 +2,24 @@
 
 All three packages share a version and are released together.
 
-## Unreleased
+## 0.36.0
+
+### Added
+
+- **Drive can decide who reads (ADR-059).** A store project may set
+  `"access": { "source": "drive" }` instead of folder rules: each person
+  reads what Drive lets them open, asked as them with their own
+  `drive.metadata.readonly` grant, and no one, administrators included,
+  reads what Drive does not open to them. Each document is a class of its
+  own. The Worker keeps each reader's refresh token and Drive set encrypted
+  in KV, serves the set and refreshes it in the background about every half
+  hour, uses it for a day while Drive cannot be reached, and asks again at
+  sign-in, on a page that needs a document not yet checked, and from the
+  recheck button on the not-found page. An assistant through the MCP server
+  reads as its person. The publisher's directory refresh deletes the tokens
+  and sets of people who left. Setting it up: the sign-in project enables
+  the Drive API and the scope, and the Admin console trusts the client
+  ([Google Workspace setup](docs/GOOGLE_WORKSPACE_SETUP.md#when-drive-decides-who-reads)).
 
 ### Removed
 
