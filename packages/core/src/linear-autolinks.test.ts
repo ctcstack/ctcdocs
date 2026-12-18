@@ -86,6 +86,46 @@ describe('linearAutolinkLiterals', () => {
     expect(JSON.stringify(tree.children.at(-1))).toContain('"type":"link"');
   });
 
+  it('replaces the transform of another copy of the autolink extension', () => {
+    // What two installed versions of `mdast-util-gfm-autolink-literal` give:
+    // remark-gfm registers a transform that is not this package's copy.
+    const seen: string[] = [];
+    const original = (tree: Root): undefined => {
+      seen.push(tree.type);
+      return undefined;
+    };
+    const copy = {
+      enter: { literalAutolink: () => undefined },
+      transforms: [original],
+    };
+    const processor = unified().use(remarkParse);
+    processor.data('fromMarkdownExtensions', [
+      [{ transforms: [() => undefined] }, copy],
+    ]);
+    processor.use(linearAutolinkLiterals).freeze();
+    expect(copy.transforms).toHaveLength(1);
+    expect(copy.transforms[0]).not.toBe(original);
+    // The replacement runs the original on each block, not on the root.
+    const tree: Root = {
+      type: 'root',
+      children: [
+        { type: 'paragraph', children: [{ type: 'text', value: 'x' }] },
+      ],
+    };
+    copy.transforms[0]?.(tree);
+    expect(seen).toEqual(['paragraph']);
+  });
+
+  it('fails when the autolink extension holds other than one transform', () => {
+    const processor = unified().use(remarkParse);
+    processor.data('fromMarkdownExtensions', [
+      { enter: { literalAutolink: () => undefined }, transforms: [] },
+    ]);
+    expect(() => processor.use(linearAutolinkLiterals).freeze()).toThrow(
+      /one transform, found 0/u,
+    );
+  });
+
   it('fails without the remark-gfm transform to replace', () => {
     expect(() =>
       unified().use(remarkParse).use(linearAutolinkLiterals).freeze(),
