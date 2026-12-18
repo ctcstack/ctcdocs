@@ -10,6 +10,8 @@
 - Amended by [ADR-059](059-a-reader-reads-the-documents-google-drive-lets-them-read.md) in a project that takes its access from Drive:
   each document is a class of its own, and the caches kept per set of
   classes are bounded
+- Amended by [ADR-060](060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md): a publish writes the facts to
+  `facts/` and renders a document again when a fact it names changes
 - Date: 2026-12-07
 - Owners: CTCStack
 - Supersedes, as the slices that build it land, and for a project in the

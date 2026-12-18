@@ -113,5 +113,7 @@ Rejected
 - ADR-059: a reader reads the documents Google Drive lets them read.
   Supersedes ADR-039, ADR-045 and ADR-053 in part and amends ADR-038 and
   ADR-041, in a store project that takes its access from Drive.
+- ADR-060: company facts are kept in one sheet and filled in at publish.
+  Amends ADR-024, ADR-044, ADR-046 and ADR-053, in a store project.
 
 Create a new ADR by copying `000-template.md`.

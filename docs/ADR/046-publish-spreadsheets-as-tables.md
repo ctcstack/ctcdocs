@@ -1,6 +1,8 @@
 # ADR-046: Publish spreadsheets as tables
 
 - Status: Accepted
+- Amended by [ADR-060](060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md): one spreadsheet a project names
+  is also the source of its facts
 - Date: 2026-10-08
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-025 in part: spreadsheets are no longer listed as files the

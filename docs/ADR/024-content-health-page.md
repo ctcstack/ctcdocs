@@ -4,7 +4,9 @@
   [ADR-037](037-rank-the-content-health-page-by-priority.md), under which the
   page is ordered by priority rather than by severity; and by
   [ADR-039](039-open-a-folder-only-to-the-google-groups-its-rule-names.md), under which
-  the page is read by admins only and lists folders without a rule
+  the page is read by admins only and lists folders without a rule.
+  Amended by [ADR-060](060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md): the page lists what goes wrong
+  with the project's facts
 - Date: 2026-09-27
 - Owners: CTCDocs maintainers
 - Supersedes: none
