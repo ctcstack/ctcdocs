@@ -14,9 +14,12 @@ import {
 
 /*
  * Tables are written without padding: one long cell would otherwise pad every
- * row of its column, and an assistant would read the spaces (ADR-046).
+ * row of its column, and an assistant would read the spaces (ADR-046). A step
+ * that rewrites a document's text before it is projected, as filling in its
+ * facts does (ADR-060), uses this one too, so the two never write the same
+ * tree differently.
  */
-const processor = unified()
+export const publishedMarkdownProcessor = unified()
   .use(remarkParse)
   .use(remarkGfm, { tablePipeAlign: false })
   .use(linearAutolinkLiterals)
@@ -167,7 +170,7 @@ function projectBody(
   stableSlugs: ReadonlySet<string>,
   permanentLinks: Readonly<Record<string, string>>,
 ): string {
-  const tree = processor.parse(body) as Root;
+  const tree = publishedMarkdownProcessor.parse(body) as Root;
   splitLongTables(tree);
   walk(tree, (node) => {
     if (node.type === 'link') {
@@ -195,7 +198,7 @@ function projectBody(
     }
   });
 
-  return processor.stringify(tree).trimEnd();
+  return publishedMarkdownProcessor.stringify(tree).trimEnd();
 }
 
 function cleanBody(body: string, ownershipHeader: string): string {

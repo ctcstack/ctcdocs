@@ -1,0 +1,133 @@
+import fc from 'fast-check';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { describe, expect, it } from 'vitest';
+
+import { fillFacts } from './fill-facts.js';
+
+const VALUES = new Map<string, string | null>([
+  ['shipping.free_from', '100 €'],
+  ['shop.closed', null],
+  ['shop.note', '*bold* [x](javascript:alert(1)) <b>'],
+]);
+
+describe('fillFacts', () => {
+  it('fills links and placeholders, and keeps what has no value', () => {
+    const markdown = [
+      'Free from [**95** €](#fact:shipping.free_from), or {fact:shipping.free\\_from}.',
+      '',
+      '[old](#fact:shop.closed), {fact:shop.closed}, [x](#fact:shop.gone) and {fact:shop.gone}.',
+      '',
+      'See [the {fact:shipping.free_from} offer](https://shop.test/).',
+      '',
+      '`{fact:shipping.free_from}` and [code](#fact:Not.A.Key) {fact:shop}',
+      '',
+      '```',
+      '{fact:shipping.free_from}',
+      '```',
+    ].join('\n');
+
+    const filled = fillFacts(markdown, VALUES);
+
+    expect(filled.markdown).toBe(
+      [
+        'Free from [100 €](#fact:shipping.free_from), or [100 €](#fact:shipping.free_from).',
+        '',
+        '[old](#fact:shop.closed), {fact:shop.closed}, [x](#fact:shop.gone) and {fact:shop.gone}.',
+        '',
+        'See [the 100 € offer](https://shop.test/).',
+        '',
+        '`{fact:shipping.free_from}` and [code](#fact:Not.A.Key) {fact:shop}',
+        '',
+        '```',
+        '{fact:shipping.free_from}',
+        '```',
+        '',
+      ].join('\n'),
+    );
+    expect(filled.references).toEqual([
+      { key: 'shipping.free_from', form: 'link', text: '95 €' },
+      { key: 'shipping.free_from', form: 'placeholder' },
+      { key: 'shop.closed', form: 'link', text: 'old' },
+      { key: 'shop.closed', form: 'placeholder' },
+      { key: 'shop.gone', form: 'link', text: 'x' },
+      { key: 'shop.gone', form: 'placeholder' },
+      { key: 'shipping.free_from', form: 'placeholder' },
+    ]);
+    expect(filled.malformed).toEqual(['#fact:Not.A.Key', '{fact:shop}']);
+  });
+
+  it('writes a value as text, never as markup', () => {
+    const tree = unified()
+      .use(remarkParse)
+      .parse(
+        fillFacts(
+          '{fact:shop.note}\n\n[See {fact:shop.note}](https://a.test)',
+          VALUES,
+        ).markdown,
+      );
+
+    expect(tree.children).toMatchObject([
+      {
+        type: 'paragraph',
+        children: [
+          {
+            type: 'link',
+            url: '#fact:shop.note',
+            children: [{ type: 'text', value: VALUES.get('shop.note') }],
+          },
+        ],
+      },
+      {
+        type: 'paragraph',
+        children: [
+          {
+            type: 'link',
+            url: 'https://a.test',
+            children: [
+              { type: 'text', value: `See ${VALUES.get('shop.note')}` },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('returns the input itself when it fills nothing', () => {
+    const markdown = 'No facts,  *here*:\n\n| a | b |\n|---|---|\n';
+
+    expect(fillFacts(markdown, VALUES).markdown).toBe(markdown);
+    expect(fillFacts('{fact:shop.gone}', VALUES).markdown).toBe(
+      '{fact:shop.gone}',
+    );
+    expect(fillFacts('[95 €](#fact:shipping.free_from)', undefined)).toEqual({
+      markdown: '[95 €](#fact:shipping.free_from)',
+      references: [{ key: 'shipping.free_from', form: 'link', text: '95 €' }],
+      malformed: [],
+    });
+  });
+
+  it('fills a filled text to the same text', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.oneof(
+            fc.constantFrom(
+              '{fact:shipping.free_from}',
+              '[a](#fact:shop.note)',
+              '{fact:shop.closed}',
+              ' ',
+              '\n\n',
+            ),
+            fc.stringMatching(/^[a-z ]{0,8}$/u),
+          ),
+          { maxLength: 12 },
+        ),
+        (parts) => {
+          const once = fillFacts(parts.join(''), VALUES).markdown;
+          expect(fillFacts(once, VALUES).markdown).toBe(once);
+        },
+      ),
+    );
+  });
+});

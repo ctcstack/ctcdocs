@@ -1,6 +1,8 @@
 # ADR-044: Assistants list a folder and recent changes, and narrow a search
 
 - Status: Accepted
+- Amended by [ADR-060](060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md): a fifth tool, `facts`, reads the
+  project's facts
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-042 in part: the MCP server serves four

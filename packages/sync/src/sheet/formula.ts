@@ -208,6 +208,21 @@ export function formulaIdentifiers(formula: string): string[] {
     .map((match) => match[0]);
 }
 
+/** A function a formula calls: a name `(` follows, outside a reference. */
+const FUNCTION = /(?<![\p{L}\p{N}_.$'\]!\\])[\p{L}_][\p{L}\p{N}_.]*(?=\s*\()/gu;
+
+/**
+ * The functions a formula calls, outside its strings and quoted sheet names,
+ * upper-cased, in the order it writes them. A workbook stores a function
+ * newer than its format as `_xlfn.NAME`; the prefix is dropped.
+ */
+export function formulaFunctions(formula: string): string[] {
+  const spans = literalSpans(formula, true);
+  return [...formula.matchAll(FUNCTION)]
+    .filter((match) => !within(spans, match.index))
+    .map((match) => match[0].toUpperCase().replace(/^_XLFN\./u, ''));
+}
+
 /** Every reference in a formula, in the order it writes them. */
 export function formulaReferences(formula: string): FormulaReference[] {
   const strings = literalSpans(formula);
