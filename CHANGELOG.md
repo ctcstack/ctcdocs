@@ -2,6 +2,19 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **A project whose install holds two versions of
+  `mdast-util-gfm-autolink-literal` converts its documents again.** The core
+  pinned 2.0.1 and found `remark-gfm`'s autolink transform by comparing it
+  with its own copy; where `mdast-util-gfm` resolved a later 2.x, nothing
+  matched and every document failed with "Expected one GFM autolink transform
+  to replace, found 0". The transform is now found by the extension that
+  handles the `literalAutolink` token, and the core no longer depends on that
+  package. A project that added an override for it can drop it.
+
 ## 0.36.2
 
 ### Changed
