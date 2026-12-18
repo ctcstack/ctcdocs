@@ -220,7 +220,9 @@ export function formulaFunctions(formula: string): string[] {
   const spans = literalSpans(formula, true);
   return [...formula.matchAll(FUNCTION)]
     .filter((match) => !within(spans, match.index))
-    .map((match) => match[0].toUpperCase().replace(/^_XLFN\./u, ''));
+    .map((match) =>
+      match[0].toUpperCase().replace(/^_XLFN\.(?:_XLWS\.)?/u, ''),
+    );
 }
 
 /** Every reference in a formula, in the order it writes them. */

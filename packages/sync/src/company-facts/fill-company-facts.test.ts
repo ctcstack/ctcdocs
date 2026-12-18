@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 
-import { fillFacts } from './fill-facts.js';
+import { fillCompanyFacts } from './fill-company-facts.js';
 
 const VALUES = new Map<string, string | null>([
   ['shipping.free_from', '100 €'],
@@ -11,7 +11,7 @@ const VALUES = new Map<string, string | null>([
   ['shop.note', '*bold* [x](javascript:alert(1)) <b>'],
 ]);
 
-describe('fillFacts', () => {
+describe('fillCompanyFacts', () => {
   it('fills links and placeholders, and keeps what has no value', () => {
     const markdown = [
       'Free from [**95** €](#fact:shipping.free_from), or {fact:shipping.free\\_from}.',
@@ -25,9 +25,13 @@ describe('fillFacts', () => {
       '```',
       '{fact:shipping.free_from}',
       '```',
+      '',
+      '[{fact:shop.note} ok](#fact:shop.gone)',
+      '',
+      '<table><tr><td rowspan="2"><a href="#fact:shipping.free_from">95 €</a></td><td>{fact:shop.note} <code>{fact:shop.note}</code></td></tr></table>',
     ].join('\n');
 
-    const filled = fillFacts(markdown, VALUES);
+    const filled = fillCompanyFacts(markdown, VALUES);
 
     expect(filled.markdown).toBe(
       [
@@ -43,6 +47,10 @@ describe('fillFacts', () => {
         '{fact:shipping.free_from}',
         '```',
         '',
+        '[\\*bold\\* \\[x\\](javascript:alert(1)) \\<b> ok](#fact:shop.gone)',
+        '',
+        '<table><tbody><tr><td rowspan="2"><a href="#fact:shipping.free_from">100 €</a></td><td><a href="#fact:shop.note">*bold* [x](javascript:alert(1)) &lt;b&gt;</a> <code>{fact:shop.note}</code></td></tr></tbody></table>',
+        '',
       ].join('\n'),
     );
     expect(filled.references).toEqual([
@@ -53,6 +61,10 @@ describe('fillFacts', () => {
       { key: 'shop.gone', form: 'link', text: 'x' },
       { key: 'shop.gone', form: 'placeholder' },
       { key: 'shipping.free_from', form: 'placeholder' },
+      { key: 'shop.gone', form: 'link', text: '{fact:shop.note} ok' },
+      { key: 'shop.note', form: 'placeholder' },
+      { key: 'shipping.free_from', form: 'link', text: '95 €' },
+      { key: 'shop.note', form: 'placeholder' },
     ]);
     expect(filled.malformed).toEqual(['#fact:Not.A.Key', '{fact:shop}']);
   });
@@ -61,7 +73,7 @@ describe('fillFacts', () => {
     const tree = unified()
       .use(remarkParse)
       .parse(
-        fillFacts(
+        fillCompanyFacts(
           '{fact:shop.note}\n\n[See {fact:shop.note}](https://a.test)',
           VALUES,
         ).markdown,
@@ -96,11 +108,13 @@ describe('fillFacts', () => {
   it('returns the input itself when it fills nothing', () => {
     const markdown = 'No facts,  *here*:\n\n| a | b |\n|---|---|\n';
 
-    expect(fillFacts(markdown, VALUES).markdown).toBe(markdown);
-    expect(fillFacts('{fact:shop.gone}', VALUES).markdown).toBe(
+    expect(fillCompanyFacts(markdown, VALUES).markdown).toBe(markdown);
+    expect(fillCompanyFacts('{fact:shop.gone}', VALUES).markdown).toBe(
       '{fact:shop.gone}',
     );
-    expect(fillFacts('[95 €](#fact:shipping.free_from)', undefined)).toEqual({
+    expect(
+      fillCompanyFacts('[95 €](#fact:shipping.free_from)', undefined),
+    ).toEqual({
       markdown: '[95 €](#fact:shipping.free_from)',
       references: [{ key: 'shipping.free_from', form: 'link', text: '95 €' }],
       malformed: [],
@@ -124,8 +138,8 @@ describe('fillFacts', () => {
           { maxLength: 12 },
         ),
         (parts) => {
-          const once = fillFacts(parts.join(''), VALUES).markdown;
-          expect(fillFacts(once, VALUES).markdown).toBe(once);
+          const once = fillCompanyFacts(parts.join(''), VALUES).markdown;
+          expect(fillCompanyFacts(once, VALUES).markdown).toBe(once);
         },
       ),
     );

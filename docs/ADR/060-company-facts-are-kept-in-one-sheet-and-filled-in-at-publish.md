@@ -70,11 +70,13 @@ Sheet, gives no facts.
 - **Hidden is not a fact.** A hidden tab, row or column is left off the page
   (ADR-046) and out of the facts, by the same rule.
 - **A key** is lowercase letters, digits and `_`, in two or more parts
-  joined by `.`: `shipping.spain.free_from`. A key is unique across tabs;
-  renaming a tab changes no key.
+  joined by `.`: `shipping.spain.free_from`. No part is `www`, which
+  Markdown would read in `{fact:<key>}` as the start of a web address. A
+  key is unique across tabs; renaming a tab changes no key.
 - **A value** is the cell as the sheet shows it, on one line, at most 500
-  characters, in the documents' language. An empty value says the fact has
-  no value now.
+  characters, in the documents' language. A merged cell's value counts
+  for every row it covers, as the sheet shows it. An empty value says the
+  fact has no value now.
 - **A type** is `text`, the default, `url` (an `http` or `https` address),
   `email` or `iban` (checked by its check digits). It checks the value and
   tells other readers of the facts what the value is.
@@ -107,8 +109,9 @@ A publish that sees the sheet change reads its facts and checks them.
 - `{fact:<key>}` typed in the text, which shows the key in Drive, never a
   stale value.
 
-References are found in the parsed Markdown: in links and in text, never in
-code, where the syntax is shown rather than used. A reference inside
+References are found in the parsed Markdown: in links, in text and in the
+HTML a complex table is written as, never in code, where the syntax is
+shown rather than used. A reference inside
 another link's text gives that text the value. The sheet's own page is
 published as it is.
 

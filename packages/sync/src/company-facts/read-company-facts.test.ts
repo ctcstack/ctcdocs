@@ -5,21 +5,21 @@ import {
   createXlsxFixture,
   type XlsxFixture,
 } from '../test-support/create-xlsx-fixture.js';
-import { type Fact, readFacts } from './read-facts.js';
+import { type CompanyFact, readCompanyFacts } from './read-company-facts.js';
 
-function read(fixture: XlsxFixture, previous: readonly Fact[] = []) {
-  return readFacts(
+function read(fixture: XlsxFixture, previous: readonly CompanyFact[] = []) {
+  return readCompanyFacts(
     readXlsx(createXlsxFixture(fixture)),
     new Map(previous.map((fact) => [fact.key, fact])),
   );
 }
 
-const PREVIOUS: Fact[] = [
+const PREVIOUS: CompanyFact[] = [
   { key: 'shop.hours', value: '10–20', type: 'text', section: 'Shop' },
   { key: 'shop.site', value: 'https://a.test', type: 'url', section: 'Shop' },
 ];
 
-describe('readFacts', () => {
+describe('readCompanyFacts', () => {
   it('reads each visible tab under its header and leaves hidden ones out', () => {
     const { facts, problems } = read({
       sheets: [
@@ -41,7 +41,11 @@ describe('readFacts', () => {
             A4: 'shipping.hidden',
             B4: 'not a fact',
             E5: 'only a column facts do not read',
+            A6: 'shipping.days.weekday',
+            B6: 'Mon–Sat',
+            A7: 'shipping.days.weekend',
           },
+          merges: ['B6:B8'],
         },
         {
           name: 'Shop',
@@ -64,6 +68,18 @@ describe('readFacts', () => {
 
     expect(problems).toEqual([]);
     expect(facts).toEqual([
+      {
+        key: 'shipping.days.weekday',
+        value: 'Mon–Sat',
+        type: 'text',
+        section: 'Shipping',
+      },
+      {
+        key: 'shipping.days.weekend',
+        value: 'Mon–Sat',
+        type: 'text',
+        section: 'Shipping',
+      },
       {
         key: 'shipping.pickup.hold',
         value: null,
@@ -161,6 +177,13 @@ describe('readFacts', () => {
               },
               A14: 'shop.emoji',
               B14: '😀'.repeat(500),
+              A15: 'shop.www.home',
+              B15: 'x',
+              A16: 'shop.contact',
+              B16: 'mailto:info@shop.test',
+              C16: 'email',
+              A17: 'shop.sale',
+              B17: { value: '', formula: 'IF(TODAY()>1,"","Sale")' },
             },
           },
         ],
@@ -193,6 +216,9 @@ describe('readFacts', () => {
           [10, undefined, 'no_key'],
           [11, 'shop.twice', 'repeated_key'],
           [12, 'shop.twice', 'repeated_key'],
+          [15, 'shop.www.home', 'malformed_key'],
+          [16, 'shop.contact', 'wrong_type'],
+          [17, 'shop.sale', 'volatile'],
         ] as const
       ).map(([row, key, reason]) => ({
         kind: 'row',

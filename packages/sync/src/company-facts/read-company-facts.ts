@@ -10,20 +10,30 @@
  * previous facts, sorted by key.
  */
 import { isAllowedLinkUrl } from '../conversion/url-policy.js';
+import { compareText } from '../planning/plan-run.js';
 import { formulaFunctions } from '../sheet/formula.js';
+import { cellKey, SheetGrid } from '../sheet/layout.js';
 import type { SheetCell, WorkbookData } from '../sheet/workbook.js';
 
-/** `shipping.spain.free_from`: two or more parts joined by `.`. */
-export const FACT_KEY = /^[a-z0-9_]+(?:\.[a-z0-9_]+)+$/u;
+const KEY = /^[a-z0-9_]+(?:\.[a-z0-9_]+)+$/u;
 
-const FACT_TYPES = ['text', 'url', 'email', 'iban'] as const;
-type FactType = (typeof FACT_TYPES)[number];
+/**
+ * Whether a key has the shape of one: `delivery.free_from`, two or more parts
+ * of lowercase letters, digits and `_` joined by `.`. No part is `www`, which
+ * Markdown would read in `{fact:<key>}` as the start of a web address.
+ */
+export function isCompanyFactKey(key: string): boolean {
+  return KEY.test(key) && !key.split('.').includes('www');
+}
 
-export interface Fact {
+const COMPANY_FACT_TYPES = ['text', 'url', 'email', 'iban'] as const;
+type CompanyFactType = (typeof COMPANY_FACT_TYPES)[number];
+
+export interface CompanyFact {
   readonly key: string;
   /** As the sheet shows it; `null` when the sheet says it has none now. */
   readonly value: string | null;
-  readonly type: FactType;
+  readonly type: CompanyFactType;
   /** The tab it is on. */
   readonly section: string;
   readonly description?: string;
@@ -39,7 +49,7 @@ type RowReason =
   | 'unknown_type'
   | 'wrong_type';
 
-type FactsProblem =
+type CompanyFactsProblem =
   | {
       readonly kind: 'structure';
       readonly reason: 'cut_short' | 'missing_column' | 'repeated_column';
@@ -55,9 +65,9 @@ type FactsProblem =
       readonly reason: RowReason;
     };
 
-export interface FactsReading {
-  readonly facts: readonly Fact[];
-  readonly problems: readonly FactsProblem[];
+export interface CompanyFactsReading {
+  readonly facts: readonly CompanyFact[];
+  readonly problems: readonly CompanyFactsProblem[];
 }
 
 const MAX_VALUE_CHARACTERS = 500;
@@ -66,11 +76,8 @@ type Column = (typeof COLUMNS)[number];
 /** Functions whose result changes at every export. */
 const VOLATILE = new Set(['NOW', 'TODAY', 'RAND', 'RANDBETWEEN', 'RANDARRAY']);
 
-function ascending(left: Fact, right: Fact): number {
-  return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
-}
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+/** An address, with none of the parts a `mailto:` link would read. */
+const EMAIL = /^[^\s@:/?#]+@[^\s@:/?#]+\.[^\s@:/?#]+$/u;
 const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u;
 
 /** ISO 13616: the rearranged IBAN, letters as 10 to 35, is 1 mod 97. */
@@ -91,16 +98,12 @@ function isIban(value: string): boolean {
   return rest === 1;
 }
 
-function ofType(type: FactType, value: string): boolean {
+function ofType(type: CompanyFactType, value: string): boolean {
   switch (type) {
     case 'text':
       return true;
     case 'url':
-      return (
-        isAllowedLinkUrl(value) &&
-        /^https?:\/\//iu.test(value) &&
-        URL.canParse(value)
-      );
+      return isAllowedLinkUrl(value) && /^https?:\/\//iu.test(value);
     case 'email':
       return EMAIL.test(value);
     case 'iban':
@@ -108,25 +111,28 @@ function ofType(type: FactType, value: string): boolean {
   }
 }
 
-function isFactType(value: string): value is FactType {
-  return (FACT_TYPES as readonly string[]).includes(value);
+function isFactType(value: string): value is CompanyFactType {
+  return (COMPANY_FACT_TYPES as readonly string[]).includes(value);
 }
 
 interface Row {
   readonly section: string;
+  /** One-based, as the sheet numbers it. */
   readonly row: number;
   readonly cells: Partial<Record<Column, SheetCell>>;
 }
 
 /**
  * Each section's rows under its header, or the structure's problems. A
- * header names each column it knows once, `Key` and `Value` always.
+ * header names each column it knows once, `Key` and `Value` always. A merged
+ * cell counts for every row it covers, as the sheet shows it; a formula that
+ * shows nothing still counts, so it is checked.
  */
 function rowsOf(workbook: WorkbookData): {
   rows: Row[];
-  problems: FactsProblem[];
+  problems: CompanyFactsProblem[];
 } {
-  const problems: FactsProblem[] = [];
+  const problems: CompanyFactsProblem[] = [];
   if (
     workbook.omittedSheets > 0 ||
     workbook.sheets.some((sheet) => sheet.truncatedAfterRow !== undefined)
@@ -135,16 +141,14 @@ function rowsOf(workbook: WorkbookData): {
   }
   const rows: Row[] = [];
   for (const sheet of workbook.sheets) {
-    const filled = sheet.cells.filter((cell) => cell.text !== '');
-    const first = filled[0];
-    if (first === undefined) {
+    const header = sheet.cells.find((cell) => cell.text !== '')?.row;
+    if (header === undefined) {
       continue;
     }
     const columns = new Map<Column, number>();
-    for (const cell of filled.filter((cell) => cell.row === first.row)) {
-      const label = cell.text.trim().toLowerCase();
-      const name = COLUMNS.find((column) => column === label);
-      if (name === undefined) {
+    for (const cell of sheet.cells) {
+      const name = COLUMNS.find((column) => column === cell.text.toLowerCase());
+      if (cell.row !== header || name === undefined) {
         continue;
       }
       if (columns.has(name)) {
@@ -156,98 +160,100 @@ function rowsOf(workbook: WorkbookData): {
       }
       columns.set(name, cell.column);
     }
-    if (!columns.has('key') || !columns.has('value')) {
+    const value = columns.get('value');
+    if (!columns.has('key') || value === undefined) {
       problems.push({
         kind: 'structure',
         reason: 'missing_column',
         section: sheet.name,
       });
+      continue;
     }
-    const byRow = new Map<number, Row>();
-    for (const cell of filled) {
-      const column = COLUMNS.find((name) => columns.get(name) === cell.column);
-      if (cell.row === first.row || column === undefined) {
-        continue;
+    const grid = new SheetGrid(sheet);
+    // Each row that holds a cell of its own, in order: a key is one.
+    const below = new Set(
+      sheet.cells.filter((cell) => cell.row > header).map((cell) => cell.row),
+    );
+    for (const row of below) {
+      const cells: Row['cells'] = {};
+      for (const [name, column] of columns) {
+        const cell =
+          grid.shown(row, column) ?? grid.cells.get(cellKey(row, column));
+        if (cell !== undefined) {
+          cells[name] = cell;
+        }
       }
-      const row = byRow.get(cell.row) ?? {
-        section: sheet.name,
-        row: cell.row + 1,
-        cells: {},
-      };
-      row.cells[column] = cell;
-      byRow.set(cell.row, row);
+      // A merged value's own cell names its row; the rows it covers need a key.
+      if (cells.key?.text || grid.isAnchor(row, value)) {
+        rows.push({ section: sheet.name, row: row + 1, cells });
+      }
     }
-    rows.push(...byRow.values());
   }
   return { rows, problems };
 }
 
 /** A row's fact, or what keeps it from being one; a row with a key. */
-function factOf(row: Row, key: string): Fact | RowReason {
+function factOf(row: Row, key: string): CompanyFact | RowReason {
   const { value, type, description } = row.cells;
-  if (!FACT_KEY.test(key)) {
+  if (!isCompanyFactKey(key)) {
     return 'malformed_key';
   }
-  const typeName = type?.text.trim().toLowerCase() || 'text';
+  const typeName = type?.text.toLowerCase() || 'text';
   if (!isFactType(typeName)) {
     return 'unknown_type';
   }
-  const fact = {
-    key,
-    value: value?.text ?? null,
-    type: typeName,
-    section: row.section,
-    ...(description ? { description: description.text } : {}),
-  };
-  if (value === undefined) {
-    return fact;
-  }
-  if (value.kind === 'error') {
+  if (value?.kind === 'error') {
     return 'error';
   }
   if (
-    value.formula !== undefined &&
+    value?.formula !== undefined &&
     formulaFunctions(value.formula).some((name) => VOLATILE.has(name))
   ) {
     return 'volatile';
   }
-  if ([...value.text].length > MAX_VALUE_CHARACTERS) {
+  const text = value?.text || null;
+  if (text !== null && [...text].length > MAX_VALUE_CHARACTERS) {
     return 'too_long';
   }
-  if (!ofType(typeName, value.text)) {
+  if (text !== null && !ofType(typeName, text)) {
     return 'wrong_type';
   }
-  return fact;
+  return {
+    key,
+    value: text,
+    type: typeName,
+    section: row.section,
+    ...(description?.text ? { description: description.text } : {}),
+  };
 }
 
 /**
  * The facts a workbook gives, with what kept any of them from it. `previous`
  * is what the last publish had, by key.
  */
-export function readFacts(
+export function readCompanyFacts(
   workbook: WorkbookData,
-  previous: ReadonlyMap<string, Fact> = new Map(),
-): FactsReading {
+  previous: ReadonlyMap<string, CompanyFact> = new Map(),
+): CompanyFactsReading {
+  const sorted = (facts: Iterable<CompanyFact>) =>
+    [...facts].sort((left, right) => compareText(left.key, right.key));
   const { rows, problems } = rowsOf(workbook);
   if (problems.length > 0) {
-    return { facts: [...previous.values()].sort(ascending), problems };
+    return { facts: sorted(previous.values()), problems };
   }
 
-  const keyOf = (row: Row) => row.cells.key?.text.trim() ?? '';
+  const keyOf = (row: Row) => row.cells.key?.text ?? '';
   const counts = new Map<string, number>();
   for (const row of rows) {
     counts.set(keyOf(row), (counts.get(keyOf(row)) ?? 0) + 1);
   }
-  const facts = new Map<string, Fact>();
+  const facts = new Map<string, CompanyFact>();
   for (const row of rows) {
     const key = keyOf(row);
-    if (key === '' && row.cells.value === undefined) {
-      continue;
-    }
     const fact =
       key === ''
         ? 'no_key'
-        : (counts.get(key) ?? 0) > 1 && FACT_KEY.test(key)
+        : (counts.get(key) ?? 0) > 1 && isCompanyFactKey(key)
           ? 'repeated_key'
           : factOf(row, key);
     if (typeof fact !== 'string') {
@@ -266,5 +272,5 @@ export function readFacts(
       facts.set(key, kept);
     }
   }
-  return { facts: [...facts.values()].sort(ascending), problems };
+  return { facts: sorted(facts.values()), problems };
 }
