@@ -258,6 +258,26 @@ jobs:
     secrets: inherit
 ```
 
+`secrets: inherit` passes the caller's secrets only when its repository is in
+the same organization or enterprise as this one; across owners GitHub passes
+nothing, the environments' secrets included, and the deployment stops at its
+first check for want of a machine key. A repository anywhere else keeps the
+secrets in the repository rather than in its environments and names each one
+it passes; the project workflows declare every secret they read, all
+optional:
+
+```yaml
+secrets:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CTCDOCS_MACHINE_KEY: ${{ secrets.CTCDOCS_MACHINE_KEY }}
+```
+
+The environments stay, for their rule that only `main` deploys: a job that
+names an environment waits on its branch rule whoever passed the secrets.
+What is lost is the narrower reach of an environment secret: a repository
+secret can be read by a workflow on any branch of the repository, so only
+people trusted with the deploy token may push branches to it.
+
 A project that publishes production only calls it once. A project that promotes
 through a development host calls it twice and makes the second job `needs:` the
 first, which is what turns development into a gate: a failed development
