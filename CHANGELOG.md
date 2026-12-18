@@ -2,6 +2,19 @@
 
 All three packages share a version and are released together.
 
+## Unreleased
+
+### Fixed
+
+- **A project whose repository is outside the platform's organization can
+  deploy from GitHub.** GitHub passes nothing across owners with
+  `secrets: inherit`, environment secrets included, so its deployment
+  stopped at the first access check without a machine key. The deploy,
+  rollback and sync workflows now declare every secret they read, all
+  optional, so such a project keeps them as repository secrets and passes
+  each by name ([Deployment](docs/DEPLOYMENT.md#environments-are-a-projects-choice)).
+  Callers that inherit are unchanged.
+
 ## 0.36.3
 
 ### Fixed

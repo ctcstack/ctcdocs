@@ -55,6 +55,16 @@ on:
       candidate_sha:
         description: Commit holding the new generated output
         value: ${{ jobs.sync.outputs.candidate_sha }}
+    secrets:
+      # Every secret is optional and declared, so a caller may pass each by
+      # name. A caller in the same organization or enterprise as this
+      # repository passes them with `secrets: inherit`; a caller anywhere else
+      # must name them, since GitHub passes nothing across owners with
+      # `inherit`. Where a job's environment holds a secret of the same name,
+      # GitHub uses the environment's.
+      SYNC_FAILURE_WEBHOOK_URL:
+        description: Webhook told of a failed synchronization
+        required: false
 
 permissions: {}
 

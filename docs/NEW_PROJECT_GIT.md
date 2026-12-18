@@ -535,6 +535,12 @@ After every deployment, an automatic check reads the site with this key.
    | `production-deploy` | `CLOUDFLARE_ACCOUNT_ID`                                                                                                                                                                       | `CLOUDFLARE_API_TOKEN`               |
    | `production-smoke`  | none                                                                                                                                                                                          | `CTCDOCS_MACHINE_KEY`                |
 
+   If the repository is not in the `ctcstack` organization, GitHub passes
+   it no environment secret through `secrets: inherit`: keep the secrets in
+   the repository, and in the workflows below name them instead of
+   inheriting, as [Deployment](DEPLOYMENT.md#environments-are-a-projects-choice)
+   shows.
+
 2. The release commit of the version step 1 installed is row 19:
 
    ```bash

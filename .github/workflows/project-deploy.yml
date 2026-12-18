@@ -51,6 +51,25 @@ on:
         required: false
         type: string
         default: 12.14.0
+    secrets:
+      # Every secret is optional and declared, so a caller may pass each by
+      # name. A caller in the same organization or enterprise as this
+      # repository passes them with `secrets: inherit`; a caller anywhere else
+      # must name them, since GitHub passes nothing across owners with
+      # `inherit`. Where a job's environment holds a secret of the same name,
+      # GitHub uses the environment's.
+      CF_ACCESS_CLIENT_ID:
+        description: Cloudflare Access service token ID, where Access guards the site
+        required: false
+      CF_ACCESS_CLIENT_SECRET:
+        description: Cloudflare Access service token secret, where Access guards the site
+        required: false
+      CLOUDFLARE_API_TOKEN:
+        description: Cloudflare token that deploys the Workers
+        required: false
+      CTCDOCS_MACHINE_KEY:
+        description: Machine key the access checks read the site with
+        required: false
 
 permissions:
   contents: read

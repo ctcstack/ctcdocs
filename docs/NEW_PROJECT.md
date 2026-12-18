@@ -776,6 +776,15 @@ branches**, allow `main` only.
 | `production-deploy` | `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_TOKEN` |
 | `production-smoke`  | none                    | `CTCDOCS_MACHINE_KEY`  |
 
+If the repository is not in the `ctcstack` organization, GitHub passes it no
+environment secret through `secrets: inherit`. Create the environments all
+the same, for their branch rule, but put both secrets under **Settings →
+Secrets and variables → Actions → Repository secrets** and
+`CLOUDFLARE_ACCOUNT_ID` under **Repository variables**. Then, in
+`deploy.yml` and `rollback.yml` below, replace `secrets: inherit` with the
+secrets by name, as [Deployment](DEPLOYMENT.md#environments-are-a-projects-choice)
+shows.
+
 ### E.3 Workflows (row 18)
 
 The release commit of the version C.1 installed is row 18:
