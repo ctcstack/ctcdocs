@@ -11,7 +11,7 @@ import { BASE, item, T1 } from '../test-support/store-plan-fixture.js';
 import type { DriveItem } from '../google/drive-types.js';
 import { classId } from '../store/access.js';
 import { sha256Hex } from '../store/canonical.js';
-import { htmlKey } from '../store/layout.js';
+import { factsKey, htmlKey } from '../store/layout.js';
 import { checkPublishedState } from '../store/check.js';
 import { parseStoreMap } from '../store/map.js';
 import {
@@ -679,6 +679,137 @@ describe('assemblePublish with a renderer of parts', () => {
         (entry) => entry.objects.parts,
       ),
     ).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('assemblePublish with company facts', () => {
+  const facts = (value: string) => ({
+    sheet: 'doc-a',
+    object: factsKey(value === '100 €' ? 'a'.repeat(64) : 'b'.repeat(64)),
+    facts: new Map([
+      [
+        'shop.free_from',
+        { key: 'shop.free_from', value, type: 'text' as const, section: 'S' },
+      ],
+    ]),
+  });
+  const run = (
+    previous: PublishedManifest,
+    companyFacts: ReturnType<typeof facts>,
+    bucket?: Map<string, Uint8Array>,
+  ) =>
+    publishRun(
+      {
+        previous,
+        items: BASE,
+        links: LINKS,
+        parts: RENDERED,
+        line: 'Free from {fact:shop.free_from}.\n',
+        companyFacts,
+      },
+      bucket,
+    );
+
+  it('takes the values back from a document once the sheet is out of its reach', async () => {
+    // Beta links nothing, so only what its references show renders it again.
+    const run = (
+      previous: PublishedManifest,
+      items: readonly DriveItem[],
+      bucket?: Map<string, Uint8Array>,
+    ) =>
+      publishRun(
+        {
+          previous,
+          items,
+          parts: RENDERED,
+          line: 'Free from {fact:shop.free_from}.\n',
+          companyFacts: facts('100 €'),
+        },
+        bucket,
+      );
+    const first = await run(EMPTY, BASE);
+    expect((await rendered(first.assembled, 'doc-b')).markdown).toContain(
+      'Free from 100 €.',
+    );
+
+    // Under no rule, the sheet is read by admins alone: not Beta's readers.
+    const moved = await run(
+      first.assembled.manifest,
+      changed(BASE, 'doc-a', { parents: ['root'] }),
+      first.bucket,
+    );
+    const beta = document(moved.assembled.manifest, 'doc-b');
+    expect(moved.read).toContain(beta.objects.text);
+    expect((await rendered(moved.assembled, 'doc-b')).markdown).toContain(
+      'Free from {fact:shop.free_from}.',
+    );
+  });
+
+  it('fills what the link rule shows, and renders again only what changed', async () => {
+    // Alpha is the sheet. Beta may show its address, Gamma may not.
+    const first = await run(EMPTY, facts('100 €'));
+    await expectChecked(first.assembled, ACCESS);
+    const { manifest } = first.assembled;
+    expect(manifest.companyFacts).toEqual({
+      sheet: 'doc-a',
+      object: facts('100 €').object,
+    });
+    expect(manifest.store.objects).toContain(facts('100 €').object);
+    const md = (fileId: string) =>
+      text(
+        first.assembled.md.put.find(
+          (entry) =>
+            entry.metadata.short_id === document(manifest, fileId).shortId,
+        )?.bytes ?? new Uint8Array(),
+      );
+    expect(md('doc-b')).toContain('Free from [100 €](#fact:shop.free_from).');
+    expect((await rendered(first.assembled, 'doc-b')).markdown).toContain(
+      'Free from 100 €.',
+    );
+    for (const unfilled of ['doc-a', 'doc-c']) {
+      expect(md(unfilled)).toContain('Free from {fact:shop.free_from}.');
+      expect((await rendered(first.assembled, unfilled)).markdown).toContain(
+        'Free from {fact:shop.free_from}.',
+      );
+    }
+    expect(document(manifest, 'doc-b').objects.companyFacts?.keys).toEqual([
+      'shop.free_from',
+    ]);
+
+    const second = await run(manifest, facts('90 €'), first.bucket);
+    const beta = document(second.assembled.manifest, 'doc-b');
+    expect(second.read).toEqual([beta.objects.text]);
+    expect(
+      second.assembled.md.put.map((entry) => entry.metadata.short_id),
+    ).toEqual([beta.shortId]);
+    expect((await rendered(second.assembled, 'doc-b')).markdown).toContain(
+      'Free from 90 €.',
+    );
+
+    const third = await run(
+      second.assembled.manifest,
+      facts('90 €'),
+      first.bucket,
+    );
+    expect(third.read).toEqual([]);
+    expect(third.assembled.manifest).toEqual(second.assembled.manifest);
+
+    // A sheet that leaves the site takes its values with it.
+    const gone = await publishRun(
+      {
+        previous: second.assembled.manifest,
+        items: BASE.filter((entry) => entry.id !== 'doc-a'),
+        links: LINKS,
+        parts: RENDERED,
+        line: 'Free from {fact:shop.free_from}.\n',
+        companyFacts: facts('90 €'),
+      },
+      first.bucket,
+    );
+    expect(gone.assembled.manifest.companyFacts).toBeUndefined();
+    expect((await rendered(gone.assembled, 'doc-b')).markdown).toContain(
+      'Free from {fact:shop.free_from}.',
+    );
   });
 });
 

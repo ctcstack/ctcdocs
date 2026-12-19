@@ -12,6 +12,7 @@ export const STORE_PREFIXES = Object.freeze([
   'md/',
   'html/',
   'files/',
+  'facts/',
   'state/',
   'runs/',
   'reports/',
@@ -43,6 +44,7 @@ const KEY_PATTERNS: readonly RegExp[] = [
   /^md\/[0-9a-z]{1,32}\.md$/u,
   /^html\/[0-9a-z]{1,32}\/[0-9a-f]{64}\.html$/u,
   /^files\/[\w-]{1,128}\/[0-9a-f]{64}\.[0-9a-z]{1,10}$/u,
+  /^facts\/[0-9a-f]{64}\.json$/u,
   /^state\/(?:current|seed|(?:manifest|map)-[0-9a-f]{64})\.json$/u,
   /^runs\/[\w-]{1,64}\/[\w-][\w.-]{0,127}$/u,
   /^reports\/[\w-][\w.-]{0,127}$/u,
@@ -87,6 +89,10 @@ export const htmlKey = (shortId: string, hash: string) =>
 export const fileKey = (fileId: string, hash: string, extension: string) =>
   `files/${part(fileId, FILE_ID, 'file ID')}/${part(hash, HASH, 'hash')}.${part(extension, EXTENSION, 'file extension')}`;
 
+/** The project's company facts (ADR-060), by the hash of their bytes. */
+export const factsKey = (hash: string) =>
+  `facts/${part(hash, HASH, 'hash')}.json`;
+
 /** A manifest, by the hash of its bytes. */
 export const manifestKey = (hash: string) =>
   `state/manifest-${part(hash, HASH, 'hash')}.json`;
@@ -107,9 +113,20 @@ export const runKey = (runId: string, name: string) =>
 export const reportKey = (name: string) =>
   `reports/${part(name, NAME, 'report name')}`;
 
-/** A `text/`, `html/` or `files/` key, whose name is its bytes' hash. */
+/**
+ * The prefixes of content objects, each named by its bytes' hash and kept
+ * while a state the pointer knows names it.
+ */
+export const CONTENT_PREFIXES = Object.freeze([
+  'text/',
+  'html/',
+  'files/',
+  'facts/',
+] as const);
+
+/** A content object's key, whose name is its bytes' hash. */
 const CONTENT_KEY =
-  /^(?:text|html|files)\/(?:.*\/)?([0-9a-f]{64})\.[0-9a-z]+$/u;
+  /^(?:text|html|files|facts)\/(?:.*\/)?([0-9a-f]{64})\.[0-9a-z]+$/u;
 
 /** A manifest's key and a map's key. */
 export const MANIFEST_KEY = /^state\/manifest-[0-9a-f]{64}\.json$/u;

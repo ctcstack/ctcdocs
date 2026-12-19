@@ -44,7 +44,7 @@ export function sortedList(item: z.ZodString) {
 }
 
 /** A key of the store layout under `prefix`. */
-export function storeKey(prefix: 'files/' | 'html/' | 'text/') {
+export function storeKey(prefix: 'files/' | 'html/' | 'text/' | 'facts/') {
   return z.string().refine((key) => key.startsWith(prefix) && isStoreKey(key), {
     message: `must be a ${prefix} key of the store layout`,
   });

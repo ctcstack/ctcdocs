@@ -17,6 +17,7 @@
 import { type StoreBucket, StorePreconditionError } from './bucket.js';
 import { canonicalJson, sha256Hex } from './canonical.js';
 import {
+  CONTENT_PREFIXES,
   hashOfContentKey,
   manifestKey,
   mapKey,
@@ -165,7 +166,7 @@ async function checkPlan(
   }
   if (plan.written !== undefined && plan.written.length > 0) {
     const stored = new Set<string>();
-    for (const prefix of ['text/', 'html/', 'files/']) {
+    for (const prefix of CONTENT_PREFIXES) {
       if (plan.written.some((key) => key.startsWith(prefix))) {
         for (const object of await bucket.list(prefix)) {
           stored.add(object.key);

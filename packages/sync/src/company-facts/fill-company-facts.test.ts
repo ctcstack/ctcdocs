@@ -4,11 +4,18 @@ import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 
 import { fillCompanyFacts } from './fill-company-facts.js';
+import type { CompanyFact } from './read-company-facts.js';
 
-const VALUES = new Map<string, string | null>([
-  ['shipping.free_from', '100 €'],
-  ['shop.closed', null],
-  ['shop.note', '*bold* [x](javascript:alert(1)) <b>'],
+const text = (value: string | null) => ({ value, type: 'text' as const });
+
+type Shown = Pick<CompanyFact, 'value' | 'type'>;
+
+const VALUES = new Map<string, Shown>([
+  ['shipping.free_from', text('100 €')],
+  ['shop.closed', text(null)],
+  ['shop.note', text('*bold* [x](javascript:alert(1)) <b>')],
+  ['shop.site', { value: 'https://shop.test/a_b', type: 'url' }],
+  ['shop.mail', { value: 'hi@shop.test', type: 'email' }],
 ]);
 
 describe('fillCompanyFacts', () => {
@@ -86,7 +93,7 @@ describe('fillCompanyFacts', () => {
           {
             type: 'link',
             url: '#fact:shop.note',
-            children: [{ type: 'text', value: VALUES.get('shop.note') }],
+            children: [{ type: 'text', value: VALUES.get('shop.note')?.value }],
           },
         ],
       },
@@ -97,12 +104,36 @@ describe('fillCompanyFacts', () => {
             type: 'link',
             url: 'https://a.test',
             children: [
-              { type: 'text', value: `See ${VALUES.get('shop.note')}` },
+              {
+                type: 'text',
+                value: `See ${VALUES.get('shop.note')?.value}`,
+              },
             ],
           },
         ],
       },
     ]);
+  });
+
+  it('shows a value on the page as text, or a link to its address', () => {
+    const markdown = [
+      '[95 €](#fact:shipping.free_from), {fact:shop.site}, [mail](#fact:shop.mail), [x](#fact:shop.closed)',
+      '',
+      '[See {fact:shop.mail}](https://a.test)',
+      '',
+      '<table><tr><td><a href="#fact:shipping.free_from">95 €</a> {fact:shop.site} <a href="#fact:shop.mail">mail</a></td></tr></table>',
+    ].join('\n');
+
+    expect(fillCompanyFacts(markdown, VALUES, 'page').markdown).toBe(
+      [
+        '100 €, <https://shop.test/a_b>, <hi@shop.test>, [x](#fact:shop.closed)',
+        '',
+        '[See hi@shop.test](https://a.test)',
+        '',
+        '<table><tbody><tr><td>100 € <a href="https://shop.test/a_b">https://shop.test/a_b</a> <a href="mailto:hi@shop.test">hi@shop.test</a></td></tr></tbody></table>',
+        '',
+      ].join('\n'),
+    );
   });
 
   it('returns the input itself when it fills nothing', () => {

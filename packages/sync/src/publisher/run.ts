@@ -20,10 +20,23 @@ import type {
 } from '@ctcstack/ctcdocs-core';
 import { z } from 'zod';
 
+import {
+  CompanyFactsError,
+  companyFactsObject,
+  parseCompanyFacts,
+} from '../company-facts/facts-object.js';
+import {
+  type CompanyFact,
+  readCompanyFacts,
+} from '../company-facts/read-company-facts.js';
 import type { DocumentSources } from '../conversion/convert-document.js';
 import { documentFailure } from '../conversion/convert-document.js';
 import type { HeldDocument } from '../generation/unpublished.js';
-import { documentName, type DriveItem } from '../google/drive-types.js';
+import {
+  documentName,
+  type DriveItem,
+  GOOGLE_SHEETS_MIME_TYPE,
+} from '../google/drive-types.js';
 import {
   buildInventorySelection,
   InventoryGraphError,
@@ -102,6 +115,8 @@ export interface PublisherSettings {
   };
   /** Every environment's origin, which tells a link to the site. */
   readonly siteOrigins: readonly string[];
+  /** The Drive file ID of the sheet of company facts (ADR-060), if any. */
+  readonly companyFactsSheet?: string | undefined;
   /** The lines the sync report's notes are drawn at (ADR-043, ADR-049). */
   readonly notes: {
     readonly largeImageMegabytes: number;
@@ -152,8 +167,9 @@ const runStateSchema = z
     /** The scan's setup the run planned with (ADR-056). */
     scanSetup: z.string(),
     /**
-     * Documents whose title facts the title report holds in an earlier
-     * shape, exported again once (ADR-034).
+     * Documents exported again once, whatever Drive reports: those whose
+     * title facts the title report holds in an earlier shape (ADR-034),
+     * and a sheet of company facts not read yet (ADR-060).
      */
     outdatedFacts: z.array(z.string()).default([]),
     /**
@@ -185,6 +201,8 @@ const factsFileSchema = z
       })
       .strict()
       .optional(),
+    /** The object of the company facts the sheet gave (ADR-060). */
+    companyFacts: z.object({ object: z.string() }).strict().optional(),
   })
   .strict();
 
@@ -243,6 +261,40 @@ function readFacts(
       await readJson(bucket, runKey(runId, factsName(entry.fileId))),
     ),
   }));
+}
+
+/**
+ * The object of the facts the state holds of `sheet` (ADR-060): none of
+ * another sheet, whose values may be meant for other readers.
+ */
+function storedFactsObject(
+  manifest: PublishedManifest,
+  sheet: string | undefined,
+): string | undefined {
+  return manifest.companyFacts?.sheet === sheet
+    ? manifest.companyFacts?.object
+    : undefined;
+}
+
+/**
+ * The company facts an object holds, by key; none without an object, or
+ * when the bucket does not hold it or it cannot be read, which has the
+ * sheet read again (ADR-060).
+ */
+async function companyFactsIn(
+  bucket: StoreBucket,
+  object: string | undefined,
+): Promise<Map<string, CompanyFact> | undefined> {
+  try {
+    const value =
+      object === undefined ? undefined : await readJson(bucket, object);
+    return value === undefined ? undefined : parseCompanyFacts(value);
+  } catch (error: unknown) {
+    if (error instanceof SyntaxError || error instanceof CompanyFactsError) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -532,6 +584,20 @@ async function recordPlanInputs(
   const items = await drive.listItems();
   selectionOf(items, settings);
   const outdated = outdatedTitleFacts(await recordedTitles(bucket));
+  // Facts are read from their sheet's export (ADR-060): a Google Sheet
+  // whose facts the store does not hold, or cannot read, is exported.
+  const sheet = settings.companyFactsSheet;
+  if (
+    sheet !== undefined &&
+    items.some(
+      (entry) =>
+        entry.id === sheet && entry.mimeType === GOOGLE_SHEETS_MIME_TYPE,
+    ) &&
+    (await companyFactsIn(bucket, storedFactsObject(previous, sheet))) ===
+      undefined
+  ) {
+    outdated.add(sheet);
+  }
   /*
    * Only an empty store is seeded: once a publish committed, the bucket's
    * own manifest is the state, and a seed left in it is never read again.
@@ -627,6 +693,25 @@ export async function publishDocument(input: {
     if (secret) {
       return { held: secret };
     }
+    const companyFacts =
+      fileId === settings.companyFactsSheet &&
+      item.mimeType === GOOGLE_SHEETS_MIME_TYPE &&
+      stored.workbook !== undefined
+        ? await companyFactsObject(
+            readCompanyFacts(
+              stored.workbook,
+              (await companyFactsIn(
+                bucket,
+                storedFactsObject(context.previous, fileId),
+              )) ?? new Map(),
+            ).facts,
+          )
+        : undefined;
+    if (companyFacts) {
+      await bucket.put(companyFacts.key, companyFacts.bytes, {
+        contentType: 'application/json',
+      });
+    }
     for (const file of stored.files) {
       await bucket.put(file.key, file.bytes, { contentType: file.contentType });
     }
@@ -643,6 +728,7 @@ export async function publishDocument(input: {
           source: stored.titleFacts,
           removedTitleHeading: stored.removedTitleHeading,
         },
+        ...(companyFacts ? { companyFacts: { object: companyFacts.key } } : {}),
       }),
       { contentType: 'application/json' },
     );
@@ -782,6 +868,8 @@ export async function writePublish(input: {
   const plan = planOf(context, settings, holdsMap(input.holds));
   const targets = await targetsOf(plan);
   const converted = new Map<string, ConvertedFacts>();
+  const sheet = settings.companyFactsSheet;
+  let readFactsObject: string | undefined;
   for (const { entry, done } of await readFacts(
     bucket,
     runId,
@@ -791,7 +879,14 @@ export async function writePublish(input: {
       throw new PublishStepError('document-not-converted');
     }
     converted.set(entry.fileId, done.data.facts as unknown as ConvertedFacts);
+    if (entry.fileId === sheet) {
+      readFactsObject = done.data.companyFacts?.object;
+    }
   }
+  // The facts this run read, or else those the state holds (ADR-060).
+  const factsObject =
+    readFactsObject ?? storedFactsObject(context.previous, sheet);
+  const factsByKey = await companyFactsIn(bucket, factsObject);
   if (context.seed !== undefined && plan.kept.size > 0) {
     /*
      * A document held back keeps its version, and a seeded store has none:
@@ -817,6 +912,10 @@ export async function writePublish(input: {
     readText: async (key) => (await bucket.get(key))?.bytes,
     bucketMd: { stale: context.state.staleMd, extra: context.state.extraMd },
     parts: input.parts,
+    companyFacts:
+      sheet !== undefined && factsObject !== undefined && factsByKey
+        ? { sheet, object: factsObject, facts: factsByKey }
+        : undefined,
   });
   const problems = await checkPublishedState({
     manifest: assembled.manifest,
@@ -840,6 +939,9 @@ export async function writePublish(input: {
     facts.objects.text,
     ...facts.objects.files,
   ]);
+  if (readFactsObject !== undefined) {
+    written.push(readFactsObject);
+  }
   const { committed } = await publish(
     bucket,
     {

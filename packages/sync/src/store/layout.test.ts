@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   checkedStoreKey,
+  factsKey,
   fileKey,
   htmlKey,
   isStoreKey,
@@ -30,6 +31,7 @@ describe('the store layout', () => {
       mdKey('174a23'),
       htmlKey('174a23', hash),
       fileKey('1xjnMd-_FoygM5', hash, 'png'),
+      factsKey(hash),
       manifestKey(hash),
       mapKey(hash),
       POINTER_KEY,

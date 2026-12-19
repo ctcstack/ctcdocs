@@ -54,9 +54,11 @@ import {
   STORE_MANIFEST_SCHEMA_VERSION,
 } from '../store/manifest.js';
 import { mapOfManifest, parseStoreMap, type StoreMap } from '../store/map.js';
-import { sha256Hex } from '../store/canonical.js';
+import { canonicalJson, sha256Hex } from '../store/canonical.js';
 import { htmlKey } from '../store/layout.js';
 import { mdHash, type PublishPlan } from '../store/publish.js';
+import { fillCompanyFacts } from '../company-facts/fill-company-facts.js';
+import type { CompanyFact } from '../company-facts/read-company-facts.js';
 import type { ConvertedFacts } from './document.js';
 
 /**
@@ -132,6 +134,18 @@ export interface AssembleInput {
     readonly stale: readonly string[];
     readonly extra: readonly string[];
   };
+  /**
+   * The company facts documents are filled with (ADR-060): the sheet they
+   * were read from, their object and the facts by key; none when the
+   * project names no sheet or the store holds no facts of it.
+   */
+  readonly companyFacts?:
+    | {
+        readonly sheet: string;
+        readonly object: string;
+        readonly facts: ReadonlyMap<string, CompanyFact>;
+      }
+    | undefined;
 }
 
 export interface AssembledPublish {
@@ -241,6 +255,45 @@ function linkView(
     }
     return view;
   };
+}
+
+/**
+ * The company facts each document may show (ADR-060): those of the sheet
+ * when the document may show a link to the sheet's address; none for the
+ * sheet itself, which is published as it is, or while it is not published.
+ */
+function factsView(
+  companyFacts: AssembleInput['companyFacts'],
+  documents: Readonly<Record<string, PublishedDocument>>,
+  classes: Readonly<Record<string, StoreClass>>,
+): (fileId: string) => ReadonlyMap<string, CompanyFact> | undefined {
+  const sheet = companyFacts && documents[companyFacts.sheet];
+  const sheetClass = sheet && classes[sheet.class];
+  return (fileId) => {
+    const linking = classes[documents[fileId]?.class ?? ''];
+    return companyFacts !== undefined &&
+      sheetClass !== undefined &&
+      linking !== undefined &&
+      fileId !== companyFacts.sheet &&
+      showsAddress(linking, sheetClass)
+      ? companyFacts.facts
+      : undefined;
+  };
+}
+
+/** A digest of what `keys` are filled with from `facts`. */
+function factsDigest(
+  keys: readonly string[],
+  facts: ReadonlyMap<string, CompanyFact> | undefined,
+): Promise<string> {
+  return sha256Hex(
+    canonicalJson(
+      keys.map((key) => {
+        const fact = facts?.get(key);
+        return [key, fact?.value ?? null, fact?.type ?? null];
+      }),
+    ),
+  );
 }
 
 /** Whether two link views show the same addresses. */
@@ -415,6 +468,11 @@ export async function assemblePublish(
   }
 
   const { md, parts } = await renderDocuments(input, documents, classes);
+  // The facts are the published sheet's: none while it is not published.
+  const companyFacts =
+    input.companyFacts && documents[input.companyFacts.sheet]
+      ? { sheet: input.companyFacts.sheet, object: input.companyFacts.object }
+      : undefined;
 
   const manifest = parsePublishedManifest({
     schemaVersion: STORE_MANIFEST_SCHEMA_VERSION,
@@ -437,7 +495,8 @@ export async function assemblePublish(
         scanSetup: input.scanSetup,
       }) ?? {},
     classes,
-    store: storeIndexOfDocuments(documents),
+    ...(companyFacts ? { companyFacts } : {}),
+    store: storeIndexOfDocuments(documents, companyFacts?.object),
   });
   return {
     manifest,
@@ -476,10 +535,23 @@ async function renderDocuments(
   );
   const renderAll = previous?.versions.renderer !== rendererVersion(renderer);
   const staleInBucket = new Set(input.bucketMd?.stale ?? []);
+  const factsOf = factsView(input.companyFacts, documents, classes);
+  // A document renders again when what its references show changes.
+  const factsChanged = new Set<string>();
+  for (const fileId of Object.keys(documents)) {
+    const used = previous?.documents[fileId]?.objects.companyFacts;
+    if (
+      used !== undefined &&
+      used.digest !== (await factsDigest(used.keys, factsOf(fileId)))
+    ) {
+      factsChanged.add(fileId);
+    }
+  }
 
   const stale = Object.entries(documents).filter(([fileId, document]) => {
     const was = previous?.documents[fileId];
     if (
+      factsChanged.has(fileId) ||
       renderAll ||
       before === undefined ||
       was === undefined ||
@@ -514,6 +586,9 @@ async function renderDocuments(
           ...(renderer === undefined || was?.objects.parts === undefined
             ? {}
             : { parts: was.objects.parts }),
+          ...(was?.objects.companyFacts === undefined
+            ? {}
+            : { companyFacts: was.objects.companyFacts }),
         },
       };
     }
@@ -527,17 +602,22 @@ async function renderDocuments(
     if (bytes === undefined) {
       throw new Error("A document's text is not in the bucket.");
     }
-    const body = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     const links = viewNow(document);
+    const facts = factsOf(fileId);
+    const filled = fillCompanyFacts(text, facts);
+    const keys = [...new Set(filled.references.map(({ key }) => key))].sort(
+      ascending,
+    );
     const markdown = publishedMarkdownBody({
       title: document.title,
       ownershipHeader: '',
-      body,
+      body: filled.markdown,
       stableSlugs,
       permanentLinks: links,
     });
-    const text = new TextEncoder().encode(markdown);
-    const hash = await mdHash(text, {
+    const projection = new TextEncoder().encode(markdown);
+    const hash = await mdHash(projection, {
       class: document.class,
       title: document.title,
       shortId: document.shortId,
@@ -545,7 +625,7 @@ async function renderDocuments(
     let partsKey: string | undefined;
     if (renderer !== undefined) {
       const rendered = await renderer.render({
-        markdown: body,
+        markdown: fillCompanyFacts(text, facts, 'page').markdown,
         title: document.title,
         description: document.description,
         links,
@@ -560,6 +640,11 @@ async function renderDocuments(
         md: hash,
         characters: markdown.length,
         ...(partsKey === undefined ? {} : { parts: partsKey }),
+        ...(keys.length === 0
+          ? {}
+          : {
+              companyFacts: { keys, digest: await factsDigest(keys, facts) },
+            }),
       },
     };
     if (
@@ -567,7 +652,7 @@ async function renderDocuments(
       staleInBucket.has(document.shortId)
     ) {
       put.push({
-        bytes: text,
+        bytes: projection,
         metadata: {
           class: document.class,
           title: document.title,

@@ -147,6 +147,7 @@ export function publisherSettings(
     rootFolderId: parsed.data.GOOGLE_ROOT_FOLDER_ID,
     ignoredFolderIds: parsed.data.GOOGLE_IGNORED_FOLDER_IDS,
     access,
+    companyFactsSheet: site.facts?.sheet,
     navigation: {
       addresses: site.navigation.addresses,
       sectionIndexPages: site.navigation.sectionIndexPages,
