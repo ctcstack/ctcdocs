@@ -96,6 +96,10 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'image-removed': 'fix-now',
   'link-removed': 'fix-now',
   'code-block-unclosed': 'fix-now',
+  // Readers see an old company fact, or a key in braces (ADR-060).
+  'facts-not-applied': 'fix-now',
+  'fact-row-failed': 'fix-now',
+  'fact-unknown': 'fix-now',
 
   // Content readers cannot reach on the site, or may misread.
   'word-file': 'fix-next',
@@ -120,6 +124,9 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'document-over-agent-limit': 'fix-next',
   // Two copies drift apart, and agents answer from either (ADR-049).
   'document-near-duplicate': 'fix-next',
+  // Readers see a company fact the sheet does not give (ADR-060).
+  'fact-no-value': 'fix-next',
+  'fact-not-shown': 'fix-next',
 
   // Easier to find and to understand, for people, search and agents.
   'image-undescribed': 'improve',
@@ -147,6 +154,8 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'duplicate-order': 'tidy-up',
   'unread-order-number': 'tidy-up',
   'ignored-folder-missing': 'tidy-up',
+  // Drive shows editors an older value than the site does (ADR-060).
+  'fact-link-text-differs': 'tidy-up',
 
   'title-styled-as-heading-1': 'proposal',
   'title-missing': 'proposal',

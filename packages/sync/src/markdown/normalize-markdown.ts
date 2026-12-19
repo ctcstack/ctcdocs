@@ -237,6 +237,14 @@ function findDescription(tree: Root): string | undefined {
   return undefined;
 }
 
+/**
+ * The description a normalized body gives, as `normalizeMarkdown` chose it:
+ * its first paragraph with text, as plain text.
+ */
+export function describeMarkdown(body: string): string | undefined {
+  return findDescription(markdownProcessor.parse(body) as Root);
+}
+
 export function normalizeMarkdown(
   input: Uint8Array | string,
   title: string,

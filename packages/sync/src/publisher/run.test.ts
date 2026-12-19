@@ -787,7 +787,8 @@ describe('the reports of a publish run', () => {
       listings: [listing(modifiedTime)],
       texts: {
         ...TEXTS,
-        'doc-b': '# Beta\n\nFree from {fact:shop.free_from}.\n',
+        'doc-b':
+          '# Beta\n\nFree from {fact:shop.free_from}.\n\nOpen {fact:shop.hours}.\n',
       },
       sheets: { 'sheet-f': sheet(value), 'sheet-g': sheet('90 €', 'email') },
     });
@@ -804,15 +805,30 @@ describe('the reports of a publish run', () => {
       const { manifest } = await published(bucket);
       const beta = manifest.documents['doc-b']?.shortId ?? '';
       const md = (await bucket.get(mdKey(beta)))?.bytes;
+      const report = syncReportSchema.parse(
+        JSON.parse(
+          new TextDecoder().decode((await bucket.get(SYNC_REPORT_KEY))?.bytes),
+        ),
+      );
       return {
         exported: drive.exported.sort(),
         manifest,
         md: new TextDecoder().decode(md),
+        notes: report.notes
+          .filter((note) => note.note.startsWith('fact'))
+          .map(({ id, note, detail }) => ({ id, note, detail })),
       };
     };
 
     const first = await publishCase(factsCase(T0, '100 €'), 'run-1');
     expect(first.md).toContain('Free from [100 €](#fact:shop.free_from).');
+    // Listings and the assistants' catalog show the value too.
+    expect(first.manifest.documents['doc-b']?.description).toBe(
+      'Free from 100 €.',
+    );
+    expect(first.notes).toEqual([
+      { id: 'doc-b', note: 'fact-unknown', detail: 'shop.hours' },
+    ]);
     const object = first.manifest.companyFacts?.object ?? '';
     expect(first.manifest.companyFacts?.sheet).toBe('sheet-f');
     expect(await bucket.get(object)).toBeDefined();

@@ -263,6 +263,36 @@
   },
   "noteKinds": [
     {
+      "code": "facts-not-applied",
+      "title": "The company facts were not updated",
+      "action": "Fix the facts sheet",
+      "instruction": "The sheet of company facts could not be read as a whole, so every document keeps the values the site had before, and a change made since does not show. Give each visible tab that holds facts a header row with a Key and a Value column, each named once, and keep the sheet within what the site reads."
+    },
+    {
+      "code": "fact-row-failed",
+      "title": "A row of the facts sheet gives no new value",
+      "action": "Fix the row",
+      "instruction": "Documents keep the value this key had before, or none if it is new, until the row is fixed. A key is lowercase letters, digits and underscores in two or more parts joined by dots, and appears once in the sheet; a value is at most 500 characters, of the row’s type, and comes from no error or formula that changes at every export."
+    },
+    {
+      "code": "fact-unknown",
+      "title": "A document names a fact the sheet does not have",
+      "action": "Fix the key, or add the fact",
+      "instruction": "Readers see what the document wrote instead of a value: the link text, or the key in braces. Correct the key in the document, or add a row for it to the facts sheet."
+    },
+    {
+      "code": "fact-no-value",
+      "title": "A document names a fact with no value",
+      "action": "Fill in the value",
+      "instruction": "The facts sheet has the key but no value for it now, so readers see what the document wrote. Fill in the value in the sheet, or remove the reference if the fact no longer applies."
+    },
+    {
+      "code": "fact-not-shown",
+      "title": "A document may not show a fact",
+      "action": "Move the sheet or the document",
+      "instruction": "The document’s readers may not read the facts sheet, so its references keep what the document wrote. Facts are shown only where a link to the sheet could be: publish the sheet to readers who include the document’s, or move the document."
+    },
+    {
       "code": "image-crop-not-applied",
       "title": "A cropped image is shown whole",
       "action": "Check what was cropped away",
@@ -381,6 +411,12 @@
       "title": "A document has not been edited for a long time",
       "action": "Review it, then edit or retire it",
       "instruction": "Nobody has edited this document in Drive for longer than this site asks: readers and AI agents cannot tell whether it still holds. Read it through. If it is right, make any small edit that keeps it current, such as the date it was reviewed; if it is not, correct it, or move it out of the published folders."
+    },
+    {
+      "code": "fact-link-text-differs",
+      "title": "A link to a fact shows another value in Drive",
+      "action": "Nothing, or refresh the link text",
+      "instruction": "The site shows the value from the facts sheet, while the document in Google Docs still shows the text it was written with. Readers of the site are not affected; editors in Drive see the older text. Write the current value as the link text, or let the project’s script refresh the links."
     },
     {
       "code": "duplicate-order",
