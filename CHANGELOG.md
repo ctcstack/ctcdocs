@@ -2,6 +2,46 @@
 
 All three packages share a version and are released together.
 
+## 0.37.0
+
+### Added
+
+- **Company facts kept in one Google Sheet (ADR-060).** A store project may
+  name a sheet as `"facts": { "sheet": "<Drive file ID>" }`: each visible
+  tab is a section whose header names `Key` and `Value`, and optionally
+  `Type` (`text`, `url`, `email`, `iban`) and `Description`. A document
+  names a fact as a link to `#fact:<key>` or as `{fact:<key>}`. The page
+  shows the value, an address or an email address as a link, and the
+  Markdown version writes `[<value>](#fact:<key>)`. A Google Doc's
+  description shows it too. Only a document that may show a link to the
+  sheet's address takes its values; with access from Drive, every
+  document does. A reference is a quote: the sheet holds only values every
+  reader of a document that names them may see. A changed fact renders
+  again only the documents that name it, without exporting them.
+  - A broken header, or a sheet the site cuts short, keeps every fact as it
+    was; a failed row keeps that key's last good value.
+  - Content health notes each of these on the sheet, and each reference
+    that shows no value on its document, by key and never by value.
+  - The MCP server offers a `facts` tool to a person who may read the
+    sheet: each fact's value and the documents naming it that person may
+    read.
+
+  See [Company facts](docs/CONFIGURATION.md#company-facts).
+
+### Upgrading
+
+- **Every document renders again once**, as on any release, which records
+  the facts each one names.
+- **A rollback of the publisher past this release stops publishing** once
+  a document that names a fact has been published by this one: an older
+  publisher cannot read the manifest. The site stays up; publishing
+  resumes when this version is back.
+- **With `facts.sheet` set, do not roll the site Worker back past this
+  release:** an older site refuses a map that names facts, and admits no
+  one once its five minutes of grace pass. Remove `facts.sheet` and let a
+  publish write a map without them first
+  ([Operations](docs/OPERATIONS.md#rollback)).
+
 ## 0.36.4
 
 ### Fixed
