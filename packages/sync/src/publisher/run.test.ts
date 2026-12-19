@@ -837,6 +837,9 @@ describe('the reports of a publish run', () => {
     const edited = await publishCase(factsCase(T1, '90 €'), 'run-2');
     expect(edited.exported).toEqual(['sheet-f']);
     expect(edited.md).toContain('Free from [90 €](#fact:shop.free_from).');
+    expect(edited.manifest.documents['doc-b']?.description).toBe(
+      'Free from 90 €.',
+    );
 
     // A facts object it cannot read has the sheet read again, and only it.
     await bucket.put(
@@ -853,6 +856,33 @@ describe('the reports of a publish run', () => {
     const moved = await publishCase(factsCase(T1, '90 €'), 'run-4');
     expect(moved.exported).toEqual(['sheet-g']);
     expect(moved.md).toContain('Free from {fact:shop.free_from}.');
+    expect(moved.manifest.documents['doc-b']?.description).toBe(
+      'Free from {fact:shop.free_from}.',
+    );
+    const unknown = {
+      id: 'doc-b',
+      note: 'fact-unknown',
+      detail: 'shop.free_from; shop.hours',
+    };
+    const movedNotes = [
+      {
+        id: 'sheet-g',
+        note: 'fact-row-failed',
+        detail:
+          '“Shop” row 2 (shop.free_from): a value that is not of its type',
+      },
+      unknown,
+    ];
+    expect(moved.notes).toEqual(movedNotes);
+    // The sheet is not read again, and its problems still show.
+    const unchanged = await publishCase(factsCase(T1, '90 €'), 'run-5');
+    expect(unchanged.exported).toEqual([]);
+    expect(unchanged.notes).toEqual(movedNotes);
+
+    // A sheet that is not on the site gives no facts, and says so.
+    settings = { ...settings, companyFactsSheet: 'sheet-none' };
+    const missing = await publishCase(factsCase(T1, '90 €'), 'run-6');
+    expect(missing.notes).toEqual([unknown]);
   });
 
   it('writes the report pages drawn from the reports it writes', async () => {

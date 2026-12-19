@@ -274,7 +274,8 @@ export function readCompanyFacts(
       kind: 'row',
       section: row.section,
       row: row.row,
-      ...(key === '' ? {} : { key }),
+      // A malformed key may be a value typed in the wrong column.
+      ...(isCompanyFactKey(key) ? { key } : {}),
       reason: fact,
     });
     const kept = previous.get(key);

@@ -278,7 +278,7 @@
       "code": "fact-unknown",
       "title": "A document names a fact the sheet does not have",
       "action": "Fix the key, or add the fact",
-      "instruction": "Readers see what the document wrote instead of a value: the link text, or the key in braces. Correct the key in the document, or add a row for it to the facts sheet."
+      "instruction": "Readers see what the document wrote instead of a value: the link text, or the key in braces. Correct the key in the document, or add a row for it to the facts sheet; a new row the sheet notes as failed gives no value until it is fixed. If the project’s facts sheet is not on the site, every reference is noted here."
     },
     {
       "code": "fact-no-value",

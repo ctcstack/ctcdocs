@@ -224,7 +224,7 @@ export function storeSyncReport(input: {
   readonly pages: ReadonlyMap<string, ReadPage>;
   /** The bytes of each image a page publishes, by Drive ID. */
   readonly imageBytes: ReadonlyMap<string, readonly number[]>;
-  readonly settings: Pick<PublisherSettings, 'notes'>;
+  readonly settings: Pick<PublisherSettings, 'notes' | 'companyFactsSheet'>;
   /** What the manifest's facts object holds (ADR-060). */
   readonly companyFacts?: StoredCompanyFacts | undefined;
 }): SyncReport {
@@ -314,22 +314,31 @@ export function storeSyncReport(input: {
         ),
       ),
       linksOnlyToArchives: archives.onlyToArchives,
-      ...(manifest.companyFacts && input.companyFacts
-        ? {
+      ...(input.settings.companyFactsSheet === undefined
+        ? {}
+        : {
             companyFacts: companyFactsNotes({
-              sheet: manifest.companyFacts.sheet,
-              stored: input.companyFacts,
+              sheet: input.settings.companyFactsSheet,
+              // A sheet that gave none: every reference shows what it wrote.
+              stored: (manifest.companyFacts && input.companyFacts) ?? {
+                facts: new Map(),
+                problems: [],
+              },
               references: new Map(
                 [...input.pages].map(([fileId, page]) => [fileId, page.facts]),
               ),
               shown: factsView(
-                { ...manifest.companyFacts, facts: input.companyFacts.facts },
+                manifest.companyFacts && input.companyFacts
+                  ? {
+                      ...manifest.companyFacts,
+                      facts: input.companyFacts.facts,
+                    }
+                  : undefined,
                 manifest.documents,
                 manifest.classes,
               ),
             }),
-          }
-        : {}),
+          }),
     },
     {
       now: new Date(input.generatedAt),
