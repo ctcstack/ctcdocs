@@ -21,6 +21,7 @@ import type {
 import { z } from 'zod';
 
 import {
+  CompanyFactsError,
   companyFactsObject,
   parseCompanyFacts,
 } from '../company-facts/facts-object.js';
@@ -277,15 +278,23 @@ function storedFactsObject(
 
 /**
  * The company facts an object holds, by key; none without an object, or
- * when the bucket does not hold it (ADR-060).
+ * when the bucket does not hold it or it cannot be read, which has the
+ * sheet read again (ADR-060).
  */
 async function companyFactsIn(
   bucket: StoreBucket,
   object: string | undefined,
 ): Promise<Map<string, CompanyFact> | undefined> {
-  const value =
-    object === undefined ? undefined : await readJson(bucket, object);
-  return value === undefined ? undefined : parseCompanyFacts(value);
+  try {
+    const value =
+      object === undefined ? undefined : await readJson(bucket, object);
+    return value === undefined ? undefined : parseCompanyFacts(value);
+  } catch (error: unknown) {
+    if (error instanceof SyntaxError || error instanceof CompanyFactsError) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -575,13 +584,17 @@ async function recordPlanInputs(
   const items = await drive.listItems();
   selectionOf(items, settings);
   const outdated = outdatedTitleFacts(await recordedTitles(bucket));
-  // Facts are read from their sheet's export (ADR-060): a sheet whose
-  // facts the store does not hold is exported.
+  // Facts are read from their sheet's export (ADR-060): a Google Sheet
+  // whose facts the store does not hold, or cannot read, is exported.
   const sheet = settings.companyFactsSheet;
-  const facts = previous.companyFacts;
   if (
     sheet !== undefined &&
-    (facts?.sheet !== sheet || check.missing.includes(facts.object))
+    items.some(
+      (entry) =>
+        entry.id === sheet && entry.mimeType === GOOGLE_SHEETS_MIME_TYPE,
+    ) &&
+    (await companyFactsIn(bucket, storedFactsObject(previous, sheet))) ===
+      undefined
   ) {
     outdated.add(sheet);
   }

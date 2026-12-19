@@ -822,8 +822,12 @@ describe('the reports of a publish run', () => {
     expect(edited.exported).toEqual(['sheet-f']);
     expect(edited.md).toContain('Free from [90 €](#fact:shop.free_from).');
 
-    // Without the facts object, the sheet is read again; nothing else is.
-    await bucket.delete([edited.manifest.companyFacts?.object ?? '']);
+    // A facts object it cannot read has the sheet read again, and only it.
+    await bucket.put(
+      edited.manifest.companyFacts?.object ?? '',
+      new TextEncoder().encode('{}'),
+      { contentType: 'application/json' },
+    );
     const restored = await publishCase(factsCase(T1, '90 €'), 'run-3');
     expect(restored.exported).toEqual(['sheet-f']);
     expect(restored.manifest).toEqual(edited.manifest);

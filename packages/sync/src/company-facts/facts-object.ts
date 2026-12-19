@@ -29,11 +29,17 @@ const factsObjectSchema = z
   })
   .strict();
 
+export class CompanyFactsError extends Error {
+  override readonly name = 'CompanyFactsError';
+}
+
 /** The facts an object holds, by key; the error names no value. */
 export function parseCompanyFacts(value: unknown): Map<string, CompanyFact> {
   const parsed = factsObjectSchema.safeParse(value);
   if (!parsed.success) {
-    throw new Error('The company facts object does not have its shape.');
+    throw new CompanyFactsError(
+      'The company facts object does not have its shape.',
+    );
   }
   return new Map(
     parsed.data.facts.map((fact) => [fact.key, fact as CompanyFact]),

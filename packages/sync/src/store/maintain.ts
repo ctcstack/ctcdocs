@@ -67,7 +67,7 @@ const older = (object: ListedObject, now: Date, milliseconds: number) =>
 /**
  * Deletes what the pointer no longer needs, by the publisher's clock `now`:
  *
- * - `text/`, `html/` and `files/` objects, and `runs/` files, uploaded more
+ * - content objects (`CONTENT_PREFIXES`) and `runs/` files, uploaded more
  *   than a day ago and named by none of the pointer's states: the current,
  *   the previous, and those it remembers as current within the hour;
  * - manifests and maps the pointer does not name, once 90 days old.
