@@ -8,7 +8,7 @@
  * Pure: the step that reads the bucket and writes them is in `run.ts`.
  */
 import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
-import type { StoredCompanyFacts } from '../company-facts/facts-object.js';
+import type { StoredCompanyFacts } from '../store/company-facts.js';
 import { companyFactsNotes } from '../company-facts/facts-notes.js';
 import {
   fillCompanyFacts,

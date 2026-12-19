@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { companyFactsNotes } from './facts-notes.js';
 import { fillCompanyFacts } from './fill-company-facts.js';
-import type { CompanyFact } from './read-company-facts.js';
+import type { CompanyFact } from '../store/company-fact.js';
 
 const fact = (key: string, value: string | null): CompanyFact => ({
   key,

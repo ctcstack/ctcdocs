@@ -15,7 +15,7 @@ import { type AnyNode, isTag, isText } from 'domhandler';
 import type { Html, Link, Parents, PhrasingContent, Root } from 'mdast';
 import { publishedMarkdownProcessor as processor } from '@ctcstack/ctcdocs-core/published-markdown';
 
-import { type CompanyFact, isCompanyFactKey } from './read-company-facts.js';
+import { type CompanyFact, isCompanyFactKey } from '../store/company-fact.js';
 
 const FACT_LINK_PREFIX = '#fact:';
 /** `{fact:` with what follows it up to a space or `}`, and the `}`. */

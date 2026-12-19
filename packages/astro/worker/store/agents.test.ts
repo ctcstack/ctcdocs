@@ -8,7 +8,14 @@ import { describe, expect, it } from 'vitest';
 import type { AccessMapFile } from '../access-map.js';
 import type { Reader } from '../decide.js';
 import {
+  canonicalJson,
+  factsKey,
+  sha256Hex,
+} from '@ctcstack/ctcdocs-sync/store';
+
+import {
   browseFolder,
+  companyFacts,
   fetchDocument,
   recentDocuments,
   searchDocuments,
@@ -21,6 +28,7 @@ import {
   ORIGIN,
   readers,
 } from '../agents/test-support.js';
+import { serveMcp } from '../agents/tools.js';
 import type { AgentDocuments } from '../handler.js';
 import { storeContent } from './serve.js';
 import {
@@ -33,6 +41,7 @@ import {
   VIEW_NAVIGATION,
   type StoredTestObject,
 } from './test-support.js';
+import type { StoreMap } from '@ctcstack/ctcdocs-sync/store';
 import { storeView, type StoreView } from './view.js';
 
 /** The build's map of a store project: its settings, no documents. */
@@ -286,5 +295,165 @@ describe("a store project's search", () => {
         ),
       ),
     ).toEqual([SHORT_ID.alpha]);
+  });
+});
+
+describe("a store project's company facts", () => {
+  const bytes = canonicalJson({
+    facts: [
+      { key: 'shop.hours', value: '10–20', type: 'text', section: 'Shop' },
+      { key: 'shop.phone', value: null, type: 'text', section: 'Contact' },
+    ],
+    problems: [],
+  });
+
+  /** Beta, the team's, is the sheet; Alpha and the misplaced Gamma name a fact. */
+  async function factsAccess(
+    reader: Reader,
+    stored: Uint8Array = bytes,
+    stale = false,
+  ): Promise<DocumentAccess> {
+    const object = factsKey(await sha256Hex(bytes));
+    const named = (shortId: string) => ({
+      ...STORE_MAP.documents[shortId],
+      facts: ['shop.hours'],
+    });
+    const view = storeView(
+      {
+        ...STORE_MAP,
+        documents: {
+          ...STORE_MAP.documents,
+          [SHORT_ID.alpha]: named(SHORT_ID.alpha),
+          [SHORT_ID.gamma]: named(SHORT_ID.gamma),
+        } as StoreMap['documents'],
+        companyFacts: { object, sheet: SHORT_ID.beta },
+      },
+      ACCESS,
+      VIEW_NAVIGATION,
+    );
+    const { content } = memoryContent(
+      new Map([...objects, [object, { bytes: stored, etag: 'facts' }]]),
+    );
+    const found = await storeContent({
+      map,
+      content,
+      view: () => Promise.resolve(view),
+      shell: () => Promise.reject(new Error('no shell')),
+      log: () => undefined,
+    }).agentDocuments();
+    if (found === undefined) {
+      throw new Error('The view is missing.');
+    }
+    return {
+      ...found,
+      reader,
+      stale,
+      origin: ORIGIN,
+      index: new FixedIndex([]),
+    };
+  }
+
+  /** One JSON-RPC call to the MCP server, as `reader`. */
+  async function call(
+    access: DocumentAccess,
+    method: string,
+    params: Record<string, unknown> = {},
+  ): Promise<{ result?: Record<string, unknown> }> {
+    const response = await serveMcp(
+      new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2025-11-25',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }),
+      { ...access, log: () => undefined, now: () => 0 },
+    );
+    // A 2025-era client is answered over SSE: one `data:` line per message.
+    const data = (await response.text())
+      .split('\n')
+      .find((line) => line.startsWith('data: '))
+      ?.slice('data: '.length);
+    return JSON.parse(data ?? '{}') as { result?: Record<string, unknown> };
+  }
+
+  it('answer only a reader of the sheet, naming documents that reader may read', async () => {
+    expect(
+      await companyFacts(await factsAccess(readers.member), {}),
+    ).toBeUndefined();
+
+    expect(
+      await companyFacts(await factsAccess(readers.team), {
+        keys: ['shop.hours', 'shop.gone'],
+      }),
+    ).toEqual({
+      sheet: {
+        id: SHORT_ID.beta,
+        title: 'Beta',
+        url: `${ORIGIN}/d/${SHORT_ID.beta}/`,
+      },
+      facts: [
+        {
+          key: 'shop.hours',
+          value: '10–20',
+          type: 'text',
+          section: 'Shop',
+          documents: [SHORT_ID.alpha],
+        },
+      ],
+      unknown: ['shop.gone'],
+    });
+    const admin = await companyFacts(await factsAccess(readers.admin), {
+      section: 'Shop',
+    });
+    expect(admin?.facts[0]?.documents).toEqual([
+      SHORT_ID.alpha,
+      SHORT_ID.gamma,
+    ]);
+  });
+
+  it('answer no one while the directory is stale, the sheet being the team’s', async () => {
+    expect(
+      await companyFacts(await factsAccess(readers.team, bytes, true), {}),
+    ).toBeUndefined();
+  });
+
+  it('are a tool offered to a reader of the sheet alone', async () => {
+    const tools = async (reader: Reader) =>
+      (
+        (await call(await factsAccess(reader), 'tools/list')).result?.tools as {
+          name: string;
+        }[]
+      ).map((tool) => tool.name);
+    expect(await tools(readers.member)).not.toContain('facts');
+    expect(await tools(readers.team)).toContain('facts');
+
+    const answer = await call(await factsAccess(readers.team), 'tools/call', {
+      name: 'facts',
+      arguments: { section: 'Contact' },
+    });
+    expect(answer.result?.isError).toBeUndefined();
+    expect(answer.result?.structuredContent).toMatchObject({
+      facts: [
+        {
+          key: 'shop.phone',
+          value: null,
+          type: 'text',
+          section: 'Contact',
+          documents: [],
+        },
+      ],
+    });
+  });
+
+  it('read nothing from an object without the hash it is named by', async () => {
+    expect(
+      await companyFacts(
+        await factsAccess(readers.admin, new TextEncoder().encode('{}')),
+        {},
+      ),
+    ).toBeUndefined();
   });
 });

@@ -96,6 +96,8 @@ const documentSchema = z
     pdf: pdfSchema.optional(),
     sheet: sheetFactsSchema.optional(),
     media: mediaFactsSchema.optional(),
+    /** The company facts its text names, while the map names facts (ADR-060). */
+    facts: sortedList(z.string().min(1)).optional(),
   })
   .strict()
   .refine(
@@ -123,6 +125,17 @@ const mapSchema = z
     documents: keyedBy(PUBLISHED_SHORT_ID, documentSchema),
     /** An old address, and the short ID of the document now behind it. */
     redirects: keyedBy(ADDRESS, z.string().regex(PUBLISHED_SHORT_ID)),
+    /**
+     * The company facts (ADR-060): their object, and the short ID of the
+     * sheet, whose readers alone may read them.
+     */
+    companyFacts: z
+      .object({
+        object: storeKey('facts/'),
+        sheet: z.string().regex(PUBLISHED_SHORT_ID),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -158,6 +171,7 @@ export interface MapDocument {
   readonly pdf?: MapPdf;
   readonly sheet?: GeneratedSheetFacts;
   readonly media?: GeneratedMediaFacts;
+  readonly facts?: readonly string[];
 }
 
 export interface StoreMap {
@@ -167,6 +181,7 @@ export interface StoreMap {
   readonly folders: Readonly<Record<string, MapFolder>>;
   readonly documents: Readonly<Record<string, MapDocument>>;
   readonly redirects: Readonly<Record<string, string>>;
+  readonly companyFacts?: { readonly object: string; readonly sheet: string };
 }
 
 export class StoreMapError extends Error {
@@ -221,6 +236,8 @@ function mapPdf(pdf: GeneratedPdfFacts, files: readonly string[]): MapPdf {
  * from this, so a mistake here is caught before it is written.
  */
 export function mapOfManifest(manifest: PublishedManifest): StoreMap {
+  const facts = manifest.companyFacts;
+  const sheet = facts && manifest.documents[facts.sheet];
   const shortIds = new Map<string, string>();
   const documents: Record<string, MapDocument> = {};
   for (const [fileId, document] of Object.entries(manifest.documents)) {
@@ -249,6 +266,9 @@ export function mapOfManifest(manifest: PublishedManifest): StoreMap {
         : { pdf: mapPdf(document.pdf, document.objects.files) }),
       ...(document.sheet === undefined ? {} : { sheet: document.sheet }),
       ...(document.media === undefined ? {} : { media: document.media }),
+      ...(sheet === undefined || document.objects.companyFacts === undefined
+        ? {}
+        : { facts: document.objects.companyFacts.keys }),
     };
   }
   const folders: Record<string, MapFolder> = {};
@@ -278,5 +298,8 @@ export function mapOfManifest(manifest: PublishedManifest): StoreMap {
     folders,
     documents,
     redirects,
+    ...(facts === undefined || sheet === undefined
+      ? {}
+      : { companyFacts: { object: facts.object, sheet: sheet.shortId } }),
   };
 }

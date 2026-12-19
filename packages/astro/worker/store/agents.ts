@@ -9,11 +9,41 @@
  * serves it, so an object that lags the map hides a document, never opens
  * one. Web-standard only.
  */
-import { mdKey, shortIdOfMdKey } from '@ctcstack/ctcdocs-sync/store';
+import {
+  factsKey,
+  mdKey,
+  parseCompanyFacts,
+  sha256Hex,
+  shortIdOfMdKey,
+  type StoredCompanyFacts,
+} from '@ctcstack/ctcdocs-sync/store';
 
 import { sortedClasses, type DocumentCatalog } from '../agents/documents.js';
 import type { ContentReader } from './state.js';
 import type { StoreView } from './view.js';
+
+/**
+ * The facts in the object `key` names, while its bytes have the hash it is
+ * named by; `undefined` for one missing, changed or unreadable.
+ */
+async function readFacts(
+  content: ContentReader,
+  key: string,
+): Promise<StoredCompanyFacts | undefined> {
+  const object = await content.read(key);
+  if (object === undefined || object === 'unchanged') {
+    return undefined;
+  }
+  const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  if (factsKey(await sha256Hex(bytes)) !== key) {
+    return undefined;
+  }
+  try {
+    return parseCompanyFacts(JSON.parse(new TextDecoder().decode(bytes)));
+  } catch {
+    return undefined;
+  }
+}
 
 /** The catalogs of each content reader, one per view. */
 const catalogs = new WeakMap<
@@ -32,6 +62,8 @@ export function storeCatalog(
   }
   let catalog = ofContent.get(view);
   if (catalog === undefined) {
+    const facts = view.companyFacts;
+    let stored: StoredCompanyFacts | undefined;
     catalog = {
       documents: view.agents,
       indexClasses: sortedClasses(
@@ -50,6 +82,16 @@ export function storeCatalog(
         }
         return new Response(object.body).text();
       },
+      ...(facts === undefined
+        ? {}
+        : {
+            companyFacts: {
+              sheet: facts.sheet,
+              // The object is named by its bytes: one good read holds.
+              read: async () =>
+                (stored ??= await readFacts(content, facts.object)),
+            },
+          }),
     };
     ofContent.set(view, catalog);
   }

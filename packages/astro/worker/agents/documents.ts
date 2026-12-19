@@ -48,6 +48,8 @@ import {
   type AgentSearchSettings,
   type FileClass,
 } from '../access-map.js';
+import type { StoredCompanyFacts } from '@ctcstack/ctcdocs-sync/store';
+
 import { mayRead, type Reader } from '../decide.js';
 import { FILTER_VALUES } from './search-filter.js';
 
@@ -134,6 +136,8 @@ export interface CatalogDocument extends AgentDocument {
   readonly class: FileClass;
   /** The class its object carries in the index. */
   readonly indexClass: string;
+  /** The company facts its text names (ADR-060). */
+  readonly facts?: readonly string[];
 }
 
 /**
@@ -152,6 +156,15 @@ export interface DocumentCatalog {
    * catalog lists; `undefined` otherwise.
    */
   text(document: CatalogDocument): Promise<string | undefined>;
+  /**
+   * A store project's company facts (ADR-060): the sheet, by short ID,
+   * whose readers alone may read them, and the facts, while their object
+   * holds what the map names.
+   */
+  readonly companyFacts?: {
+    readonly sheet: string;
+    read(): Promise<StoredCompanyFacts | undefined>;
+  };
 }
 
 /** Each class once, sorted. */
@@ -1051,5 +1064,96 @@ export async function fetchDocument(
       ...(truncated ? { truncated: true } : {}),
     },
     text: truncated ? cut(text, limit, url) : text,
+  };
+}
+
+/** How many facts and naming documents one answer lists at most. */
+export const FACTS_LIMITS = Object.freeze({ facts: 200, documents: 20 });
+
+export interface FactsAnswer {
+  readonly sheet: {
+    readonly id: string;
+    readonly title: string;
+    readonly url: string;
+  };
+  readonly facts: readonly {
+    readonly key: string;
+    readonly value: string | null;
+    readonly type: string;
+    readonly section: string;
+    readonly description?: string;
+    /** Documents the reader may read that name it, by short ID. */
+    readonly documents: readonly string[];
+    readonly moreDocuments?: number;
+  }[];
+  /** Keys asked for that the sheet does not have. */
+  readonly unknown?: readonly string[];
+  readonly omitted?: number;
+}
+
+/** Whether the reader may read the company facts: those of the sheet's readers. */
+export function mayReadFacts(access: DocumentAccess): boolean {
+  const source = access.catalog.companyFacts;
+  return (
+    source !== undefined && readableDocument(access, source.sheet) !== undefined
+  );
+}
+
+/**
+ * The company facts the reader may read (ADR-060): only a reader who may
+ * read the sheet, the facts' source, reads them, and each fact names only
+ * documents that reader may read. Optionally only `keys`, or one section.
+ */
+export async function companyFacts(
+  access: DocumentAccess,
+  ask: { readonly keys?: readonly string[]; readonly section?: string },
+): Promise<FactsAnswer | undefined> {
+  const source = access.catalog.companyFacts;
+  const sheet = source && readableDocument(access, source.sheet);
+  const stored = sheet && (await source.read());
+  if (sheet === undefined || stored === undefined) {
+    return undefined;
+  }
+  const naming = new Map<string, string[]>();
+  for (const document of readableDocuments(access)) {
+    for (const key of document.facts ?? []) {
+      const ids = naming.get(key) ?? [];
+      ids.push(document.id);
+      naming.set(key, ids);
+    }
+  }
+  const asked = ask.keys === undefined ? undefined : new Set(ask.keys);
+  const found = [...stored.facts.values()].filter(
+    (fact) =>
+      (asked === undefined || asked.has(fact.key)) &&
+      (ask.section === undefined || fact.section === ask.section),
+  );
+  const unknown = [...(asked ?? [])]
+    .filter((key) => !stored.facts.has(key))
+    .sort();
+  const listed = found.slice(0, FACTS_LIMITS.facts);
+  return {
+    sheet: {
+      id: sheet.id,
+      title: sheet.title,
+      url: permanentLink(access.origin, sheet.id),
+    },
+    facts: listed.map((fact) => {
+      const documents = naming.get(fact.key) ?? [];
+      const more = documents.length - FACTS_LIMITS.documents;
+      return {
+        key: fact.key,
+        value: fact.value,
+        type: fact.type,
+        section: fact.section,
+        ...(fact.description ? { description: fact.description } : {}),
+        documents: documents.slice(0, FACTS_LIMITS.documents),
+        ...(more > 0 ? { moreDocuments: more } : {}),
+      };
+    }),
+    ...(unknown.length > 0 ? { unknown } : {}),
+    ...(found.length > listed.length
+      ? { omitted: found.length - listed.length }
+      : {}),
   };
 }

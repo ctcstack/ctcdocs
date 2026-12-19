@@ -5,7 +5,8 @@ import {
   createXlsxFixture,
   type XlsxFixture,
 } from '../test-support/create-xlsx-fixture.js';
-import { type CompanyFact, readCompanyFacts } from './read-company-facts.js';
+import type { CompanyFact } from '../store/company-fact.js';
+import { readCompanyFacts } from './read-company-facts.js';
 
 function read(fixture: XlsxFixture, previous: readonly CompanyFact[] = []) {
   return readCompanyFacts(

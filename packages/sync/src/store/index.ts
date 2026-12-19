@@ -33,6 +33,7 @@ export { CanonicalJsonError, canonicalJson, sha256Hex } from './canonical.js';
 export { checkPublishedState } from './check.js';
 export {
   checkedStoreKey,
+  factsKey,
   fileKey,
   htmlKey,
   isStoreKey,
@@ -98,3 +99,5 @@ export {
   type StorePointer,
   type StoreState,
 } from './state.js';
+export { parseCompanyFacts, type StoredCompanyFacts } from './company-facts.js';
+export type { CompanyFact } from './company-fact.js';
