@@ -787,7 +787,8 @@ describe('the reports of a publish run', () => {
       listings: [listing(modifiedTime)],
       texts: {
         ...TEXTS,
-        'doc-b': '# Beta\n\nFree from {fact:shop.free_from}.\n',
+        'doc-b':
+          '# Beta\n\nFree from {fact:shop.free_from}.\n\nOpen {fact:shop.hours}.\n',
       },
       sheets: { 'sheet-f': sheet(value), 'sheet-g': sheet('90 €', 'email') },
     });
@@ -804,15 +805,30 @@ describe('the reports of a publish run', () => {
       const { manifest } = await published(bucket);
       const beta = manifest.documents['doc-b']?.shortId ?? '';
       const md = (await bucket.get(mdKey(beta)))?.bytes;
+      const report = syncReportSchema.parse(
+        JSON.parse(
+          new TextDecoder().decode((await bucket.get(SYNC_REPORT_KEY))?.bytes),
+        ),
+      );
       return {
         exported: drive.exported.sort(),
         manifest,
         md: new TextDecoder().decode(md),
+        notes: report.notes
+          .filter((note) => note.note.startsWith('fact'))
+          .map(({ id, note, detail }) => ({ id, note, detail })),
       };
     };
 
     const first = await publishCase(factsCase(T0, '100 €'), 'run-1');
     expect(first.md).toContain('Free from [100 €](#fact:shop.free_from).');
+    // Listings and the assistants' catalog show the value too.
+    expect(first.manifest.documents['doc-b']?.description).toBe(
+      'Free from 100 €.',
+    );
+    expect(first.notes).toEqual([
+      { id: 'doc-b', note: 'fact-unknown', detail: 'shop.hours' },
+    ]);
     const object = first.manifest.companyFacts?.object ?? '';
     expect(first.manifest.companyFacts?.sheet).toBe('sheet-f');
     expect(await bucket.get(object)).toBeDefined();
@@ -821,6 +837,9 @@ describe('the reports of a publish run', () => {
     const edited = await publishCase(factsCase(T1, '90 €'), 'run-2');
     expect(edited.exported).toEqual(['sheet-f']);
     expect(edited.md).toContain('Free from [90 €](#fact:shop.free_from).');
+    expect(edited.manifest.documents['doc-b']?.description).toBe(
+      'Free from 90 €.',
+    );
 
     // A facts object it cannot read has the sheet read again, and only it.
     await bucket.put(
@@ -837,6 +856,33 @@ describe('the reports of a publish run', () => {
     const moved = await publishCase(factsCase(T1, '90 €'), 'run-4');
     expect(moved.exported).toEqual(['sheet-g']);
     expect(moved.md).toContain('Free from {fact:shop.free_from}.');
+    expect(moved.manifest.documents['doc-b']?.description).toBe(
+      'Free from {fact:shop.free_from}.',
+    );
+    const unknown = {
+      id: 'doc-b',
+      note: 'fact-unknown',
+      detail: 'shop.free_from; shop.hours',
+    };
+    const movedNotes = [
+      {
+        id: 'sheet-g',
+        note: 'fact-row-failed',
+        detail:
+          '“Shop” row 2 (shop.free_from): a value that is not of its type',
+      },
+      unknown,
+    ];
+    expect(moved.notes).toEqual(movedNotes);
+    // The sheet is not read again, and its problems still show.
+    const unchanged = await publishCase(factsCase(T1, '90 €'), 'run-5');
+    expect(unchanged.exported).toEqual([]);
+    expect(unchanged.notes).toEqual(movedNotes);
+
+    // A sheet that is not on the site gives no facts, and says so.
+    settings = { ...settings, companyFactsSheet: 'sheet-none' };
+    const missing = await publishCase(factsCase(T1, '90 €'), 'run-6');
+    expect(missing.notes).toEqual([unknown]);
   });
 
   it('writes the report pages drawn from the reports it writes', async () => {

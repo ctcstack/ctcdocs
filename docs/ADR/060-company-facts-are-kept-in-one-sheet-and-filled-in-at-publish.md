@@ -153,7 +153,7 @@ belongs in another file, which a later decision can name.
   address. Equal facts give equal digests and write nothing.
 - **The facts are an object of their own,** `facts/<hash>.json`: each key
   with its value or `null`, its type, section and description, sorted by
-  key. The manifest names it with the sheet it was read from, and the map
+  key, and the problems its reading found, by tab and row. The manifest names it with the sheet it was read from, and the map
   names it with the sheet's short ID for the readers below. The prefix joins
   the store's allowlist. The Worker never serves it as a file.
 - **A publish that cannot read new facts keeps the previous object,**
@@ -163,20 +163,30 @@ belongs in another file, which a later decision can name.
 
 ### Who else reads facts
 
-- **An assistant asks the MCP server's `facts` tool** for keys or a section;
-  it answers only a reader who may read the sheet.
+- **An assistant asks the MCP server's `facts` tool** for keys or a section,
+  and which documents name a fact; it answers only a reader who may read
+  the sheet, and names only documents that reader may read.
 - **A system in the same account,** such as a deployment's CRM, reads the
   facts object through the map, read-only, as it reads the map itself.
 
 ### What content health shows
 
-A section on facts: whether the sheet was applied, or since when and why
-not; each row that failed and why, by tab and row; each reference to an
-unknown key, to a fact with no value, or that the link rule kept from a
-value, by document; where each fact is used; and, at a lower priority,
-each link whose text in Drive differs from the value published. The
-publish's report carries the same in JSON. Logs carry keys and row numbers,
-never values.
+Notes on facts, among the page's other notes (ADR-028), each with what to
+do:
+
+- on the sheet, why its last reading gave no new facts, and each row that
+  gave no new value and why, by tab and row. The facts object keeps them,
+  so they show until the sheet is read again; a sheet held back is listed
+  as out of date, with its date, as any document is;
+- on a document, each reference to an unknown key, to a fact with no
+  value, or that the link rule kept from a value;
+- at a lower priority, each link whose text in Drive differs from the
+  value published.
+
+The publish's sync report carries the same in JSON. Where each fact is
+used is the `facts` tool's to answer, from the keys the manifest records
+for each document. Notes and logs carry keys, tabs and row numbers, never
+values.
 
 ## Consequences
 

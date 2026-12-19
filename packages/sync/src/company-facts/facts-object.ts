@@ -1,7 +1,9 @@
 /**
  * The project's company facts as the store keeps them (ADR-060): one object,
- * `facts/<hash>.json`, named by the hash of its canonical bytes, so equal
- * facts are one object and a publish over unchanged facts writes nothing.
+ * `facts/<hash>.json`, named by the hash of its canonical bytes, so an
+ * unchanged reading is one object and a publish over it writes nothing. It
+ * holds the facts and what the reading found wrong, which content health
+ * shows until the sheet is read again.
  */
 import { z } from 'zod';
 
@@ -10,7 +12,11 @@ import { factsKey } from '../store/layout.js';
 import {
   type CompanyFact,
   COMPANY_FACT_TYPES,
+  type CompanyFactsProblem,
+  type CompanyFactsReading,
   isCompanyFactKey,
+  ROW_REASONS,
+  STRUCTURE_REASONS,
 } from './read-company-facts.js';
 
 const factsObjectSchema = z
@@ -26,6 +32,26 @@ const factsObjectSchema = z
         })
         .strict(),
     ),
+    problems: z.array(
+      z.discriminatedUnion('kind', [
+        z
+          .object({
+            kind: z.literal('structure'),
+            reason: z.enum(STRUCTURE_REASONS),
+            section: z.string().optional(),
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal('row'),
+            section: z.string(),
+            row: z.number().int().positive(),
+            key: z.string().optional(),
+            reason: z.enum(ROW_REASONS),
+          })
+          .strict(),
+      ]),
+    ),
   })
   .strict();
 
@@ -33,23 +59,35 @@ export class CompanyFactsError extends Error {
   override readonly name = 'CompanyFactsError';
 }
 
-/** The facts an object holds, by key; the error names no value. */
-export function parseCompanyFacts(value: unknown): Map<string, CompanyFact> {
+/** What an object holds: its facts by key, and its problems. */
+export interface StoredCompanyFacts {
+  readonly facts: ReadonlyMap<string, CompanyFact>;
+  readonly problems: readonly CompanyFactsProblem[];
+}
+
+/** What an object holds; the error names no value. */
+export function parseCompanyFacts(value: unknown): StoredCompanyFacts {
   const parsed = factsObjectSchema.safeParse(value);
   if (!parsed.success) {
     throw new CompanyFactsError(
       'The company facts object does not have its shape.',
     );
   }
-  return new Map(
-    parsed.data.facts.map((fact) => [fact.key, fact as CompanyFact]),
-  );
+  return {
+    facts: new Map(
+      parsed.data.facts.map((fact) => [fact.key, fact as CompanyFact]),
+    ),
+    problems: parsed.data.problems as CompanyFactsProblem[],
+  };
 }
 
-/** The object for `facts`, sorted by key as `readCompanyFacts` gives them. */
+/** The object for a reading, in the order `readCompanyFacts` gives it. */
 export async function companyFactsObject(
-  facts: readonly CompanyFact[],
+  reading: CompanyFactsReading,
 ): Promise<{ key: string; bytes: Uint8Array }> {
-  const bytes = canonicalJson({ facts });
+  const bytes = canonicalJson({
+    facts: reading.facts,
+    problems: reading.problems,
+  });
   return { key: factsKey(await sha256Hex(bytes)), bytes };
 }

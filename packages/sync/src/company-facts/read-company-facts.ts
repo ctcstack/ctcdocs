@@ -39,20 +39,30 @@ export interface CompanyFact {
   readonly description?: string;
 }
 
-type RowReason =
-  | 'no_key'
-  | 'malformed_key'
-  | 'repeated_key'
-  | 'too_long'
-  | 'error'
-  | 'volatile'
-  | 'unknown_type'
-  | 'wrong_type';
+/** Why a row gives no new value, in the order the checks run. */
+export const ROW_REASONS = [
+  'no_key',
+  'malformed_key',
+  'repeated_key',
+  'unknown_type',
+  'error',
+  'volatile',
+  'too_long',
+  'wrong_type',
+] as const;
+type RowReason = (typeof ROW_REASONS)[number];
 
-type CompanyFactsProblem =
+/** Why the sheet as a whole gives no new facts. */
+export const STRUCTURE_REASONS = [
+  'cut_short',
+  'missing_column',
+  'repeated_column',
+] as const;
+
+export type CompanyFactsProblem =
   | {
       readonly kind: 'structure';
-      readonly reason: 'cut_short' | 'missing_column' | 'repeated_column';
+      readonly reason: (typeof STRUCTURE_REASONS)[number];
       /** The tab, where one is at fault. */
       readonly section?: string;
     }
@@ -264,7 +274,8 @@ export function readCompanyFacts(
       kind: 'row',
       section: row.section,
       row: row.row,
-      ...(key === '' ? {} : { key }),
+      // A malformed key may be a value typed in the wrong column.
+      ...(isCompanyFactKey(key) ? { key } : {}),
       reason: fact,
     });
     const kept = previous.get(key);

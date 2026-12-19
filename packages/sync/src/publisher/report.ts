@@ -8,6 +8,12 @@
  * Pure: the step that reads the bucket and writes them is in `run.ts`.
  */
 import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
+import type { StoredCompanyFacts } from '../company-facts/facts-object.js';
+import { companyFactsNotes } from '../company-facts/facts-notes.js';
+import {
+  fillCompanyFacts,
+  type FilledCompanyFacts,
+} from '../company-facts/fill-company-facts.js';
 import { archiveLinksAmong } from '../generation/archive-links.js';
 import {
   nearDuplicatesAmong,
@@ -34,6 +40,7 @@ import { parseMarkdown } from '../markdown/parse-markdown.js';
 import type { StorePlan } from '../planning/store-plan.js';
 import { reportKey } from '../store/layout.js';
 import type { PublishedManifest } from '../store/manifest.js';
+import { factsView } from './assemble.js';
 import type { PublisherSettings } from './run.js';
 import type { SourceTitleFacts } from '../titles/source-title.js';
 import {
@@ -121,6 +128,8 @@ export function storeTitleReport(input: {
 export interface ReadPage {
   readonly shingles: ReadonlySet<number>;
   readonly links: readonly DocumentLink[];
+  /** The company facts it names (ADR-060). */
+  readonly facts: Pick<FilledCompanyFacts, 'references' | 'malformed'>;
 }
 
 export function readPage(
@@ -128,11 +137,13 @@ export function readPage(
   siteOrigins: readonly string[],
 ): ReadPage {
   const tree = parseMarkdown(text);
+  const { references, malformed } = fillCompanyFacts(text, undefined);
   return {
     shingles: shingles(tree),
     links: documentLinks(tree, siteOrigins).filter(
       (link) => link.kind === 'google' || link.kind === 'download',
     ),
+    facts: { references, malformed },
   };
 }
 
@@ -213,7 +224,9 @@ export function storeSyncReport(input: {
   readonly pages: ReadonlyMap<string, ReadPage>;
   /** The bytes of each image a page publishes, by Drive ID. */
   readonly imageBytes: ReadonlyMap<string, readonly number[]>;
-  readonly settings: Pick<PublisherSettings, 'notes'>;
+  readonly settings: Pick<PublisherSettings, 'notes' | 'companyFactsSheet'>;
+  /** What the manifest's facts object holds (ADR-060). */
+  readonly companyFacts?: StoredCompanyFacts | undefined;
 }): SyncReport {
   const { previous, manifest, listed, plan } = input;
   const lines = input.settings.notes;
@@ -301,6 +314,31 @@ export function storeSyncReport(input: {
         ),
       ),
       linksOnlyToArchives: archives.onlyToArchives,
+      ...(input.settings.companyFactsSheet === undefined
+        ? {}
+        : {
+            companyFacts: companyFactsNotes({
+              sheet: input.settings.companyFactsSheet,
+              // A sheet that gave none: every reference shows what it wrote.
+              stored: (manifest.companyFacts && input.companyFacts) ?? {
+                facts: new Map(),
+                problems: [],
+              },
+              references: new Map(
+                [...input.pages].map(([fileId, page]) => [fileId, page.facts]),
+              ),
+              shown: factsView(
+                manifest.companyFacts && input.companyFacts
+                  ? {
+                      ...manifest.companyFacts,
+                      facts: input.companyFacts.facts,
+                    }
+                  : undefined,
+                manifest.documents,
+                manifest.classes,
+              ),
+            }),
+          }),
     },
     {
       now: new Date(input.generatedAt),

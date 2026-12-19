@@ -56,6 +56,7 @@ import {
 import { mapOfManifest, parseStoreMap, type StoreMap } from '../store/map.js';
 import { canonicalJson, sha256Hex } from '../store/canonical.js';
 import { htmlKey } from '../store/layout.js';
+import { describeMarkdown } from '../markdown/normalize-markdown.js';
 import { mdHash, type PublishPlan } from '../store/publish.js';
 import { fillCompanyFacts } from '../company-facts/fill-company-facts.js';
 import type { CompanyFact } from '../company-facts/read-company-facts.js';
@@ -262,7 +263,7 @@ function linkView(
  * when the document may show a link to the sheet's address; none for the
  * sheet itself, which is published as it is, or while it is not published.
  */
-function factsView(
+export function factsView(
   companyFacts: AssembleInput['companyFacts'],
   documents: Readonly<Record<string, PublishedDocument>>,
   classes: Readonly<Record<string, StoreClass>>,
@@ -606,9 +607,18 @@ async function renderDocuments(
     const links = viewNow(document);
     const facts = factsOf(fileId);
     const filled = fillCompanyFacts(text, facts);
+    const page = fillCompanyFacts(text, facts, 'page').markdown;
     const keys = [...new Set(filled.references.map(({ key }) => key))].sort(
       ascending,
     );
+    /*
+     * A Google Doc's description is its first paragraph, which shows the
+     * values its references show; other formats' are not their text.
+     */
+    const description =
+      keys.length > 0 && document.format === 'google-doc'
+        ? describeMarkdown(page)
+        : document.description;
     const markdown = publishedMarkdownBody({
       title: document.title,
       ownershipHeader: '',
@@ -625,9 +635,9 @@ async function renderDocuments(
     let partsKey: string | undefined;
     if (renderer !== undefined) {
       const rendered = await renderer.render({
-        markdown: fillCompanyFacts(text, facts, 'page').markdown,
+        markdown: page,
         title: document.title,
-        description: document.description,
+        description,
         links,
       });
       partsKey = htmlKey(document.shortId, await sha256Hex(rendered));
@@ -635,6 +645,7 @@ async function renderDocuments(
     }
     documents[fileId] = {
       ...document,
+      ...(description === undefined ? {} : { description }),
       objects: {
         ...document.objects,
         md: hash,

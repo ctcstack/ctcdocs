@@ -212,11 +212,11 @@ describe('readCompanyFacts', () => {
           [6, 'shop.ratio', 'error'],
           [7, 'shop.mail', 'wrong_type'],
           [8, 'shop.phone', 'unknown_type'],
-          [9, 'Shop Hours', 'malformed_key'],
+          [9, undefined, 'malformed_key'],
           [10, undefined, 'no_key'],
           [11, 'shop.twice', 'repeated_key'],
           [12, 'shop.twice', 'repeated_key'],
-          [15, 'shop.www.home', 'malformed_key'],
+          [15, undefined, 'malformed_key'],
           [16, 'shop.contact', 'wrong_type'],
           [17, 'shop.sale', 'volatile'],
         ] as const

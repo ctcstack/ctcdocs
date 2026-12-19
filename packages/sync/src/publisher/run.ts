@@ -24,11 +24,9 @@ import {
   CompanyFactsError,
   companyFactsObject,
   parseCompanyFacts,
+  type StoredCompanyFacts,
 } from '../company-facts/facts-object.js';
-import {
-  type CompanyFact,
-  readCompanyFacts,
-} from '../company-facts/read-company-facts.js';
+import { readCompanyFacts } from '../company-facts/read-company-facts.js';
 import type { DocumentSources } from '../conversion/convert-document.js';
 import { documentFailure } from '../conversion/convert-document.js';
 import type { HeldDocument } from '../generation/unpublished.js';
@@ -284,7 +282,7 @@ function storedFactsObject(
 async function companyFactsIn(
   bucket: StoreBucket,
   object: string | undefined,
-): Promise<Map<string, CompanyFact> | undefined> {
+): Promise<StoredCompanyFacts | undefined> {
   try {
     const value =
       object === undefined ? undefined : await readJson(bucket, object);
@@ -700,11 +698,13 @@ export async function publishDocument(input: {
         ? await companyFactsObject(
             readCompanyFacts(
               stored.workbook,
-              (await companyFactsIn(
-                bucket,
-                storedFactsObject(context.previous, fileId),
-              )) ?? new Map(),
-            ).facts,
+              (
+                await companyFactsIn(
+                  bucket,
+                  storedFactsObject(context.previous, fileId),
+                )
+              )?.facts ?? new Map(),
+            ),
           )
         : undefined;
     if (companyFacts) {
@@ -914,7 +914,7 @@ export async function writePublish(input: {
     parts: input.parts,
     companyFacts:
       sheet !== undefined && factsObject !== undefined && factsByKey
-        ? { sheet, object: factsObject, facts: factsByKey }
+        ? { sheet, object: factsObject, facts: factsByKey.facts }
         : undefined,
   });
   const problems = await checkPublishedState({
@@ -1196,9 +1196,10 @@ async function reportPublish(input: {
       exported,
       recorded: await recordedTitles(bucket),
     });
-    const [pages, imageBytes] = await Promise.all([
+    const [pages, imageBytes, companyFacts] = await Promise.all([
       publishedPages(bucket, manifest, settings.siteOrigins),
       publishedImageBytes(bucket, manifest),
+      companyFactsIn(bucket, manifest.companyFacts?.object),
     ]);
     const syncReport = storeSyncReport({
       generatedAt: context.state.runTimestamp,
@@ -1210,6 +1211,7 @@ async function reportPublish(input: {
       pages,
       imageBytes,
       settings,
+      companyFacts,
     });
     const encoder = new TextEncoder();
     const titleJson = serializeTitleReport(titleReport);
