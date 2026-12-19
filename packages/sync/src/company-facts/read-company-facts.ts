@@ -26,7 +26,7 @@ export function isCompanyFactKey(key: string): boolean {
   return KEY.test(key) && !key.split('.').includes('www');
 }
 
-const COMPANY_FACT_TYPES = ['text', 'url', 'email', 'iban'] as const;
+export const COMPANY_FACT_TYPES = ['text', 'url', 'email', 'iban'] as const;
 type CompanyFactType = (typeof COMPANY_FACT_TYPES)[number];
 
 export interface CompanyFact {

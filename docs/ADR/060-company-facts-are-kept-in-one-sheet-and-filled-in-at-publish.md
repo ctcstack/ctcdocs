@@ -85,8 +85,8 @@ Sheet, gives no facts.
 
 A publish that sees the sheet change reads its facts and checks them.
 
-- **The structure is checked as a whole.** If the sheet is missing, cannot
-  be read, is held back (ADR-026, ADR-056) or cut short by a limit
+- **The structure is checked as a whole.** If the sheet cannot be exported
+  or read, is held back (ADR-026, ADR-056) or cut short by a limit
   (ADR-046), if a visible tab that holds anything has no `Key` or no `Value`
   in its header, or if a header names one of the four columns twice, the
   publish keeps the facts it had, all of them.
@@ -122,6 +122,8 @@ published as it is.
 - the Markdown projection, which search indexes and assistants read, writes
   both forms as `[<value>](#fact:<key>)`, so a reader of the Markdown sees
   the value and can tell which fact it is.
+- the description listings and the assistants' catalog show is drawn from
+  the filled text, as plain text.
 
 **A reference that has no value** keeps what the document wrote: the link
 with its text, or `{fact:<key>}` as typed. Nothing is dropped, and the
@@ -149,12 +151,15 @@ belongs in another file, which a later decision can name.
   of the values it was rendered with.** A publish renders a document again
   when that digest changes, as it does when a link of its shows another
   address. Equal facts give equal digests and write nothing.
-- **The facts are an object of their own,** `facts/<hash>.json`, named by
-  the map: each key with its value or `null`, its type, section and
-  description, sorted by key, beside the sheet's short ID. The prefix joins
+- **The facts are an object of their own,** `facts/<hash>.json`: each key
+  with its value or `null`, its type, section and description, sorted by
+  key. The manifest names it with the sheet it was read from, and the map
+  names it with the sheet's short ID for the readers below. The prefix joins
   the store's allowlist. The Worker never serves it as a file.
 - **A publish that cannot read new facts keeps the previous object,**
-  and the last good value of each key comes from it.
+  and the last good value of each key comes from it. A store that lacks the
+  object, or a sheet the project names for the first time, has the sheet
+  exported again. A sheet that leaves the site takes its facts with it.
 
 ### Who else reads facts
 

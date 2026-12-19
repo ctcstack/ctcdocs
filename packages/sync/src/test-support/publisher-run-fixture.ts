@@ -8,6 +8,7 @@ import { GoogleApiError } from '../google/google-api-error.js';
 import type { PublisherDrive, PublisherSettings } from '../publisher/run.js';
 import type { PublisherScanFiles } from '../publisher/scan.js';
 import { ACCESS } from './assemble-fixture.js';
+import { createXlsxFixture, type XlsxFixture } from './create-xlsx-fixture.js';
 import { BASE } from './store-plan-fixture.js';
 
 export interface PublishCase {
@@ -17,6 +18,8 @@ export interface PublishCase {
   readonly texts: Readonly<Record<string, string>>;
   /** Documents whose export Google refuses as too large. */
   readonly tooLarge?: readonly string[];
+  /** Each Google Sheet's workbook, by file ID. */
+  readonly sheets?: Readonly<Record<string, XlsxFixture>>;
 }
 
 export const SETTINGS: PublisherSettings = {
@@ -99,6 +102,13 @@ export function caseDrive(input: PublishCase): PublisherDrive & {
           return text === undefined
             ? Promise.reject(new Error(`No text for ${fileId}.`))
             : Promise.resolve(encode(text));
+        },
+        exportXlsx: (fileId) => {
+          exported.push(fileId);
+          const sheet = input.sheets?.[fileId];
+          return sheet === undefined
+            ? Promise.reject(new Error(`No sheet for ${fileId}.`))
+            : Promise.resolve(createXlsxFixture(sheet));
         },
       },
       inspector: {

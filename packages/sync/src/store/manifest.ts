@@ -174,6 +174,17 @@ const documentSchema = z
         /** Its rendered parts, once the renderer writes them (slice 4). */
         parts: storeKey('html/').optional(),
         files: sortedList(storeKey('files/')),
+        /**
+         * The company facts its text names (ADR-060), and a digest of what
+         * its last render filled them with; absent for one that names none.
+         */
+        companyFacts: z
+          .object({
+            keys: sortedList(z.string().min(1)),
+            digest: z.string().regex(HASH),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
   })
@@ -230,6 +241,17 @@ const manifestSchema = z
      */
     held: keyedBy(DRIVE_ID, manifestHeldSchema),
     classes: keyedBy(CLASS_ID, classSchema),
+    /**
+     * The company facts its documents were filled with (ADR-060), and the
+     * sheet they were read from.
+     */
+    companyFacts: z
+      .object({
+        sheet: z.string().regex(DRIVE_ID),
+        object: storeKey('facts/'),
+      })
+      .strict()
+      .optional(),
     store: indexSchema,
   })
   .strict();
@@ -250,11 +272,15 @@ export class PublishedManifestError extends Error {
   override readonly name = 'PublishedManifestError';
 }
 
-/** The store index the documents name: their objects, and `md/` hashes. */
+/**
+ * The store index a manifest names: its documents' objects and `md/` hashes,
+ * and its company facts.
+ */
 export function storeIndexOfDocuments(
   documents: PublishedManifest['documents'],
+  companyFacts?: string,
 ): StoreIndex {
-  const objects = new Set<string>();
+  const objects = new Set<string>(companyFacts ? [companyFacts] : []);
   const md: Record<string, string> = {};
   for (const document of Object.values(documents)) {
     objects.add(document.objects.text);
@@ -314,7 +340,12 @@ export function parsePublishedManifest(value: unknown): PublishedManifest {
       );
     }
   }
-  if (!sameIndex(manifest.store, storeIndexOfDocuments(manifest.documents))) {
+  if (
+    !sameIndex(
+      manifest.store,
+      storeIndexOfDocuments(manifest.documents, manifest.companyFacts?.object),
+    )
+  ) {
     throw new PublishedManifestError(
       "The manifest's store index is not what its documents name.",
     );

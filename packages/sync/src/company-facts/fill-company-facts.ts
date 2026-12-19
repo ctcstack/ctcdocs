@@ -5,16 +5,17 @@
  * A document names a fact as a link to `#fact:<key>` or as `{fact:<key>}` in
  * its text. Both are found in the parsed Markdown and in the HTML a complex
  * table is written as, never in code, where the syntax is shown rather than
- * used. A reference with a value is written as a link to `#fact:<key>` whose
- * text is the value, or as the plain value inside another link's text; one
- * without keeps what the document wrote.
+ * used. A reference with a value shows the value: in the Markdown view as a
+ * link to `#fact:<key>`, on the page as text, or as a link to the address an
+ * address or email address names; inside another link's text, as plain
+ * text. One without keeps what the document wrote.
  */
 import * as cheerio from 'cheerio';
 import { type AnyNode, isTag, isText } from 'domhandler';
 import type { Html, Link, Parents, PhrasingContent, Root } from 'mdast';
 import { publishedMarkdownProcessor as processor } from '@ctcstack/ctcdocs-core/published-markdown';
 
-import { isCompanyFactKey } from './read-company-facts.js';
+import { type CompanyFact, isCompanyFactKey } from './read-company-facts.js';
 
 const FACT_LINK_PREFIX = '#fact:';
 /** `{fact:` with what follows it up to a space or `}`, and the `}`. */
@@ -38,8 +39,21 @@ export interface FilledCompanyFacts {
   readonly malformed: readonly string[];
 }
 
+/** A fact with a value, as a reference shows it. */
+interface Shown {
+  readonly value: string;
+  /** Where the value links to; plain text without one. */
+  readonly href: string | undefined;
+}
+
 /** A run of text, or a placeholder filled with its value. */
-type Segment = string | { readonly key: string; readonly value: string };
+type Segment = string | Shown;
+
+/**
+ * Which view the references are filled for: the Markdown projection, or
+ * the text the page is rendered from.
+ */
+export type CompanyFactsView = 'markdown' | 'page';
 
 function plainText(nodes: readonly PhrasingContent[]): string {
   return nodes
@@ -62,12 +76,13 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Fills each reference in `markdown` whose key has a value in `values`;
- * without `values`, fills none and still lists them.
+ * Fills each reference in `markdown` whose key has a value in `facts`, for
+ * `view`; without `facts`, fills none and still lists them.
  */
 export function fillCompanyFacts(
   markdown: string,
-  values: ReadonlyMap<string, string | null> | undefined,
+  facts: ReadonlyMap<string, Pick<CompanyFact, 'value' | 'type'>> | undefined,
+  view: CompanyFactsView = 'markdown',
 ): FilledCompanyFacts {
   const references: CompanyFactReference[] = [];
   const malformed: string[] = [];
@@ -75,10 +90,37 @@ export function fillCompanyFacts(
     return { markdown, references, malformed };
   }
   let filled = false;
-  const valueOf = (key: string) => {
-    const value = values?.get(key);
-    return typeof value === 'string' ? value : undefined;
+  const shownOf = (key: string): Shown | undefined => {
+    const fact = facts?.get(key);
+    if (typeof fact?.value !== 'string') {
+      return undefined;
+    }
+    const { value, type } = fact;
+    return {
+      value,
+      href:
+        view === 'markdown'
+          ? `${FACT_LINK_PREFIX}${key}`
+          : type === 'url'
+            ? value
+            : type === 'email'
+              ? `mailto:${value}`
+              : undefined,
+    };
   };
+  /** A filled value as HTML. */
+  const shownHtml = ({ value, href }: Shown, inLink: boolean) =>
+    inLink || href === undefined
+      ? escapeHtml(value)
+      : `<a href="${escapeHtml(href)}">${escapeHtml(value)}</a>`;
+  /** A filled value as Markdown. */
+  const shownNode = (
+    { value, href }: Shown,
+    inLink: boolean,
+  ): PhrasingContent =>
+    inLink || href === undefined
+      ? { type: 'text', value }
+      : { type: 'link', url: href, children: [{ type: 'text', value }] };
 
   /** The text cut at each placeholder with a value; `undefined` if none. */
   const placeholders = (text: string): Segment[] | undefined => {
@@ -91,9 +133,9 @@ export function fillCompanyFacts(
         continue;
       }
       references.push({ key, form: 'placeholder' });
-      const value = valueOf(key);
-      if (value !== undefined) {
-        segments.push(text.slice(last, match.index), { key, value });
+      const shown = shownOf(key);
+      if (shown !== undefined) {
+        segments.push(text.slice(last, match.index), shown);
         last = match.index + whole.length;
       }
     }
@@ -132,9 +174,7 @@ export function fillCompanyFacts(
                 .map((segment) =>
                   typeof segment === 'string'
                     ? escapeHtml(segment)
-                    : inLink
-                      ? escapeHtml(segment.value)
-                      : `<a href="${FACT_LINK_PREFIX}${segment.key}">${escapeHtml(segment.value)}</a>`,
+                    : shownHtml(segment, inLink),
                 )
                 .join(''),
             );
@@ -145,11 +185,11 @@ export function fillCompanyFacts(
             child.name === 'a'
               ? linkedKey($(child).attr('href') ?? '', $(child).text())
               : undefined;
-          const value = key === undefined ? undefined : valueOf(key);
-          if (value === undefined) {
+          const shown = key === undefined ? undefined : shownOf(key);
+          if (shown === undefined) {
             walk(child.children, inLink || child.name === 'a');
           } else {
-            $(child).text(value);
+            $(child).replaceWith(shownHtml(shown, inLink));
             filled = changed = true;
           }
         }
@@ -171,13 +211,7 @@ export function fillCompanyFacts(
           ...segments.map((segment): PhrasingContent =>
             typeof segment === 'string'
               ? { type: 'text', value: segment }
-              : inLink
-                ? { type: 'text', value: segment.value }
-                : {
-                    type: 'link',
-                    url: `${FACT_LINK_PREFIX}${segment.key}`,
-                    children: [{ type: 'text', value: segment.value }],
-                  },
+              : shownNode(segment, inLink),
           ),
         );
         continue;
@@ -185,7 +219,8 @@ export function fillCompanyFacts(
       if (child.type === 'html') {
         fillHtml(child);
       } else if (child.type === 'link') {
-        fillLink(child);
+        children.push(fillLink(child, inLink));
+        continue;
       } else if ('children' in child) {
         visit(child, inLink || child.type === 'linkReference');
       }
@@ -194,15 +229,15 @@ export function fillCompanyFacts(
     parent.children = children as Parents['children'];
   };
 
-  const fillLink = (link: Link): void => {
+  const fillLink = (link: Link, inLink: boolean): PhrasingContent => {
     const key = linkedKey(link.url, plainText(link.children));
-    const value = key === undefined ? undefined : valueOf(key);
-    if (value === undefined) {
+    const shown = key === undefined ? undefined : shownOf(key);
+    if (shown === undefined) {
       visit(link, true);
-      return;
+      return link;
     }
-    link.children = [{ type: 'text', value }];
     filled = true;
+    return shownNode(shown, inLink);
   };
 
   const tree = processor.parse(markdown) as Root;

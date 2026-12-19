@@ -82,6 +82,8 @@ export interface StoredDocument {
   /** What the title report needs (ADR-030), as the sync reports it. */
   readonly titleFacts: ConvertedDocument['titleFacts'];
   readonly removedTitleHeading: boolean;
+  /** A spreadsheet as it was read, when it was read rather than reused. */
+  readonly workbook?: ConvertedDocument['workbook'];
 }
 
 /** The document as the current manifest holds it, and how to read its objects. */
@@ -247,5 +249,6 @@ export async function storeDocument(
     facts,
     titleFacts: converted.titleFacts,
     removedTitleHeading: converted.removedTitleHeading,
+    ...(converted.workbook ? { workbook: converted.workbook } : {}),
   };
 }

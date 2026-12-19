@@ -46,6 +46,7 @@ import {
 import { readDelimited } from '../sheet/read-delimited.js';
 import { readXlsx } from '../sheet/read-xlsx.js';
 import { SHEET_VERSION, workbookToMarkdown } from '../sheet/sheet-markdown.js';
+import type { WorkbookData } from '../sheet/workbook.js';
 import { slugifySegment } from '../slug.js';
 import type {
   GeneratedMediaFacts,
@@ -98,6 +99,8 @@ export interface ConvertedDocument {
   titleFacts: NonNullable<GoogleDocumentStructure['titleFacts']> | null;
   pdf?: GeneratedPdfFacts;
   sheet?: GeneratedSheetFacts;
+  /** A spreadsheet as it was read, when it was read rather than reused. */
+  workbook?: WorkbookData;
   media?: GeneratedMediaFacts;
   sourceChecksum?: string;
   pdfTextVersion?: number;
@@ -498,8 +501,9 @@ async function convertSheet(
     }
   }
   let markdown;
+  let workbook: WorkbookData;
   try {
-    const workbook =
+    workbook =
       format === 'csv' || format === 'tsv'
         ? readDelimited(bytes, title, format === 'tsv')
         : readXlsx(bytes);
@@ -528,6 +532,7 @@ async function convertSheet(
       formulas: markdown.formulas,
       googleSheet: format === 'google-sheets',
     },
+    workbook,
   };
 }
 

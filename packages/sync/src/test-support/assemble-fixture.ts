@@ -14,6 +14,7 @@ import { planFromStore, type StorePlan } from '../planning/store-plan.js';
 import {
   assemblePublish,
   type AssembledPublish,
+  type AssembleInput,
   type PartsRenderer,
   RENDERER_VERSION,
 } from '../publisher/assemble.js';
@@ -84,6 +85,9 @@ export interface RunInput {
   readonly parts?: PartsRenderer;
   /** The md/ objects the bucket check found stale or extra. */
   readonly bucketMd?: { stale: string[]; extra: string[] };
+  /** A line added to each document's text. */
+  readonly line?: string;
+  readonly companyFacts?: AssembleInput['companyFacts'];
 }
 
 /** What `RENDERED` was given, which its parts are the JSON of. */
@@ -127,7 +131,7 @@ export async function publishRun(
       continue;
     }
     const { item } = planned.selected;
-    const body = textOf(item.id, plan, input.links ?? {});
+    const body = `${textOf(item.id, plan, input.links ?? {})}${input.line ?? ''}`;
     const bytes = new TextEncoder().encode(body);
     const key = textKey(await sha256Hex(bytes));
     bucket.set(key, bytes);
@@ -172,6 +176,7 @@ export async function publishRun(
     },
     parts: input.parts,
     ...(input.bucketMd ? { bucketMd: input.bucketMd } : {}),
+    companyFacts: input.companyFacts,
   });
   return { plan, assembled, read: read.sort(), bucket };
 }

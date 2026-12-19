@@ -427,6 +427,11 @@ export interface SiteConfiguration {
   /** Where readers report problems and ask for improvements. */
   readonly feedback?: FeedbackConfiguration;
   readonly content: ContentConfiguration;
+  /**
+   * The Google Sheet the project keeps its company facts in (ADR-060), by
+   * its Drive file ID; a store project only.
+   */
+  readonly facts?: { readonly sheet: string };
   readonly deployment: DeploymentConfiguration;
   readonly home: HomeConfiguration;
   readonly navigation: NavigationConfiguration;
@@ -1236,6 +1241,20 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
     }
   }
 
+  let facts: SiteConfiguration['facts'];
+  if (root.facts !== undefined) {
+    const source = record(root.facts, 'facts');
+    knownKeys(source, 'facts', ['sheet']);
+    if (!isDriveFolderId(source.sheet)) {
+      fail('facts.sheet', 'must be the Drive file ID of a Google Sheet');
+    }
+    // The publisher fills facts in (ADR-060); a Git project's sync does not.
+    if (content.mode !== 'store') {
+      fail('facts', 'needs content.mode "store"');
+    }
+    facts = { sheet: source.sheet };
+  }
+
   let signIn: SignInConfiguration | undefined;
   if (root.signIn !== undefined) {
     const source = record(root.signIn, 'signIn');
@@ -1374,6 +1393,7 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
     ...(switcher ? { switcher } : {}),
     ...(feedback ? { feedback } : {}),
     content,
+    ...(facts ? { facts } : {}),
     deployment,
     home: {
       corpusIndex: optionalFlag(

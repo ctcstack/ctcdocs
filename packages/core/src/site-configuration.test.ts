@@ -73,6 +73,33 @@ describe('parseSiteConfiguration', () => {
     });
   });
 
+  it("names the sheet of a store project's facts", () => {
+    const raw = validConfiguration();
+    raw.facts = { sheet: '1FactsSheet_ID-a' };
+    expect(() => parseSiteConfiguration(raw)).toThrow(
+      'facts needs content.mode "store"',
+    );
+
+    raw.content = { mode: 'store' };
+    environmentsOf(raw).development = {
+      url: 'https://docs-dev.example.com',
+      bucket: 'example-docs-dev',
+    };
+    environmentsOf(raw).production = {
+      url: 'https://docs.example.com',
+      bucket: 'example-docs',
+    };
+    expect(parseSiteConfiguration(raw).facts).toEqual({
+      sheet: '1FactsSheet_ID-a',
+    });
+    for (const facts of [{ sheet: 'not/an/id' }, { sheet: 'a', tab: 'b' }]) {
+      raw.facts = facts;
+      expect(() => parseSiteConfiguration(raw)).toThrow(
+        /site.config.json: facts\./u,
+      );
+    }
+  });
+
   it('names a bucket for each environment of a store project', () => {
     const raw = validConfiguration();
     raw.content = { mode: 'store' };

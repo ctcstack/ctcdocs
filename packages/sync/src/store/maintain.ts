@@ -6,7 +6,12 @@
  * the next run, never open one. Web-standard only.
  */
 import type { ListedObject, StoreBucket } from './bucket.js';
-import { isStoreKey, POINTER_KEY, shortIdOfMdKey } from './layout.js';
+import {
+  CONTENT_PREFIXES,
+  isStoreKey,
+  POINTER_KEY,
+  shortIdOfMdKey,
+} from './layout.js';
 import { readManifest, readPointer, type StoreIndex } from './state.js';
 
 export interface StoreCheck {
@@ -24,7 +29,7 @@ export async function checkStore(
   index: StoreIndex,
 ): Promise<StoreCheck> {
   const held = new Set<string>();
-  for (const prefix of ['text/', 'html/', 'files/']) {
+  for (const prefix of CONTENT_PREFIXES) {
     for (const object of await bucket.list(prefix)) {
       held.add(object.key);
     }
@@ -100,7 +105,7 @@ export async function collectGarbage(
       doomed.push(object.key);
     }
   };
-  for (const prefix of ['text/', 'html/', 'files/', 'runs/']) {
+  for (const prefix of [...CONTENT_PREFIXES, 'runs/']) {
     for (const object of await bucket.list(prefix)) {
       consider(object, RETENTION.contentMilliseconds);
     }

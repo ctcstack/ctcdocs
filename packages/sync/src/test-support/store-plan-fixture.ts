@@ -24,7 +24,7 @@ import {
 
 const FOLDER = 'application/vnd.google-apps.folder';
 const DOC = 'application/vnd.google-apps.document';
-const T0 = '2026-11-01T10:00:00.000Z';
+export const T0 = '2026-11-01T10:00:00.000Z';
 export const T1 = '2026-11-02T10:00:00.000Z';
 const NOW = '2026-12-03T00:00:00.000Z';
 const ORIGINS = ['https://docs.example.com'];

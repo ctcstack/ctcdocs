@@ -11,14 +11,15 @@ import {
 } from '../test-support/publisher-run-fixture.js';
 import { createStoredZipFixture } from '../test-support/create-zip-fixture.js';
 import { gridPng } from '../test-support/png-fixture.js';
-import { BASE, item } from '../test-support/store-plan-fixture.js';
+import { GOOGLE_SHEETS_MIME_TYPE } from '../google/drive-types.js';
+import { BASE, item, T0, T1 } from '../test-support/store-plan-fixture.js';
 import { memoryStoreBucket, type StoreBucket } from '../store/bucket.js';
 import { checkPublishedState } from '../store/check.js';
 import { checkStore } from '../store/maintain.js';
 import { parsePublishedManifest } from '../store/manifest.js';
 import { parseStoreMap } from '../store/map.js';
 import { readManifest, readPointer } from '../store/state.js';
-import { runKey } from '../store/layout.js';
+import { mdKey, runKey } from '../store/layout.js';
 import { syncReportSchema } from '../generation/sync-report.js';
 import { readSourceTitle } from '../titles/source-title.js';
 import { titleReportSchema } from '../titles/title-report.js';
@@ -757,6 +758,81 @@ describe('the reports of a publish run', () => {
     ).toEqual(
       titles.documents.find((document) => document.id === 'doc-a')?.source,
     );
+  });
+
+  it('fills the company facts of the sheet the project names', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    let settings = { ...SETTINGS, companyFactsSheet: 'sheet-f' };
+    const sheet = (value: string, type = 'text') => ({
+      sheets: [
+        {
+          name: 'Shop',
+          cells: {
+            A1: 'Key',
+            B1: 'Value',
+            C1: 'Type',
+            A2: 'shop.free_from',
+            B2: value,
+            C2: type,
+          },
+        },
+      ],
+    });
+    const listing = (modifiedTime: string) => [
+      ...BASE,
+      item('sheet-f', 'Facts', 'guides', GOOGLE_SHEETS_MIME_TYPE, modifiedTime),
+      item('sheet-g', 'More', 'guides', GOOGLE_SHEETS_MIME_TYPE),
+    ];
+    const factsCase = (modifiedTime: string, value: string): PublishCase => ({
+      listings: [listing(modifiedTime)],
+      texts: {
+        ...TEXTS,
+        'doc-b': '# Beta\n\nFree from {fact:shop.free_from}.\n',
+      },
+      sheets: { 'sheet-f': sheet(value), 'sheet-g': sheet('90 €', 'email') },
+    });
+    const publishCase = async (input: PublishCase, runId: string) => {
+      const drive = caseDrive(input);
+      await runPublish(directSteps(), {
+        bucket,
+        drive,
+        settings,
+        runId,
+        scan: SCAN,
+        now: () => NOW,
+      });
+      const { manifest } = await published(bucket);
+      const beta = manifest.documents['doc-b']?.shortId ?? '';
+      const md = (await bucket.get(mdKey(beta)))?.bytes;
+      return {
+        exported: drive.exported.sort(),
+        manifest,
+        md: new TextDecoder().decode(md),
+      };
+    };
+
+    const first = await publishCase(factsCase(T0, '100 €'), 'run-1');
+    expect(first.md).toContain('Free from [100 €](#fact:shop.free_from).');
+    const object = first.manifest.companyFacts?.object ?? '';
+    expect(first.manifest.companyFacts?.sheet).toBe('sheet-f');
+    expect(await bucket.get(object)).toBeDefined();
+
+    // An edit of the sheet alone exports the sheet and fills Beta again.
+    const edited = await publishCase(factsCase(T1, '90 €'), 'run-2');
+    expect(edited.exported).toEqual(['sheet-f']);
+    expect(edited.md).toContain('Free from [90 €](#fact:shop.free_from).');
+
+    // Without the facts object, the sheet is read again; nothing else is.
+    await bucket.delete([edited.manifest.companyFacts?.object ?? '']);
+    const restored = await publishCase(factsCase(T1, '90 €'), 'run-3');
+    expect(restored.exported).toEqual(['sheet-f']);
+    expect(restored.manifest).toEqual(edited.manifest);
+
+    // Another sheet keeps no value of the first: its failed row has none.
+    settings = { ...settings, companyFactsSheet: 'sheet-g' };
+    const moved = await publishCase(factsCase(T1, '90 €'), 'run-4');
+    expect(moved.exported).toEqual(['sheet-g']);
+    expect(moved.md).toContain('Free from {fact:shop.free_from}.');
   });
 
   it('writes the report pages drawn from the reports it writes', async () => {
