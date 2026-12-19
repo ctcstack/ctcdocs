@@ -25,7 +25,7 @@ import {
   companyFactsObject,
   parseCompanyFacts,
   type StoredCompanyFacts,
-} from '../company-facts/facts-object.js';
+} from '../store/company-facts.js';
 import { readCompanyFacts } from '../company-facts/read-company-facts.js';
 import type { DocumentSources } from '../conversion/convert-document.js';
 import { documentFailure } from '../conversion/convert-document.js';

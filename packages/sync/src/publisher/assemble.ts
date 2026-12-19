@@ -59,7 +59,7 @@ import { htmlKey } from '../store/layout.js';
 import { describeMarkdown } from '../markdown/normalize-markdown.js';
 import { mdHash, type PublishPlan } from '../store/publish.js';
 import { fillCompanyFacts } from '../company-facts/fill-company-facts.js';
-import type { CompanyFact } from '../company-facts/read-company-facts.js';
+import type { CompanyFact } from '../store/company-fact.js';
 import type { ConvertedFacts } from './document.js';
 
 /**

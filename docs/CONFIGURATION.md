@@ -80,7 +80,7 @@ name of its own; they read this file. The rationale is recorded in
 | `switcher`                             | Optional. The menu beside the site's name that moves a reader to the organization's other sites. See [Moving between the organization's sites](#moving-between-the-organizations-sites).                                                                                                                            |
 | `feedback`                             | Optional. The address of "Report a problem" at the foot of every page and in the account menu. See [Where readers report a problem](#where-readers-report-a-problem).                                                                                                                                               |
 | `content.mode`                         | Optional. Where the project keeps its content: `git` (default), committed by the sync and built into the site, or `store`, published by the publisher Worker into a bucket per environment. See [ADR-053](ADR/053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md).                        |
-| `facts.sheet`                          | Optional, and only in the store mode. The Drive file ID of the Google Sheet that holds the project's company facts, which a document names as `{fact:<key>}` or as a link to `#fact:<key>`. See [ADR-060](ADR/060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md).                                 |
+| `facts.sheet`                          | Optional, and only in the store mode. The Drive file ID of the Google Sheet that holds the project's company facts, which a document names as `{fact:<key>}` or as a link to `#fact:<key>`. See [Company facts](#company-facts).                                                                                    |
 | `deployment.workerName`                | The Worker `wrangler.jsonc` must declare; environments deploy as `<name>-<environment>`.                                                                                                                                                                                                                            |
 | `deployment.environments.*`            | Canonical site URL, Wrangler custom domains, deployment summaries, smoke-test defaults.                                                                                                                                                                                                                             |
 | `deployment.environments.*.visibility` | Who may read that environment: `private` (default) or `public`. See below.                                                                                                                                                                                                                                          |
@@ -555,6 +555,76 @@ This one is not cosmetic. The marker is written into every generated file, so
 changing it rewrites the whole generated corpus. Do it deliberately, in its own
 commit, by running a full sync (`ctcdocs-sync sync --full`) rather than by
 editing generated files.
+
+## Company facts
+
+A store project can keep its company facts, such as an address, a price,
+opening hours or a bank account, in one Google Sheet, and have every
+document that names one show its current value
+([ADR-060](ADR/060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md)):
+
+```json
+"facts": {
+  "sheet": "1AbCdEfGhIjKlMnOpQrStUvWxYz"
+}
+```
+
+The sheet is an ordinary document under the publication root: it has a page,
+is searched and scanned for secrets, and its readers are its folder's, or,
+with access from Google Drive, those Drive lets open it. Validation refuses
+`facts` in a Git project.
+
+**Setting the sheet up.** Each visible tab is a section. Its first row with
+text is its header, naming its columns in any case:
+
+| Column        | Required | Holds                                                                                                       |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `Key`         | Yes      | Lowercase letters, digits and `_`, in two or more parts joined by `.`, such as `shipping.spain.free_from`.  |
+| `Value`       | Yes      | The value as the sheet shows it, on one line, at most 500 characters; empty when the fact has no value now. |
+| `Type`        | No       | `text` (the default), `url`, `email` or `iban`, which the publish checks the value against.                 |
+| `Description` | No       | What the fact is, for editors and assistants.                                                               |
+
+Other columns are shown on the sheet's page and are not read as facts;
+`Value (<language tag>)` is reserved for values in other languages. Hidden
+tabs, rows and columns are not facts. Two settings in Google Sheets keep the
+structure from drifting: protect each tab's header row (Data → Protect
+sheets and ranges), and give the `Type` column a dropdown of the four types
+(Data → Data validation), since a row with any other type gives no value.
+
+**Naming a fact in a document.** Either of two ways:
+
+- a link to `#fact:<key>`, typed as the address in the Google Docs link
+  dialog: the link text is what Drive shows, and the site shows the value;
+- `{fact:<key>}` in the text, which shows the key in Drive.
+
+The page shows the value as text, and an address or an email address as a
+link to it; the Markdown version, which search and assistants read, writes
+`[<value>](#fact:<key>)`. A reference in code is left as written. One that
+has no value keeps what the document wrote, and the content health page
+says why.
+
+**Who sees a value.** A document shows the sheet's values when it may show a
+link to the sheet's address; with access from Drive, always. A reference is
+a quote: it publishes the value to whoever reads the document. Keep in the
+sheet only values every reader of a document that names them may see.
+
+**When something is wrong.** A visible tab with anything on it whose header
+lacks `Key` or `Value`, or names `Key`, `Value`, `Type` or `Description`
+twice, or a sheet the site cuts short, leaves every fact as the last publish
+had it: keep notes and other tables out of the facts sheet, or hide them. A
+row with a malformed or repeated key, a type other than the four, an error, a
+formula that changes at every export (`NOW`, `TODAY`, `RAND` and the like), or
+a value too long or not of its type leaves that key as it was. The content
+health page notes each such row on the sheet, and each reference that shows
+no value on its document, by key; it never shows a value. A changed fact
+renders again only the documents that name it, without exporting them from
+Drive.
+
+Assistants read the facts through the MCP server's `facts` tool, which
+answers only a person who may read the sheet
+([AI assistants](#ai-assistants-mcp)). Once a publish has written facts, do
+not roll the site back past the release that added them
+([Operations](OPERATIONS.md#rollback)).
 
 ## Documents too long to read whole
 

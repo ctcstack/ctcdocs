@@ -765,6 +765,10 @@ as a tree as deep as one answer allows, and `recent`, the latest changes in Driv
 ([ADR-044](ADR/044-assistants-list-a-folder-and-recent-changes-and-narrow-a-search.md)).
 They read the build's list of documents, not AI Search, and name no folder
 the person may open nothing in.
+In a store project with company facts, `facts` gives each fact's current
+value and the documents that name it, to a person who may read the facts
+sheet, and names only documents that person may read
+([ADR-060](ADR/060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md)).
 All of it is set in each request, so the instance needs no setting of its own,
 and every number is the project's `mcp.search` setting, with these defaults
 ([configuration](CONFIGURATION.md#ai-assistants-mcp)): to tune search, change
@@ -1127,6 +1131,12 @@ Worker, or in the store the publisher, keeps reading the groups of the
 latest build, so a group only the older map names admits no one until the
 next deployment. With the MCP server on, the restored version publishes its
 own documents to the bucket within five minutes.
+
+In a store project with company facts, do not roll the site Worker back past
+the release that added them: the map then names the facts, an earlier site
+refuses that map, and once its five minutes of grace pass it admits no one.
+Remove `facts.sheet` and let a publish write a map without them first
+([ADR-060](ADR/060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md)).
 
 If the boundary fails — the probe or a smoke test finds content served
 anonymously, or a reader sees what their groups should not:

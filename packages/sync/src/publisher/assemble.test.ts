@@ -775,6 +775,15 @@ describe('assemblePublish with company facts', () => {
     expect(document(manifest, 'doc-b').objects.companyFacts?.keys).toEqual([
       'shop.free_from',
     ]);
+    // The map names the object, the sheet and what each document names.
+    const { map } = first.assembled;
+    expect(map.companyFacts).toEqual({
+      object: facts('100 €').object,
+      sheet: document(manifest, 'doc-a').shortId,
+    });
+    expect(map.documents[document(manifest, 'doc-b').shortId]?.facts).toEqual([
+      'shop.free_from',
+    ]);
 
     const second = await run(manifest, facts('90 €'), first.bucket);
     const beta = document(second.assembled.manifest, 'doc-b');
@@ -807,6 +816,12 @@ describe('assemblePublish with company facts', () => {
       first.bucket,
     );
     expect(gone.assembled.manifest.companyFacts).toBeUndefined();
+    expect(gone.assembled.map.companyFacts).toBeUndefined();
+    expect(
+      Object.values(gone.assembled.map.documents).some(
+        (entry) => entry.facts !== undefined,
+      ),
+    ).toBe(false);
     expect((await rendered(gone.assembled, 'doc-b')).markdown).toContain(
       'Free from {fact:shop.free_from}.',
     );

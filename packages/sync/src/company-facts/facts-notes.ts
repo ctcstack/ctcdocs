@@ -8,9 +8,12 @@
  */
 import type { NoteCode } from '../generation/notes.js';
 import { plural } from '../plural.js';
-import type { StoredCompanyFacts } from './facts-object.js';
+import type { StoredCompanyFacts } from '../store/company-facts.js';
 import type { FilledCompanyFacts } from './fill-company-facts.js';
-import type { CompanyFact, CompanyFactsProblem } from './read-company-facts.js';
+import type {
+  CompanyFact,
+  CompanyFactsProblem,
+} from '../store/company-fact.js';
 
 export interface FactNote {
   readonly code: NoteCode;

@@ -203,6 +203,8 @@ export interface StoreView {
    * carries (ADR-053).
    */
   readonly agents: ReadonlyMap<string, CatalogDocument>;
+  /** The company facts the map names (ADR-060). */
+  readonly companyFacts?: { readonly object: string; readonly sheet: string };
 }
 
 /** Where the site's `llms.txt` is served. */
@@ -594,6 +596,7 @@ export function storeView(
       hash: document.md,
       class: cls,
       indexClass: document.class,
+      ...(document.facts === undefined ? {} : { facts: document.facts }),
     });
     entries.set(`/${document.address}/`, {
       class: cls,
@@ -758,5 +761,8 @@ export function storeView(
     indexed,
     corpus: storeCorpus(map, tree, navigation.landingTitles),
     agents,
+    ...(map.companyFacts === undefined
+      ? {}
+      : { companyFacts: map.companyFacts }),
   };
 }

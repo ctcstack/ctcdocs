@@ -4,7 +4,7 @@ import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 
 import { fillCompanyFacts } from './fill-company-facts.js';
-import type { CompanyFact } from './read-company-facts.js';
+import type { CompanyFact } from '../store/company-fact.js';
 
 const text = (value: string | null) => ({ value, type: 'text' as const });
 

@@ -7,8 +7,8 @@
  */
 import { z } from 'zod';
 
-import { canonicalJson, sha256Hex } from '../store/canonical.js';
-import { factsKey } from '../store/layout.js';
+import { canonicalJson, sha256Hex } from './canonical.js';
+import { factsKey } from './layout.js';
 import {
   type CompanyFact,
   COMPANY_FACT_TYPES,
@@ -17,7 +17,7 @@ import {
   isCompanyFactKey,
   ROW_REASONS,
   STRUCTURE_REASONS,
-} from './read-company-facts.js';
+} from './company-fact.js';
 
 const factsObjectSchema = z
   .object({
