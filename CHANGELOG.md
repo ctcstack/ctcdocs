@@ -2,6 +2,43 @@
 
 All three packages share a version and are released together.
 
+## 0.37.1
+
+### Fixed
+
+- **Search finds every document again where Drive decides who reads
+  (ADR-059).** AI Search does not reindex an object whose metadata alone
+  changed, so a project that moved from folder rules to Drive access kept
+  its old classes in the index. The site's search and the MCP server then
+  dropped those documents for every reader; no document was shown to
+  someone who may not open it. A search there now asks for the reader's
+  documents by short ID and judges each passage by its document.
+- **Assistants' calls are recorded again where Drive decides who reads.** A
+  record named no access class there, which the database refuses. It now
+  names `drive`, which says nothing of the reader's documents.
+- A store project's site search records the page opened from it.
+- `ctcdocs-eval-search` measures a project with access from Drive as a
+  reader Drive opens every document to; it found no document before.
+
+### Upgrading
+
+- **No reindexing and no migration.** Search is complete as soon as the site
+  Worker is deployed.
+- **`pnpm audit` reports two new high advisories** in packages a project
+  installs through the platform and Astro, and the project gate stops a
+  deploy until they are patched. `parse5` (GHSA-wp8c-jm64-5g84) needs an
+  override in the project's `pnpm-workspace.yaml`, since Cheerio still asks
+  for 7.x:
+
+  ```yaml
+  overrides:
+    'parse5@>=7.0.0 <8.1.1': 8.1.1
+  ```
+
+  `http-cache-semantics` (GHSA-f27v-pv5m-c5g6) needs 4.3.0 in the lockfile,
+  which Astro's range takes. An exception for GHSA-ch52-4w7c-c8xp can go:
+  that advisory was withdrawn.
+
 ## 0.37.0
 
 ### Added
