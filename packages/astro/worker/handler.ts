@@ -1119,6 +1119,7 @@ async function route(
         reader,
         stale,
         origin: gate.origin,
+        documents: async () => context.store?.agentDocuments(),
         state: context.state,
         now,
         log: context.log,

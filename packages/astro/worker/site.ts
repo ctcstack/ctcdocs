@@ -133,7 +133,7 @@ const withFilter = (filters: SearchFilter) =>
 function documentIndex(search: AiSearch): DocumentIndex {
   return {
     // As the project's `mcp.search` says (ADR-042).
-    search: async (query, classes, settings, restriction) => {
+    search: async (query, scope, settings, restriction) => {
       const response = await search.search({
         query,
         ai_search_options: {
@@ -143,9 +143,7 @@ function documentIndex(search: AiSearch): DocumentIndex {
             keyword_match_mode: settings.keywordMatch,
             context_expansion: settings.contextChunks,
             // Within AI Search's limits; the Worker judges every chunk anyway.
-            ...withFilter(
-              searchFilter(classes.all, classes.readable, restriction),
-            ),
+            ...withFilter(searchFilter(scope, restriction)),
           },
           reranking: {
             enabled: settings.reranking.enabled,

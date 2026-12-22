@@ -194,9 +194,10 @@ returns nothing. When few do, it asks only for them, by `short_id` with
 either way, so that keyword search still runs. When neither is few, it asks
 without them.
 
-One function builds every search's filter within AI Search's limits. A
-reader of every class needs no class filter. Otherwise the reader's classes
-go as `$in` when they are 40 or fewer, or as `$nin` of the other classes when
+One function builds every search's filter within AI Search's limits. Where
+Drive decides who reads, it names documents by short ID wherever this section
+says classes (ADR-059). A reader of every class needs no class filter.
+Otherwise the reader's classes go as `$in` when they are 40 or fewer, or as `$nin` of the other classes when
 those are. When neither side is, keyword search gives way to whichever side
 is a hundred or fewer, the reader's first; when neither is, no class filter is
 sent, since a list past a hundred fails the search. When the whole filter's

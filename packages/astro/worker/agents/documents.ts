@@ -96,24 +96,31 @@ export interface IndexedChunk {
 export type DocumentRestriction =
   { readonly in: readonly string[] } | { readonly notIn: readonly string[] };
 
-/** The classes a search looks in, among every class the index holds. */
-export interface SearchClasses {
-  /** The classes of the documents the reader may open, sorted. */
+/** What a search looks in, among everything the index holds. */
+export interface SearchScope {
+  /**
+   * The field of the index the values are of: the documents' classes, or the
+   * documents themselves when Drive decides who reads. The index keeps the
+   * class an object had when its text last changed, since AI Search does not
+   * reindex one whose metadata alone changed; a short ID never changes.
+   */
+  readonly by: 'class' | 'short_id';
+  /** The values of the documents the reader may open, sorted. */
   readonly readable: readonly string[];
-  /** Every class a document of the catalog carries in the index, sorted. */
+  /** The values of every document of the catalog, sorted. */
   readonly all: readonly string[];
 }
 
 /** The part of an AI Search instance the server uses. */
 export interface DocumentIndex {
   /**
-   * Chunks matching `query` among documents of the readable classes, and of
+   * Chunks matching `query` among documents in the readable scope, and of
    * the restriction when there is one, best first, asked for as the
    * project's settings say.
    */
   search(
     query: string,
-    classes: SearchClasses,
+    scope: SearchScope,
     settings: AgentSearchSettings,
     restriction?: DocumentRestriction,
   ): Promise<readonly IndexedChunk[]>;
@@ -887,12 +894,23 @@ export async function scoredSearch(
   const openable = narrows(narrowing) ? readable : undefined;
   const matching = openable && narrowed(openable, narrowing);
   const settings = shape.settings ?? map.agents?.search;
-  // The classes the reader's documents carry in the index, and no other.
-  const classes = sortedClasses(
-    readable.map((document) => document.indexClass),
-  );
+  // When Drive decides, a document is a class of its own (ADR-059), so the
+  // index is asked for the documents and each chunk judged by its document.
+  const fromDrive = map.fromDrive === true;
+  const scope: SearchScope = fromDrive
+    ? {
+        by: 'short_id',
+        readable: readable.map((document) => document.id),
+        all: [...catalog.documents.keys()].sort(),
+      }
+    : {
+        by: 'class',
+        // The classes the reader's documents carry in the index, no other.
+        readable: sortedClasses(readable.map((entry) => entry.indexClass)),
+        all: catalog.indexClasses,
+      };
   const none = { results: [], topScore: undefined };
-  if (!settings || classes.length === 0 || query.trim().length === 0) {
+  if (!settings || readable.length === 0 || query.trim().length === 0) {
     return none;
   }
   // Kept to what the reader may open that matches; the index is asked for
@@ -905,9 +923,11 @@ export async function scoredSearch(
       return none;
     }
     kept = new Set(inside);
-    const outside = openable
-      .map((document) => document.id)
-      .filter((id) => !kept?.has(id));
+    // By document, the restriction takes the scope's place in the filter, so
+    // it leaves out what the reader may not open too.
+    const outside = (
+      fromDrive ? scope.all : openable.map((document) => document.id)
+    ).filter((id) => !kept?.has(id));
     restriction =
       inside.length <= RESTRICTION_LIMIT
         ? { in: inside }
@@ -921,26 +941,23 @@ export async function scoredSearch(
     settings.results,
   );
   const compact = shape.compact === true;
-  const readableClasses = new Set(classes);
+  // The class a chunk was indexed with may be one its document has left, and
+  // its text from then: it counts while the reader reads that class too.
+  const readableClasses = fromDrive ? undefined : new Set(scope.readable);
 
   // The documents found through chunks that count, in rank order, and every
   // such chunk, in the order the index ranked them.
   const found = new Map<string, CatalogDocument>();
   const ranked: { readonly id: string; readonly text: string }[] = [];
   let topScore: number | undefined;
-  for (const chunk of await index.search(
-    query,
-    { readable: classes, all: catalog.indexClasses },
-    settings,
-    restriction,
-  )) {
+  for (const chunk of await index.search(query, scope, settings, restriction)) {
     const id = catalog.idOf(chunk.key);
     // Judged before the chunk's document takes a place among the results.
     if (
       id === undefined ||
       (kept !== undefined && !kept.has(id)) ||
-      chunk.class === undefined ||
-      !readableClasses.has(chunk.class) ||
+      (readableClasses !== undefined &&
+        (chunk.class === undefined || !readableClasses.has(chunk.class))) ||
       chunk.text.trim().length === 0
     ) {
       continue;

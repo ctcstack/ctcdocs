@@ -589,11 +589,11 @@ describe('a store view when Drive decides access (ADR-059)', () => {
     const admin = person(['admins@example.com']);
     expect(mayRead(decisions, admin, ADMINS_CLASS, false)).toBe(true);
     expect(mayRead(decisions, admin, alpha, false)).toBe(false);
-    expect(recordedClasses(decisions, admin, false)).toEqual([]);
+    expect(recordedClasses(decisions, admin, false)).toEqual(['drive']);
     const sharing = person(['admins@example.com', driveReader(SHORT_ID.beta)]);
     expect(mayRead(decisions, sharing, beta, false)).toBe(true);
     // A record of use never lists a reader's Drive access.
-    expect(recordedClasses(decisions, sharing, false)).toEqual([]);
+    expect(recordedClasses(decisions, sharing, false)).toEqual(['drive']);
   });
 
   it("admits admins only to a document filed under another document's class", () => {

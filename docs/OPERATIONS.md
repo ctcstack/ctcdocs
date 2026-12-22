@@ -787,7 +787,8 @@ document text. `CLOUDFLARE_API_TOKEN` needs AI Search Read and Run
 and in a store project Workers R2 Storage Read: its documents are those of
 the map the publisher last wrote to the content bucket, read as the site
 Worker reads it, or, before any publish, the `md/` objects a project's own
-script wrote.
+script wrote. It searches as a member and as an admin; where Drive decides who
+reads, as one reader Drive opens every document to.
 
 - `--runs <n>` repeats every search, up to five times, and compares each
   variant with the built settings question by question, by its median rank;

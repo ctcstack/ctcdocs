@@ -65,12 +65,12 @@ const chunk = (id, text, cls = 'members') => ({
 
 /* An index that answers every query with the same chunks, as AI Search ranks. */
 const index = {
-  search: async (query, classes) =>
+  search: async (query, scope) =>
     [
       chunk('cccccc', 'The secret plan: admins only.', 'admins'),
       chunk('bbbbbb', 'Leave is requested in the HR portal.'),
       chunk('aaaaaa', 'Holidays are listed by country.'),
-    ].filter((entry) => classes.readable.includes(entry.class)),
+    ].filter((entry) => scope.readable.includes(entry.class)),
 };
 
 const questions = [
@@ -176,6 +176,57 @@ test('measures the Worker’s own search, as a member and as an admin', async ()
     'en',
     'ru',
   ]);
+});
+
+test('asks as a reader Drive opens every document to, where Drive decides', async () => {
+  const ids = ['aaaaaa', 'bbbbbb'];
+  const driveClass = (id) => `store-${id}`;
+  const scopes = [];
+  const runs = await evaluate({
+    map,
+    questions: [questions[0]],
+    // The class each chunk carries is one its document has since left.
+    index: {
+      search: async (query, scope) => {
+        scopes.push(scope);
+        return [
+          chunk('bbbbbb', 'Leave is requested in the HR portal.', 'left'),
+          chunk('aaaaaa', 'Holidays are listed by country.', 'left'),
+        ];
+      },
+    },
+    origin: 'https://docs.example.com',
+    variants: VARIANTS.slice(0, 1),
+    access: (searched) => ({
+      map: {
+        ...searched,
+        fromDrive: true,
+        classes: Object.fromEntries(
+          ids.map((id) => [
+            driveClass(id),
+            { id: driveClass(id), readers: [`drive:${id}`] },
+          ]),
+        ),
+      },
+      catalog: {
+        documents: new Map(
+          ids.map((id) => [
+            id,
+            { id, title: id, path: [], modified: null, class: driveClass(id) },
+          ]),
+        ),
+        indexClasses: ids.map(driveClass),
+        idOf: (key) => key.slice('docs/'.length, -'.md'.length),
+      },
+      driveGroups: ids.map((id) => `drive:${id}`),
+    }),
+  });
+  assert.deepEqual(
+    runs.map((row) => [row.view, row.documents]),
+    // An admin reads no more than the member there.
+    [['member', ['bbbbbb', 'aaaaaa']]],
+  );
+  assert.deepEqual(scopes[0], { by: 'short_id', readable: ids, all: ids });
 });
 
 test('writes no document text into a run', async () => {

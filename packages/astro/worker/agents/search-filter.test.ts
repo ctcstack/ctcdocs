@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { DocumentRestriction } from './documents.js';
 import { FILTER_VALUES, searchFilter } from './search-filter.js';
 
 /** Class IDs as the build writes them: eight hexadecimal characters. */
@@ -12,19 +13,26 @@ const ids = (count: number) =>
 const size = (filter: object) =>
   new TextEncoder().encode(JSON.stringify(filter)).length;
 
+/** The filter of a search kept to `readable` classes among `all`. */
+const classFilter = (
+  all: readonly string[],
+  readable: readonly string[],
+  restriction?: DocumentRestriction,
+) => searchFilter({ by: 'class', all, readable }, restriction);
+
 describe('the filter a search sends', () => {
   it('names the reader’s classes, and the narrowed documents', () => {
-    expect(searchFilter(['members', 'team'], ['members'])).toEqual({
+    expect(classFilter(['members', 'team'], ['members'])).toEqual({
       class: { $in: ['members'] },
     });
     expect(
-      searchFilter(['members', 'team'], ['members'], { in: ['aaaaaa'] }),
+      classFilter(['members', 'team'], ['members'], { in: ['aaaaaa'] }),
     ).toEqual({ class: { $in: ['members'] }, short_id: { $in: ['aaaaaa'] } });
     expect(
-      searchFilter(['members', 'team'], ['members'], { notIn: ['bbbbbb'] }),
+      classFilter(['members', 'team'], ['members'], { notIn: ['bbbbbb'] }),
     ).toEqual({ class: { $in: ['members'] }, short_id: { $nin: ['bbbbbb'] } });
     // A reader of every class needs no class filter.
-    expect(searchFilter(['members'], ['members'], { in: ['aaaaaa'] })).toEqual({
+    expect(classFilter(['members'], ['members'], { in: ['aaaaaa'] })).toEqual({
       short_id: { $in: ['aaaaaa'] },
     });
   });
@@ -33,31 +41,31 @@ describe('the filter a search sends', () => {
     // More readable classes than keyword search takes, few others: those.
     const all = classes(FILTER_VALUES + 5);
     const readable = all.slice(0, FILTER_VALUES + 2);
-    expect(searchFilter(all, readable)).toEqual({
+    expect(classFilter(all, readable)).toEqual({
       class: { $nin: all.slice(FILTER_VALUES + 2) },
     });
     // Every class the reader's: no class filter at all.
-    expect(searchFilter(readable, readable)).toEqual({});
+    expect(classFilter(readable, readable)).toEqual({});
   });
 
   it('gives keyword search way to a side a search takes at all, when neither fits forty', () => {
     const readableFirst = classes(2 * FILTER_VALUES + 2);
     const readable = readableFirst.slice(0, FILTER_VALUES + 1);
-    expect(searchFilter(readableFirst, readable)).toEqual({
+    expect(classFilter(readableFirst, readable)).toEqual({
       class: { $in: readable },
     });
     // More than a hundred readable, a hundred or fewer others: those.
     const all = classes(180);
-    expect(searchFilter(all, all.slice(0, 101))).toEqual({
+    expect(classFilter(all, all.slice(0, 101))).toEqual({
       class: { $nin: all.slice(101) },
     });
   });
 
   it('sends no class filter when both sides pass a hundred', () => {
     const all = classes(202);
-    expect(searchFilter(all, all.slice(0, 101))).toEqual({});
+    expect(classFilter(all, all.slice(0, 101))).toEqual({});
     expect(
-      searchFilter(all, all.slice(0, 101), { in: ids(FILTER_VALUES) }),
+      classFilter(all, all.slice(0, 101), { in: ids(FILTER_VALUES) }),
     ).toEqual({ short_id: { $in: ids(FILTER_VALUES) } });
   });
 
@@ -67,11 +75,11 @@ describe('the filter a search sends', () => {
       classes(count, from).map((cls) => `${cls}-${'x'.repeat(30)}`);
     const all = [...long(40), ...long(40, 1000)];
     const readable = all.slice(0, 40);
-    const narrowed = searchFilter(all, readable, { in: ids(FILTER_VALUES) });
+    const narrowed = classFilter(all, readable, { in: ids(FILTER_VALUES) });
     expect(narrowed).toEqual({ class: { $in: readable } });
     expect(size(narrowed)).toBeLessThan(2048);
     const longer = all.map((cls) => `${cls}${'y'.repeat(20)}`);
-    expect(searchFilter(longer, longer.slice(0, 40))).toEqual({});
+    expect(classFilter(longer, longer.slice(0, 40))).toEqual({});
   });
 
   it('never sends a list a search fails on, or a filter too large', () => {
@@ -82,7 +90,7 @@ describe('the filter a search sends', () => {
         }
         const all = classes(total);
         const others = total - readableCount;
-        const filter = searchFilter(all, all.slice(0, readableCount), {
+        const filter = classFilter(all, all.slice(0, readableCount), {
           in: ids(FILTER_VALUES),
         });
         expect(size(filter)).toBeLessThan(2048);
@@ -98,5 +106,22 @@ describe('the filter a search sends', () => {
         }
       }
     }
+  });
+
+  it('names documents where they are the scope, or the narrowed ones alone', () => {
+    const all = ids(FILTER_VALUES + 5);
+    const documents = (count: number, restriction?: DocumentRestriction) =>
+      searchFilter(
+        { by: 'short_id', all, readable: all.slice(0, count) },
+        restriction,
+      );
+    expect(documents(2)).toEqual({ short_id: { $in: all.slice(0, 2) } });
+    expect(documents(all.length - 1)).toEqual({
+      short_id: { $nin: all.slice(-1) },
+    });
+    expect(documents(all.length)).toEqual({});
+    expect(documents(2, { in: all.slice(0, 1) })).toEqual({
+      short_id: { $in: all.slice(0, 1) },
+    });
   });
 });

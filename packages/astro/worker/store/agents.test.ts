@@ -9,8 +9,10 @@ import type { AccessMapFile } from '../access-map.js';
 import type { Reader } from '../decide.js';
 import {
   canonicalJson,
+  driveReader,
   factsKey,
   sha256Hex,
+  type MapDocument,
 } from '@ctcstack/ctcdocs-sync/store';
 
 import {
@@ -18,6 +20,7 @@ import {
   companyFacts,
   fetchDocument,
   recentDocuments,
+  RESTRICTION_LIMIT,
   searchDocuments,
   type DocumentAccess,
   type IndexedChunk,
@@ -239,14 +242,15 @@ describe("a store project's search", () => {
   it('asks the index for the store classes of the reader’s documents', async () => {
     const index = new FixedIndex(EVERY_CHUNK);
     await searchDocuments(await access(readers.team, { index }), 'plan');
-    expect(index.queries.map(({ classes, all }) => ({ classes, all }))).toEqual(
-      [
-        {
-          classes: [CLASS.guides, CLASS.team].sort(),
-          all: [CLASS.guides, CLASS.team, CLASS.misplaced].sort(),
-        },
-      ],
-    );
+    expect(
+      index.queries.map(({ by, readable, all }) => ({ by, readable, all })),
+    ).toEqual([
+      {
+        by: 'class',
+        readable: [CLASS.guides, CLASS.team].sort(),
+        all: [CLASS.guides, CLASS.team, CLASS.misplaced].sort(),
+      },
+    ]);
   });
 
   it('shows a document only through a chunk of its md object the reader may read', async () => {
@@ -295,6 +299,152 @@ describe("a store project's search", () => {
         ),
       ),
     ).toEqual([SHORT_ID.alpha]);
+  });
+});
+
+describe("a store project's search when Drive decides who reads (ADR-059)", () => {
+  // Each document in a class of its own, as a publish files it.
+  const shortIds = Object.keys(STORE_MAP.documents).sort();
+  const classOf = (shortId: string) =>
+    (shortIds.indexOf(shortId) + 1).toString(16).padStart(16, '0');
+  const driveMap: StoreMap = {
+    ...STORE_MAP,
+    classes: Object.fromEntries(
+      shortIds.map((id) => [classOf(id), { rules: [], document: id }]),
+    ),
+    documents: Object.fromEntries(
+      Object.entries(STORE_MAP.documents).map(([id, entry]) => [
+        id,
+        { ...entry, class: classOf(id) },
+      ]),
+    ),
+  };
+  const view = storeView(
+    driveMap,
+    { source: 'drive', admins: ACCESS.admins, rules: [] },
+    VIEW_NAVIGATION,
+  );
+
+  /** A person Drive lets open these documents, and no other. */
+  const opening = (...documentIds: string[]): Reader => ({
+    kind: 'person',
+    sub: 'reader',
+    groups: documentIds.map(driveReader),
+  });
+
+  async function search(
+    reader: Reader,
+    chunks: readonly IndexedChunk[],
+    { stale = false, folder }: { stale?: boolean; folder?: string } = {},
+  ) {
+    const index = new FixedIndex(chunks);
+    const found = await documents(view);
+    if (found === undefined) {
+      throw new Error('The view is missing.');
+    }
+    const results = await searchDocuments(
+      { ...found, reader, stale, origin: ORIGIN, index },
+      'plan',
+      folder === undefined ? {} : { folder },
+    );
+    return { found: ids(results), query: index.queries[0] };
+  }
+
+  it('finds a document whose text was indexed before Drive decided', async () => {
+    // AI Search does not reindex an object whose metadata alone changed: the
+    // chunks still carry the classes the rules gave their documents.
+    expect(
+      (await search(opening(SHORT_ID.alpha, SHORT_ID.beta), EVERY_CHUNK)).found,
+    ).toEqual([SHORT_ID.alpha, SHORT_ID.beta]);
+    expect(
+      (
+        await search(opening(SHORT_ID.alpha), [
+          chunk(SHORT_ID.alpha, '', { class: undefined }),
+        ])
+      ).found,
+    ).toEqual([SHORT_ID.alpha]);
+  });
+
+  it('shows no document Drive does not open to the reader, whatever its chunk carries', async () => {
+    // Beta's chunk claims the class of the one document the reader may open.
+    const chunks = [
+      chunk(SHORT_ID.beta, classOf(SHORT_ID.alpha)),
+      chunk(SHORT_ID.beta, 'members'),
+      chunk(SHORT_ID.beta, classOf(SHORT_ID.beta)),
+      chunk(SHORT_ID.alpha, classOf(SHORT_ID.alpha)),
+    ];
+    expect((await search(opening(SHORT_ID.alpha), chunks)).found).toEqual([
+      SHORT_ID.alpha,
+    ]);
+    // An admin reads what Drive opens to them, and a stale directory nothing.
+    expect((await search(readers.admin, chunks)).found).toEqual([]);
+    expect(
+      (await search(opening(SHORT_ID.alpha), chunks, { stale: true })).found,
+    ).toEqual([]);
+  });
+
+  it('asks the index for the documents themselves', async () => {
+    const reader = opening(SHORT_ID.beta, SHORT_ID.alpha);
+    expect((await search(reader, EVERY_CHUNK)).query).toMatchObject({
+      by: 'short_id',
+      readable: [SHORT_ID.alpha, SHORT_ID.beta],
+      all: shortIds,
+      restriction: undefined,
+    });
+    const narrowed = await search(reader, EVERY_CHUNK, {
+      folder: 'Guides / Team',
+    });
+    expect(narrowed.found).toEqual([SHORT_ID.beta]);
+    expect(narrowed.query?.restriction).toEqual({ in: [SHORT_ID.beta] });
+  });
+
+  it('leaves out of a narrowed search what the reader may not open too', async () => {
+    // Too many match to name: all but the others, the unreadable among them.
+    const many = Array.from(
+      { length: RESTRICTION_LIMIT + 1 },
+      (_, n) => `9${n.toString(16).padStart(5, '0')}`,
+    );
+    const alpha = driveMap.documents[SHORT_ID.alpha] as MapDocument;
+    const wide = storeView(
+      {
+        ...driveMap,
+        classes: {
+          ...driveMap.classes,
+          ...Object.fromEntries(
+            many.map((id) => [`${id}0000000000`, { rules: [], document: id }]),
+          ),
+        },
+        documents: {
+          ...driveMap.documents,
+          ...Object.fromEntries(
+            many.map((id) => [
+              id,
+              {
+                ...alpha,
+                address: `guides/${id}`,
+                class: `${id}0000000000`,
+              },
+            ]),
+          ),
+        },
+      },
+      { source: 'drive', admins: ACCESS.admins, rules: [] },
+      VIEW_NAVIGATION,
+    );
+    const found = await documents(wide);
+    const index = new FixedIndex([]);
+    await searchDocuments(
+      {
+        ...(found as AgentDocuments),
+        reader: opening(...many, SHORT_ID.pdf),
+        stale: false,
+        origin: ORIGIN,
+        index,
+      },
+      'plan',
+      { format: 'doc' },
+    );
+    expect(index.queries[0]?.restriction).toEqual({ notIn: shortIds });
   });
 });
 
