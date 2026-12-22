@@ -217,12 +217,6 @@ grey, which do not read as good or bad.
 
 ### Follow-up
 
-- Build it in two slices: the page from the build, then the status route's
-  counts and machine keys with the live layer. The second changes the Worker,
-  and needs tests that a non-admin person and a machine key are refused, that
-  no count carries an ID, that a group which admits no one adds no one, that
-  admins count in every class, and that a stale snapshot counts no one beyond
-  the members class. The denial suite refuses the page to a non-admin.
 - Show where Drive's sharing and the rules disagree once rules are read from
   Drive (ADR-039).
 - Give a document its own row once rules on single documents exist

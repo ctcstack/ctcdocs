@@ -99,11 +99,3 @@ Worker is web-standard and testable with an in-memory implementation.
   measure its latency first.
 - Time Travel keeps deleted rows 30 more days than a record's own line.
 - A database invites growth. The boundaries above are the review rule.
-
-### Follow-up
-
-- ADR-051 is the first feature to use it.
-- `AGENTS.md` states the new invariant; the review rules flag content,
-  access decisions or reader identities in the database.
-- Deployment documentation: creating the database, the binding and the
-  migration step.

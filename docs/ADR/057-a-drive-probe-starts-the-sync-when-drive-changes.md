@@ -245,14 +245,8 @@ expensive.
 
 ### Follow-up
 
-- `AGENTS.md`: the Google identity that reads Drive may hold a key only in
-  the directory Worker's secret; the probe's state is one Durable Object.
-- "Sync now" and the last check on content health (ROADMAP D17, D18) can call
+- "Sync now" and the last check on content health can call
   the probe through a service binding.
 - Revisit the cadence and the budget after a month of the probe's own
   numbers. The cadence is the cron in `PLATFORM_WORKERS`; the quiet period
   is meant to span one tick.
-- ADR-053, revised, moves the publish into Cloudflare, one document at a
-  time: the probe moves into its publisher and starts that instead of the
-  GitHub workflow, the pause and the budget go, and a daily run replaces the
-  schedule.

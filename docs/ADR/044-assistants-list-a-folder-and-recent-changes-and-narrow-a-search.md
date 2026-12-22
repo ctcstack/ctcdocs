@@ -394,9 +394,6 @@ that counting them needs no document read.
   and called, and that deep research still calls `search` with a query alone.
 - Measure the questions that ask for every document of a kind with `browse`,
   against `search` alone.
-- Measure an instance of 800-token chunks against 512 and 1,024 on the
-  answers shown, the English and the Russian questions apart, before
-  recommending a chunk size to projects.
 - A window of a chunk around the words of the query, for a chunk longer than
   the budget, if chunks that do not fit turn out to cost answers. It is
   cheap and calls no model, but it is a cut, and a query in another language
