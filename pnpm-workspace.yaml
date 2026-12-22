@@ -53,13 +53,10 @@ overrides:
   # GHSA-68fv-2mgg-jv7q (high). It reaches PostCSS and Vite in the build and
   # test tooling, which read only this repository's own source maps.
   'source-map-js@<1.2.2': 1.2.2
-
-auditConfig:
-  ignoreGhsas:
-    # http-cache-semantics through 4.2.0 can let a shared cache hand one
-    # user's response to another (high). It reaches only Astro's build-time
-    # cache of remote images, `astro/dist/assets/build/remote.js`, which one
-    # build process reads alone: there is no shared cache and no second user.
-    # No patched version is published; drop this once one is and the lockfile
-    # takes it.
-    - GHSA-ch52-4w7c-c8xp
+  # parse5 from 7.0.0 before 8.1.1 throws on two consecutive low surrogates,
+  # GHSA-wp8c-jm64-5g84 (high), and no 7.x fixes it. It parses converted HTML
+  # and Markdown, whose text is decoded UTF-8 and so holds no lone surrogate.
+  # Cheerio 1.2.0 asks for 7.x. Of what it writes, 8.x changes one thing: `<`
+  # and `>` in an attribute become entities, which read the same. Drop this
+  # once Cheerio takes 8.1.1 or later.
+  'parse5@>=7.0.0 <8.1.1': 8.1.1

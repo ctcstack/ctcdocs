@@ -69,7 +69,8 @@ describe('search', () => {
     expect(index.queries).toEqual([
       {
         query: 'plan',
-        classes: ['members', 'team0001'],
+        by: 'class',
+        readable: ['members', 'team0001'],
         all: ['admins', 'members', 'team0001'],
         settings: agentSettings.search,
         restriction: undefined,

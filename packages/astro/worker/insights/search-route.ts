@@ -6,15 +6,15 @@
  * request from another site, or from a machine, away. What the body says is
  * the query, the results it showed and the page opened from them; who asked
  * is the session's, and the classes are the access decision's, never the
- * body's. The page opened is kept only when it is a page of this build the
- * reader may read. Each person records at most 30 a minute in an isolate;
- * past it, as when the database cannot write, the answer is the same: the
- * page learns nothing from it.
+ * body's. The page opened is kept only when it is a page of this build, or a
+ * document of a store project's map, the reader may read. Each person
+ * records at most 30 a minute in an isolate; past it, as when the database
+ * cannot write, the answer is the same: the page learns nothing from it.
  */
 import type { AccessMapFile } from '../access-map.js';
 import { mayRead, recordedClasses, type Reader } from '../decide.js';
 import { canonicalPath } from '../paths.js';
-import type { StateContext } from '../handler.js';
+import type { AgentDocuments, StateContext } from '../handler.js';
 import type { StateLog } from '../state/record.js';
 import { siteSearchRecorder } from '../state/site-searches.js';
 
@@ -56,16 +56,11 @@ async function boundedText(
   return new TextDecoder().decode(bytes);
 }
 
-/** The page opened, as the access map names it, if the reader may read it. */
-function openedPage(
+/** The page opened, as a map names it, if the reader may read it. */
+async function openedPage(
   value: unknown,
-  {
-    map,
-    reader,
-    stale,
-    origin,
-  }: Pick<Context, 'map' | 'reader' | 'stale' | 'origin'>,
-): string | null {
+  { map, reader, stale, origin, documents }: Context,
+): Promise<string | null> {
   if (typeof value !== 'string' || value.length === 0 || value.length > 512) {
     return null;
   }
@@ -79,10 +74,21 @@ function openedPage(
     return null;
   }
   const path = canonicalPath(url);
-  const fileClass = path === undefined ? undefined : map.files[path];
-  return path !== undefined &&
-    fileClass !== undefined &&
-    mayRead(map, reader, fileClass, stale)
+  if (path === undefined) {
+    return null;
+  }
+  const fileClass = map.files[path];
+  if (fileClass !== undefined) {
+    return mayRead(map, reader, fileClass, stale) ? path : null;
+  }
+  // The build lists no document of a store project: its store's map does.
+  const store = await documents?.().catch(() => undefined);
+  const document = [...(store?.catalog.documents.values() ?? [])].find(
+    ({ markdown }) => markdown === `${path}index.md`,
+  );
+  return store !== undefined &&
+    document !== undefined &&
+    mayRead(store.map, reader, document.class, stale)
     ? path
     : null;
 }
@@ -93,6 +99,8 @@ interface Context {
   readonly reader: Reader & { readonly kind: 'person' };
   readonly stale: boolean;
   readonly origin: string;
+  /** A store project's documents; `undefined` while its map cannot be read. */
+  readonly documents?: (() => Promise<AgentDocuments | undefined>) | undefined;
   readonly state: StateContext | undefined;
   readonly now: number;
   readonly log: StateLog;
@@ -145,7 +153,7 @@ export async function siteSearchAnswer(context: Context): Promise<Response> {
     query: query.trim(),
     classes: recordedClasses(map, reader, stale),
     results,
-    opened: openedPage(opened, context),
+    opened: await openedPage(opened, context),
   });
   return accepted();
 }

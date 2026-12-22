@@ -105,20 +105,25 @@ export function readableClasses(
 }
 
 /**
- * The classes a record of use names (ADR-051): those the reader may read.
- * An admin reads every class, and is named by the admins class alone; while
- * the snapshot is stale an admin reads what every member reads, and is
- * named as one.
+ * What a record of use names in place of classes when Drive decides who
+ * reads (ADR-059). Each document is then a class, so naming the reader's
+ * would list their Drive access itself.
+ */
+const DRIVE_READERS = 'drive';
+
+/**
+ * The classes a record of use names (ADR-051): those the reader may read,
+ * never none, which the schema refuses. An admin reads every class, and is
+ * named by the admins class alone; while the snapshot is stale an admin reads
+ * what every member reads, and is named as one.
  */
 export function recordedClasses(
   map: AccessMapFile,
   reader: Reader,
   stale: boolean,
 ): string[] {
-  // With access from Drive each document is a class, so the list would be
-  // the reader's Drive access itself: a record names none (ADR-059).
-  if (map.fromDrive === true) {
-    return [];
+  if (map.fromDrive === true || map.site.driveAccess === true) {
+    return [DRIVE_READERS];
   }
   return !stale && isAdmin(map, reader)
     ? [ADMINS_CLASS]

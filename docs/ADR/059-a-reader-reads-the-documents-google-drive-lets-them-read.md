@@ -2,7 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-12-16; revised 2026-12-17: the set is kept in KV for half an
-  hour and refreshed in the background
+  hour and refreshed in the background; revised 2026-12-22: a search names
+  the reader's documents, not their classes
 - Owners: CTCStack
 - Supersedes: in a store project that takes its access from Drive:
   ADR-039's rules, classes, readers history and admin reading;
@@ -164,9 +165,9 @@ about first.
 
 **Each document is a class of its own,** read by the document's Drive
 reader, `drive:` and its short ID, so the gate, the listings, the
-navigation, the corpus and the index's `class` metadata keep working per set
-of classes, and a reader's classes are those of the documents in their set. The caches ADR-053 keeps per set of classes
-are bounded, least recently used first, since there is now roughly one set
+navigation and the corpus keep working per set of classes, and a reader's
+classes are those of the documents in their set. The caches ADR-053 keeps
+per set of classes are bounded, least recently used first, since there is now roughly one set
 per reader. The manifest keeps no readers history, since a move in Drive
 changes access in Drive first. A share, an unshare or a move needs no
 publish.
@@ -174,9 +175,16 @@ publish.
 **Everything drawn for a reader follows the set.** Navigation, folder
 pages, `llms.txt`, the home page's lists and the full index show only what
 the set holds. A search passage is shown only when its document is in the
-set. The search filter names the reader's classes, or those outside them,
-when that fits AI Search's limits, as it does today; otherwise it sends
-none and the Worker drops what the reader may not read.
+set. The search filter names the reader's documents by short ID, or those
+outside them, when that fits AI Search's limits (ADR-044); otherwise it
+sends none and the Worker drops what the reader may not read. The class a
+passage carries in the index is not asked for and decides nothing: AI Search
+does not reindex an object whose metadata alone changed (ADR-053), so a
+project that moves to Drive access keeps its old classes there, and a search
+by class found those documents for no one.
+
+**A record of use names no document's class.** Its classes (ADR-051) would
+list the reader's Drive access, so it names `drive` alone, whoever reads.
 
 **An assistant reads as its person.** Each request of a grant (ADR-041) is
 decided by the same check, with the person's token, and the same set.

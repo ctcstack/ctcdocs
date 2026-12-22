@@ -1640,6 +1640,26 @@ describe('an assistant reading when Drive decides who reads (ADR-059)', () => {
     expect(closed.text).toContain('isError');
   });
 
+  it('is recorded as read by what Drive opens, never by the documents', async () => {
+    const database = new MemoryDatabase();
+    const writes: Promise<void>[] = [];
+    state = {
+      database,
+      schedule: (write) => writes.push(write),
+      limits: { calls: new RecordLimit(), searches: new RecordLimit() },
+    };
+    insights = true;
+    await withDrive(true);
+    const { tokens } = await connect('user-member');
+    await fetched(tokens.access_token);
+    await Promise.all(writes);
+    // The schema refuses a record that names no class, and drops the write.
+    expect(
+      rowsOf(database, 'mcp_calls').map((row) => [row.tool, row.classes]),
+    ).toEqual([['fetch', '["drive"]']]);
+    expect(JSON.stringify(events)).not.toContain('state-write-failed');
+  });
+
   it('reads with its own person’s token and set, never another’s', async () => {
     snapshot = snapshotWith(['user-member', 'user-other']);
     // Both have allowed Drive; Drive opens the plan to user-member alone.

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { INSIGHTS_SEARCH_ROUTE, type AccessMapFile } from '../access-map.js';
+import type { CatalogDocument } from '../agents/documents.js';
 import { agentMap, ORIGIN } from '../agents/test-support.js';
 import { directorySnapshot, sessionCookie } from '../google-test-support.js';
 import { handle, type WorkerContext } from '../handler.js';
@@ -200,6 +201,72 @@ describe('a site search reported', () => {
       null,
       '/рабочие-заметки/',
     ]);
+  });
+
+  it('keeps the page opened from a store project’s map, when its reader may read it', async () => {
+    const document = (id: string, address: string, cls: string) =>
+      [
+        id,
+        { id, markdown: `/${address}/index.md`, class: cls } as CatalogDocument,
+      ] as const;
+    const recording = gate({
+      store: {
+        serve: async (request) => request.notFound(),
+        agentDocuments: async () => ({
+          map,
+          catalog: {
+            documents: new Map([
+              document('aaaaaa', 'guides/alpha', 'members'),
+              document('bbbbbb', 'guides/beta', 'team0001'),
+            ]),
+            indexClasses: [],
+            idOf: () => undefined,
+            text: async () => undefined,
+          },
+        }),
+        driveFiles: async () => undefined,
+        driveDocumentAt: async () => undefined,
+      },
+    });
+    const opened = async (page: string, sub = 'user-member') =>
+      report(
+        recording.context,
+        { query: 'q', results: 1, opened: page },
+        { sub },
+      );
+    await opened('/guides/alpha/');
+    await opened('/guides/beta/');
+    await opened('/guides/beta/', 'user-team');
+    await opened('/guides/');
+    expect((await rows(recording)).map((row) => row.opened)).toEqual([
+      '/guides/alpha/',
+      null,
+      '/guides/beta/',
+      null,
+    ]);
+  });
+
+  it('keeps the search when a store project’s map cannot be read', async () => {
+    for (const agentDocuments of [
+      async () => undefined,
+      () => Promise.reject(new Error('R2 is down')),
+    ]) {
+      const recording = gate({
+        store: {
+          serve: async (request) => request.notFound(),
+          agentDocuments,
+          driveFiles: async () => undefined,
+          driveDocumentAt: async () => undefined,
+        },
+      });
+      const answer = await report(recording.context, {
+        query: 'q',
+        results: 1,
+        opened: '/guides/alpha/',
+      });
+      expect(answer.status).toBe(204);
+      expect((await rows(recording)).map((row) => row.opened)).toEqual([null]);
+    }
   });
 
   it('is refused from another site, a machine, or no one', async () => {

@@ -1,7 +1,7 @@
 # ADR-053: Content is kept in one R2 bucket and published one document at a time
 
 - Status: Accepted. First written 2026-10-27; revised in place through
-  2026-12-07 as its slices landed: each changed document is published on
+  2026-12-22 as its slices landed: each changed document is published on
   its own by a Workflow into one bucket that the Worker serves pages from
   and AI Search indexes, with no container and no site build or deploy for
   an edit; the store is one of two modes a project chooses, and a store
@@ -76,9 +76,12 @@ derive from the same converted text.
 
 - AI Search indexes only the R2 keys its `include_items` patterns match, so
   one bucket can hold files it must not index. A sync job, started at most
-  every 30 seconds, reindexes the objects that changed and drops deleted
-  ones. An instance has at most five metadata fields, returned with each
-  result. Instances created since 2026-11-02 sync every 24 hours unless set
+  every 30 seconds, reindexes the objects whose bytes changed and drops
+  deleted ones. An object rewritten with the same bytes and new custom
+  metadata is passed over, so the index keeps the metadata it had when its
+  bytes last changed (seen on 2026-12-17: hundreds of objects rewritten with
+  new classes, two reindexed). An instance has at most five metadata fields,
+  returned with each result. Instances created since 2026-11-02 sync every 24 hours unless set
   otherwise; 15 minutes is the shortest interval.
 - A Workflow runs durable steps with retries, each within a step's CPU time,
   30 seconds by default and up to 5 minutes. Its steps run in an isolate
@@ -793,8 +796,11 @@ admin's alone, and `fetch` reads its `md/` object while that holds the
 map's hash. The index holds each passage under the store class its object
 carries, so the search asks for the store classes of the documents the
 reader may open, and a passage counts only when its class is one of those
-and its document is one the reader may open. The site Worker copies
-nothing: a store project binds no `KB_DOCUMENTS` bucket and has no
+and its document is one the reader may open. A document moved to another
+class with its text unchanged therefore leaves the search, for a reader of
+its new class alone, until its text next changes: it is hidden, never
+opened. Where Drive decides, the search names the documents instead
+(ADR-059). The site Worker copies nothing: a store project binds no `KB_DOCUMENTS` bucket and has no
 schedule. The OAuth library keeps its clients, grants and tokens in the
 state namespace, under prefixes of its own that name no key the gate reads,
 so a store environment binds one KV namespace.
@@ -824,11 +830,10 @@ and accessibility suites run on the Git build, so they reach the store's
 form only once the local site reads the bucket (step 4.5). A public deployment would search on submit only, under a
 daily cap past which search answers that it is unavailable; a public
 environment of a store project serves its assets as built today, so the
-cap lands with the slice that serves it through the Worker. Until then,
-insights, which record site searches only with MCP on, record a store
-project's without the page opened from them, which the build's map does
-not list. Pagefind and its bundles
-per class go.
+cap lands with the slice that serves it through the Worker. Insights
+record a store project's site searches with the page opened from them when
+the store's map lists it and the reader may read it. Pagefind and its
+bundles per class go.
 
 **The index follows the bucket.** One AI Search instance per environment
 indexes it with `include_items: ["md/**"]`, `class`, `title`, `short_id`

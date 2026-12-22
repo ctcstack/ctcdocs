@@ -13,7 +13,7 @@ import {
   type DocumentRestriction,
   type DocumentStore,
   type IndexedChunk,
-  type SearchClasses,
+  type SearchScope,
 } from './documents.js';
 import { MemoryStore } from './memory-store.js';
 
@@ -135,9 +135,11 @@ export function chunkOf(
 export class FixedIndex implements DocumentIndex {
   readonly queries: {
     query: string;
-    /** The readable classes the search was kept to. */
-    classes: readonly string[];
-    /** Every class the index holds, as the search named them. */
+    /** What the search's scope names: classes, or documents. */
+    by: SearchScope['by'];
+    /** The readable classes, or documents, the search was kept to. */
+    readable: readonly string[];
+    /** Every one the index holds, as the search named them. */
     all: readonly string[];
     settings: AgentSearchSettings;
     restriction: DocumentRestriction | undefined;
@@ -155,14 +157,13 @@ export class FixedIndex implements DocumentIndex {
 
   async search(
     query: string,
-    classes: SearchClasses,
+    scope: SearchScope,
     settings: AgentSearchSettings,
     restriction?: DocumentRestriction,
   ) {
     this.queries.push({
       query,
-      classes: classes.readable,
-      all: classes.all,
+      ...scope,
       settings,
       restriction,
     });

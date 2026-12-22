@@ -54,7 +54,8 @@ the members class, and each restricted class one of their groups opens. A
 record names that set as the access decision of the call reached it, so it
 follows the directory as the answer does: while the snapshot is stale it is
 the members class alone. An admin reads every class and is named by
-`admins` alone. The set lets the report tell a miss every member has from one
+`admins` alone. Where Drive decides who reads, every record names `drive`
+alone (ADR-059). The set lets the report tell a miss every member has from one
 only readers of some folders have. Its cost is under Consequences.
 
 **The client** is the name the assistant gave when it connected, kept in its

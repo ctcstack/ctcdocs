@@ -56,7 +56,7 @@ import { parseArgs, parseEnv } from 'node:util';
 
 import { findProjectRoot, PROJECT_LAYOUT } from '@ctcstack/ctcdocs-core';
 import { parseAccessConfiguration } from '@ctcstack/ctcdocs-core/access-configuration';
-import { shortIdOfMdKey } from '@ctcstack/ctcdocs-sync/store';
+import { driveReader, shortIdOfMdKey } from '@ctcstack/ctcdocs-sync/store';
 
 import {
   gitCatalog,
@@ -312,12 +312,21 @@ const gitAccess = (searched) => ({
   catalog: gitCatalog(searched, NO_STORE),
 });
 
+/** A measured reader, with the documents Drive opens to them (ADR-059). */
+const readerWith = (groups, decided) => ({
+  kind: 'person',
+  sub: 'measured',
+  groups: [...groups, ...(decided.driveGroups ?? [])],
+});
+
 /**
  * Runs every question under every variant as a member, and under the built
- * settings as an admin too, through the Worker's search. `index` is asked as
- * the Worker asks AI Search. `access` gives the map the Worker decides by and
- * its catalog, a Git build's unless a store's is given; `texts` holds the
- * text and sections of documents, by short ID, for the section measure.
+ * settings as an admin too, through the Worker's search. Where Drive decides
+ * who reads, the member is a reader Drive opens every document to, and an
+ * admin would read no more. `index` is asked as the Worker asks AI Search.
+ * `access` gives the map the Worker decides by and its catalog, a Git build's
+ * unless a store's is given; `texts` holds the text and sections of
+ * documents, by short ID, for the section measure.
  */
 export async function evaluate({
   map,
@@ -330,16 +339,13 @@ export async function evaluate({
   run = 1,
 }) {
   const built = map.agents.search;
-  const readers = {
-    member: { kind: 'person', sub: 'member', groups: [] },
-    admin: { kind: 'person', sub: 'admin', groups: [map.admins[0]] },
-  };
+  const groups = { member: [], admin: [map.admins[0]] };
   const jobs = [
     ...variants.flatMap((variant) =>
       questions.map((question) => ({ variant, view: 'member', question })),
     ),
     // The admin's view once: it answers whether an access rule hides answers.
-    ...(map.admins[0] && run === 1
+    ...(map.admins[0] && run === 1 && access(map).map.fromDrive !== true
       ? questions.map((question) => ({
           variant: variants[0],
           view: 'admin',
@@ -359,7 +365,7 @@ export async function evaluate({
         const decided = access(withSearch(map, search));
         const searching = {
           ...decided,
-          reader: readers[view],
+          reader: readerWith(groups[view], decided),
           stale: false,
           origin,
           index: {
@@ -475,8 +481,8 @@ function restIndex({ api, instancePath }) {
   const round = (value) =>
     typeof value === 'number' ? Math.round(value * 10_000) / 10_000 : null;
   return {
-    search: async (query, classes, settings, restriction) => {
-      const filters = searchFilter(classes.all, classes.readable, restriction);
+    search: async (query, scope, settings, restriction) => {
+      const filters = searchFilter(scope, restriction);
       const result = await api(`${instancePath}/search`, {
         method: 'POST',
         body: JSON.stringify({
@@ -614,8 +620,13 @@ async function storeAccess({ map, content, accessSource }) {
   }
   return {
     access: (searched) => ({
-      map: { ...searched, classes: { ...searched.classes, ...view.classes } },
+      map: {
+        ...searched,
+        classes: { ...searched.classes, ...view.classes },
+        ...(view.fromDrive ? { fromDrive: true } : {}),
+      },
       catalog: storeCatalog(view, content),
+      driveGroups: [...view.driveFiles.keys()].map(driveReader),
     }),
   };
 }
@@ -1065,7 +1076,7 @@ async function projectContent(projectRoot) {
 
 /** The members' view of the documents: those a member may read. */
 function memberDocuments(decided) {
-  const member = { kind: 'person', sub: 'member', groups: [] };
+  const member = readerWith([], decided);
   return [...decided.catalog.documents.values()].filter((document) =>
     mayRead(decided.map, member, document.class, false),
   );
