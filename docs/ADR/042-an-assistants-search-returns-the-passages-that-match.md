@@ -357,8 +357,6 @@ cache is not relied on for anything.
 
 ### Follow-up
 
-- The record that moves generated content from Git to R2 keeps it apart from
-  the bucket of documents assistants read, as decided above.
 - An evaluation: the platform runs a set of questions against a deployment
   and reports document recall at ten, answers graded by a model calibrated
   against about fifty human grades, citation support, calls and tokens, over
@@ -378,13 +376,6 @@ cache is not relied on for anything.
   another, though never open one.
 - Verify the extra `search` fields in ChatGPT, and the 100,000-character
   `fetch` in Claude Code, before release.
-- Optional `search` parameters for a folder and a modified-after date, for
-  chat clients. The objects' keys are flat, `docs/<short ID>.md`, so a folder
-  filter needs the path as custom metadata; there are five fields and three
-  are used.
-- Read-only tools to list a folder and to list recent changes, for questions
-  that ask for everything of a kind; no more than four or five tools in all.
-  ADR-041 already notes a `browse` tool.
 - The section a passage comes from, if reading by section returns.
 - A deterministic heading-path prefix for each chunk, the share of
   Contextual Retrieval's gain that needs no language model, once there is a

@@ -1163,7 +1163,3 @@ Every slice of this record has landed. Still open:
 - **Measure** the time a page takes with its bucket read, the number of
   classes, and the cost of AI Search with people searching too, after a
   month.
-- **Mark the records this one changes:** ADR-002 and ADR-009 superseded,
-  ADR-003, ADR-010, ADR-039, ADR-041 and ADR-042 in part, and revise the
-  bodies of ADR-040, ADR-050, ADR-056 and ADR-057, which carry their
-  amendment notes already.

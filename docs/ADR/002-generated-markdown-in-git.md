@@ -1,6 +1,9 @@
 # ADR-002: Store generated Markdown in Git
 
-- Status: Accepted
+- Status: Accepted; superseded in part by
+  [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md):
+  a project in the store mode keeps generated content in its R2 bucket, and
+  nothing generated is committed. This record holds for a project in Git
 - Date: 2026-07-30
 - Owners: CTCDocs maintainers
 - Supersedes: none

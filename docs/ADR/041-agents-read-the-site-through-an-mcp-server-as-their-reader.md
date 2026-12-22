@@ -321,7 +321,4 @@ scoring at least 0.4, a first value to tune with the real corpus.
 - The spike did not run long enough to see an assistant refresh its token
   (an hour). Refresh rotation is tested locally; watch each assistant's first
   refresh after the release.
-- Tune the minimum relevance score with the real corpus.
-- A `browse` tool, by folder, if people ask for it.
 - A rate limit for readers and machine keys, if abuse appears.
-- Moving generated content from Git to R2, in its own ADR.

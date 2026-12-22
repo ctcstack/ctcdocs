@@ -3,7 +3,10 @@
 - Status: Accepted; superseded in part by
   [ADR-057](057-a-drive-probe-starts-the-sync-when-drive-changes.md): a Drive
   probe also starts the sync when Drive changes, and the schedule stays as
-  the backstop
+  the backstop; and by
+  [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md):
+  in the store mode there is no such schedule, and the probe starts a daily
+  run as the backstop
 - Date: 2026-07-31
 - Owners: CTCDocs maintainers
 - Supersedes: the 15-minute cadence in implementation specification section 3.5

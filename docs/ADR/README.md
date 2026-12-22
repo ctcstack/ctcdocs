@@ -25,14 +25,16 @@ Rejected
 ## Current records
 
 - ADR-001: Astro + Starlight.
-- ADR-002: generated Markdown is stored in Git.
-- ADR-003: inventory reconciliation in GitHub Actions.
+- ADR-002: generated Markdown is stored in Git. Superseded in part by ADR-053.
+- ADR-003: inventory reconciliation in GitHub Actions. Superseded in part by
+  ADR-053.
 - ADR-004: Cloudflare Access. Superseded by ADR-038.
 - ADR-005: stable slug strategy.
 - ADR-006: manifest v2 and redirects.
 - ADR-007: separate Cloudflare development and production environments.
 - ADR-008: optional automatic development promotion. Superseded by ADR-015.
-- ADR-009: twice-daily scheduled synchronization.
+- ADR-009: twice-daily scheduled synchronization. Superseded in part by ADR-053
+  and ADR-057.
 - ADR-010: static Markdown web projection.
 - ADR-011: documentation design language for the reader interface.
 - ADR-012: project identity in a single configuration layer.

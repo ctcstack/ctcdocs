@@ -1,6 +1,9 @@
 # ADR-003: Inventory reconciliation in GitHub Actions
 
-- Status: Accepted
+- Status: Accepted; superseded in part by
+  [ADR-053](053-content-is-kept-in-one-r2-bucket-and-published-one-document-at-a-time.md):
+  in the store mode a Cloudflare Workflow does the reconciliation, not
+  GitHub Actions. This record holds for a project in Git
 - Date: 2026-07-30
 - Owners: CTCDocs maintainers
 - Supersedes: none

@@ -203,13 +203,5 @@ admin group.
 
 ### Follow-up
 
-- Read a folder's readers from the groups its Drive folder is shared with,
-  keeping configured rules as overrides. This needs the sync identity to read
-  folder permissions, and Drive sharing by group rather than by person.
 - Rules on single documents, by file ID, through the same map.
 - Hide the titles of closed documents when that is needed.
-- Hold the MCP server to the same map and decision.
-- Decide where generated content lives once a deployment has closed folders,
-  since the repository is outside this boundary.
-- Update `AGENTS.md`, `docs/CONFIGURATION.md`, `docs/OPERATIONS.md` and the
-  search verification (`bin/verify-search.mjs`), and add the group runbook.
