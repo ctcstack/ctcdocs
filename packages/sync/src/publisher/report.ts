@@ -7,6 +7,7 @@
  *
  * Pure: the step that reads the bucket and writes them is in `run.ts`.
  */
+import type { ContentHealthConfiguration } from '@ctcstack/ctcdocs-core';
 import { PUBLISHED_MARKDOWN_VERSION } from '@ctcstack/ctcdocs-core/published-markdown';
 import type { StoredCompanyFacts } from '../store/company-facts.js';
 import { companyFactsNotes } from '../company-facts/facts-notes.js';
@@ -28,6 +29,14 @@ import {
   UNPUBLISHED_REASONS,
   unsupportedFileReason,
 } from '../generation/unpublished.js';
+import {
+  contentRuleNotes,
+  documentOwners,
+  readRuledPage,
+  type RuledDocument,
+  type RuledPage,
+} from '../generation/content-rules.js';
+import type { Drafts } from '../generation/drafts.js';
 import {
   createNotes,
   NOTE_KINDS,
@@ -82,18 +91,13 @@ export interface ExportedTitle {
 /**
  * The title report over the manifest's Google Docs (ADR-023, ADR-024). A
  * document this run exported reports what its source says now; any other
- * keeps what the report before recorded. Who last edited it comes from this
- * run's listing.
+ * keeps what the report before recorded.
  */
 export function storeTitleReport(input: {
   readonly manifest: PublishedManifest;
-  readonly listed: InventorySelection;
   readonly exported: ReadonlyMap<string, ExportedTitle>;
   readonly recorded: ReadonlyMap<string, RecordedFacts>;
 }): TitleReport {
-  const items = new Map(
-    input.listed.documents.map((document) => [document.item.id, document.item]),
-  );
   return createTitleReport(
     Object.entries(input.manifest.documents)
       .filter(([, document]) => document.format === 'google-doc')
@@ -106,10 +110,6 @@ export function storeTitleReport(input: {
           name: document.googleName,
           title: document.title,
           folderPath: document.folderPath,
-          lastEditedBy:
-            items.get(fileId)?.lastModifyingUser?.displayName ??
-            recorded?.lastEditedBy ??
-            null,
           source: exported ? exported.source : (recorded?.source ?? null),
           removedTitleHeading: exported
             ? exported.removedTitleHeading
@@ -121,8 +121,9 @@ export function storeTitleReport(input: {
 
 /**
  * What the notes read of a published page's text: its shingles, for the
- * near duplicates (ADR-049), and its links to Drive files, for the archives
- * it hands out (ADR-054). A page's tree is many times its text, so a run
+ * near duplicates (ADR-049), its links to Drive files, for the archives
+ * it hands out (ADR-054), and what the project's own rules are about
+ * (ADR-061). A page's tree is many times its text, so a run
  * keeps these and lets the tree go.
  */
 export interface ReadPage {
@@ -130,11 +131,14 @@ export interface ReadPage {
   readonly links: readonly DocumentLink[];
   /** The company facts it names (ADR-060). */
   readonly facts: Pick<FilledCompanyFacts, 'references' | 'malformed'>;
+  /** Its header and what else the project's rules read (ADR-061). */
+  readonly ruled: RuledPage;
 }
 
 export function readPage(
   text: string,
   siteOrigins: readonly string[],
+  rules: ContentHealthConfiguration,
 ): ReadPage {
   const tree = parseMarkdown(text);
   const { references, malformed } = fillCompanyFacts(text, undefined);
@@ -144,6 +148,7 @@ export function readPage(
       (link) => link.kind === 'google' || link.kind === 'download',
     ),
     facts: { references, malformed },
+    ruled: readRuledPage(tree, rules),
   };
 }
 
@@ -224,7 +229,12 @@ export function storeSyncReport(input: {
   readonly pages: ReadonlyMap<string, ReadPage>;
   /** The bytes of each image a page publishes, by Drive ID. */
   readonly imageBytes: ReadonlyMap<string, readonly number[]>;
-  readonly settings: Pick<PublisherSettings, 'notes' | 'companyFactsSheet'>;
+  readonly settings: Pick<
+    PublisherSettings,
+    'notes' | 'companyFactsSheet' | 'contentHealth'
+  >;
+  /** What waits in the project's drafts folder, when it names one. */
+  readonly drafts?: Drafts | undefined;
   /** What the manifest's facts object holds (ADR-060). */
   readonly companyFacts?: StoredCompanyFacts | undefined;
 }): SyncReport {
@@ -290,6 +300,25 @@ export function storeSyncReport(input: {
     fetchCharacters: lines.fetchCharacters,
     markdownVersion: PUBLISHED_MARKDOWN_VERSION,
   };
+  const { rules, landingTitles } = input.settings.contentHealth;
+  const ruled = {
+    rules,
+    documents: new Map(
+      Object.entries(after).map(
+        ([fileId, document]): [string, RuledDocument] => [
+          fileId,
+          {
+            title: document.title,
+            googleDoc: document.format === 'google-doc',
+          },
+        ],
+      ),
+    ),
+    pages: new Map(
+      [...input.pages].map(([fileId, page]) => [fileId, page.ruled]),
+    ),
+  };
+  const owners = documentOwners(ruled);
   const notes = createNotes(
     plan.selection,
     notesManifestOf(manifest),
@@ -314,6 +343,7 @@ export function storeSyncReport(input: {
         ),
       ),
       linksOnlyToArchives: archives.onlyToArchives,
+      contentRules: contentRuleNotes({ ...ruled, landingTitles }),
       ...(input.settings.companyFactsSheet === undefined
         ? {}
         : {
@@ -347,6 +377,7 @@ export function storeSyncReport(input: {
         lines.staleFolders.map(({ folder, months }) => [folder, months]),
       ),
     },
+    landingTitles,
   );
 
   const pages = Object.values(after);
@@ -388,5 +419,7 @@ export function storeSyncReport(input: {
     documentLengths,
     noteKinds: [...NOTE_KINDS],
     notes,
+    ...(owners ? { owners } : {}),
+    ...(input.drafts ? { drafts: input.drafts } : {}),
   };
 }

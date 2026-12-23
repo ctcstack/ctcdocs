@@ -101,6 +101,7 @@ name of its own; they read this file. The rationale is recorded in
 | `sync.largeDocumentCharacters`         | Optional. Characters of a document's text above which the content health page suggests splitting it. See below.                                                                                                                                                                                                     |
 | `sync.staleAfterMonths`                | Optional. Months without an edit in Drive after which the content health page asks for a document's review. A whole number from 0 to 120; 0 asks for none. Defaults to 12. See below.                                                                                                                               |
 | `sync.staleFolders`                    | Optional. Folders whose documents keep their own line: each a Drive folder ID, its name as a label, and its months. See below.                                                                                                                                                                                      |
+| `contentHealth`                        | Optional. The project's own rules for its documents, which the content health page checks: the header, titles, bank accounts and the drafts folder. See [Rules for documents](#rules-for-documents).                                                                                                                |
 | `signIn.workspaceDomains`              | The organization's Google Workspace domains, whose accounts may sign in. Required on a private deployment. See below.                                                                                                                                                                                               |
 | `access`                               | Optional. Who may read which folder, by Google group. Only on a deployment whose every environment is private. See below.                                                                                                                                                                                           |
 
@@ -546,7 +547,12 @@ than reaching a deployment:
   `sync.staleFolders` must be a whole number from 0 to 120; each
   `sync.staleFolders` entry needs a Drive folder ID listed once, a label and
   its months, and nothing else;
-- `sync` and `mcp` accept only the settings this page lists;
+- `sync`, `mcp` and `contentHealth` accept only the settings this page lists;
+- `contentHealth.header` must list at least one field, each name once and
+  without a colon; its `owner` and `status.field` must be among them, and a
+  status it lists must be one that field may have, in one of the two lists;
+- `contentHealth.titles` needs its labels, and `contentHealth.drafts` a Drive
+  folder ID, a label, and a project with `access`;
 - no required value may be empty.
 
 ### Changing `sync.generatedBy`
@@ -650,6 +656,64 @@ the nearest listed folder winning; `0` there exempts a folder, such as an
 archive of decisions that are meant to stay as they were. Both are measured
 on every sync from its own output, so a changed line shows after the next
 sync.
+
+## Rules for documents
+
+`contentHealth` states what the project asks of its documents, and the content
+health page lists what breaks it
+([ADR-061](ADR/061-content-health-checks-a-projects-own-rules-for-its-documents.md)).
+Every part is optional, and a rule that is not stated is not checked:
+
+```json
+"contentHealth": {
+  "header": {
+    "fields": [
+      { "name": "Type", "values": ["Guide", "Policy"] },
+      { "name": "Status", "values": ["Draft", "Active", "Needs review"] },
+      { "name": "Owner" }
+    ],
+    "owner": "Owner",
+    "status": {
+      "field": "Status",
+      "offSite": ["Draft"],
+      "review": ["Needs review"]
+    }
+  },
+  "titles": {
+    "labels": ["Guide", "Policy"],
+    "separator": "—",
+    "dates": false,
+    "avoid": ["Example Client"]
+  },
+  "bankAccounts": true,
+  "drafts": { "folder": "<Drive folder ID>", "label": "Drafts" }
+}
+```
+
+- **`header`**: the lines every Google Doc opens with, each `Name: value`. A
+  document with a line missing or empty is listed under Fix next, and so is a
+  value that is not among the field's `values`, where it has them. Case does
+  not matter, and a remark may follow the value: "Draft (checked in May)" is a
+  draft. `owner` names the line that says who answers for the document; the
+  page then filters by owner and counts the documents without one. A document
+  whose `status` is in `offSite` is listed under Fix now, and one in `review`
+  under Fix next. Neither takes a document off the site.
+- **`titles`**: every title starts with one of the `labels`, then the
+  `separator` with a space on each side (an em dash unless set), then its
+  subject. `dates: false` lists a title that holds a year or a date, and
+  `avoid` lists words a title leaves out. A title in
+  `navigation.landingDocumentTitles` needs no label.
+- **`bankAccounts`**: `true` lists a page that holds an IBAN under Fix now.
+  The page says how many, never the number. A number filled in from the
+  [company facts](#company-facts) is there on purpose and is not listed.
+- **`drafts`**: the Drive folder drafts wait in, and what to call it. It is in
+  the same Shared Drive, outside the published folders. The page lists the
+  files below it, the oldest first. It needs `access`: without access rules
+  every reader opens the page. Admins see the names whatever Drive opens to
+  them; the site reads no text of a draft.
+
+A changed rule shows after the next sync, or, in the store mode, after the
+publisher is deployed and has run. Nothing is exported again.
 
 ## What the home page shows
 

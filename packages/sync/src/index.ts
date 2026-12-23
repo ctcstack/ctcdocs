@@ -7,6 +7,7 @@ export {
   type ValidationResult,
   validateRepositoryContent,
 } from './content-validation.js';
+export { type Drafts, listDrafts } from './generation/drafts.js';
 export {
   createEnvironmentGoogleAccessTokenProvider,
   GoogleAuthenticationConfigurationError,

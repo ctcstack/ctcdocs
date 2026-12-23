@@ -84,7 +84,6 @@ export const syncReportSchema = z.object({
       reason: z.enum(reasonCodes),
       detail: z.string().min(1).optional(),
       sourceUrl: z.url(),
-      lastEditedBy: z.string().nullable(),
       slug: z.string().min(1).optional(),
       publishedVersion: z.iso.datetime().optional(),
     }),
@@ -122,12 +121,47 @@ export const syncReportSchema = z.object({
       folderPath: z.array(z.string()),
       type: z.string().min(1),
       sourceUrl: z.url(),
-      lastEditedBy: z.string().nullable(),
       slug: z.string().min(1).optional(),
       note: z.enum(noteCodes),
       detail: z.string().min(1).optional(),
+      /** The rest of a group of duplicates (ADR-061). */
+      others: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            name: z.string(),
+            folderPath: z.array(z.string()),
+            sourceUrl: z.url(),
+            slug: z.string().min(1).optional(),
+            detail: z.string().min(1).optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
+  /**
+   * Who answers for each Google Doc on the site, by Drive file ID, as its
+   * header names them; `null` where it names no one. Absent when the project
+   * names no owner line (ADR-061).
+   */
+  owners: z.record(z.string(), z.string().min(1).nullable()).optional(),
+  /** What waits in the project's drafts folder, when it names one. */
+  drafts: z
+    .object({
+      label: z.string().min(1),
+      found: z.boolean(),
+      files: z.array(
+        z.object({
+          id: z.string().min(1),
+          name: z.string(),
+          folderPath: z.array(z.string()),
+          type: z.string().min(1),
+          sourceUrl: z.url(),
+          createdTime: z.iso.datetime(),
+        }),
+      ),
+    })
+    .optional(),
 });
 
 export type SyncReport = z.infer<typeof syncReportSchema>;
@@ -168,6 +202,8 @@ export function reportsListTheSameItems(
       previous.documentLengths,
       previous.noteKinds,
       previous.notes,
+      previous.owners,
+      previous.drafts,
     ]) ===
     JSON.stringify([
       report.reasons,
@@ -176,6 +212,8 @@ export function reportsListTheSameItems(
       report.documentLengths,
       report.noteKinds,
       report.notes,
+      report.owners,
+      report.drafts,
     ])
   );
 }

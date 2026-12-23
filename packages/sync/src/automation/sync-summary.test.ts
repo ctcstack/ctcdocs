@@ -56,7 +56,6 @@ const file = {
   status: 'not-published' as const,
   reason: 'spreadsheet-file' as const,
   sourceUrl: 'https://drive.google.com/open?id=file-one',
-  lastEditedBy: 'Editor One',
 };
 
 describe('renderRunSummary', () => {
@@ -166,7 +165,7 @@ describe('renderSiteSummary', () => {
       summary.indexOf('<b>Spreadsheets in an older format</b> — 3'),
     ).toBeGreaterThan(summary.indexOf('| Images |'));
     expect(summary).toContain(
-      '| Team › Finance | [Budget\\.xls](https://drive.google.com/open?id=file-one) | Excel 97–2003 workbook | Not on the site | Editor One |',
+      '| Team › Finance | [Budget\\.xls](https://drive.google.com/open?id=file-one) | Excel 97–2003 workbook | Not on the site |',
     );
   });
 
@@ -189,7 +188,7 @@ describe('renderSiteSummary', () => {
     expect(line).toContain(
       '\\[click\\]\\(https\\:\\/\\/evil\\.example\\) \\| \\<img src\\=x\\> next',
     );
-    expect(line?.split(' | ')).toHaveLength(5);
+    expect(line?.split(' | ')).toHaveLength(4);
   });
 
   it('lists notes by kind, and ignored folders', () => {
@@ -202,10 +201,16 @@ describe('renderSiteSummary', () => {
             folderPath: ['Team'],
             type: 'Google Docs',
             sourceUrl: 'https://docs.google.com/document/d/doc/edit',
-            lastEditedBy: null,
             slug: 'team/plan',
             note: 'duplicate-name',
-            detail: 'Also in this folder: “Plan.pdf” (PDF)',
+            others: [
+              {
+                id: 'copy',
+                name: 'plan!',
+                folderPath: ['Team'],
+                sourceUrl: 'https://docs.google.com/document/d/copy/edit',
+              },
+            ],
           },
         ],
         ignoredFolders: [
@@ -217,9 +222,9 @@ describe('renderSiteSummary', () => {
 
     expect(summary).toContain('### Notes — 1');
     expect(summary).toContain(
-      '| Files in one folder share a name | 1 | Team (1) | Rename one, or remove it |',
+      '| Documents share a name | 1 | Team (1) | Rename one, or remove it |',
     );
-    expect(summary).toContain('Also in this folder\\: “Plan\\.pdf” \\(PDF\\)');
+    expect(summary).toContain('“plan\\!”');
     expect(summary).toContain('| Team › Drafts | 4 |');
   });
 
@@ -272,7 +277,6 @@ describe('renderContentHealthSummary', () => {
         name: 'Copy of Confidential plan',
         title: 'Copy of Confidential plan',
         folderPath: ['Team'],
-        lastEditedBy: 'Editor One',
         source: readSourceTitle([
           {
             paragraph: {
@@ -290,12 +294,7 @@ describe('renderContentHealthSummary', () => {
     expect(summary).toContain('## Content health');
     expect(summary).toContain('| Fix | A heading mixes alphabets | 1 |');
     expect(summary).toContain(`[content health page](${pageUrl})`);
-    for (const secret of [
-      'Confidential',
-      'secret-file-id',
-      'Сontacts',
-      'Editor One',
-    ]) {
+    for (const secret of ['Confidential', 'secret-file-id', 'Сontacts']) {
       expect(summary).not.toContain(secret);
     }
   });

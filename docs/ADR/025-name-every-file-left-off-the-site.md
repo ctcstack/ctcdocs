@@ -31,8 +31,7 @@ fix, and the job summary is where an operator looks after a sync.
 as it is in Drive.** `data/latest-sync-report.json` moves to schema version 2.
 Each entry carries the Drive name, the folders above it, the kind of file in
 words (`Google Sheets`, `Image (PNG)`, `Shortcut to Google Docs`), its MIME
-type, a status, a reason, a link to it in Drive and who last edited it. The
-statuses are:
+type, a status, a reason, and a link to it in Drive. The statuses are:
 
 - `not-published`: nothing of the file is on the site;
 - `out-of-date`: the site shows an earlier version, with its address and the

@@ -17,6 +17,7 @@
 import type {
   AccessConfiguration,
   AddressPolicy,
+  ContentHealthConfiguration,
 } from '@ctcstack/ctcdocs-core';
 import { z } from 'zod';
 
@@ -29,6 +30,7 @@ import {
 import { readCompanyFacts } from '../company-facts/read-company-facts.js';
 import type { DocumentSources } from '../conversion/convert-document.js';
 import { documentFailure } from '../conversion/convert-document.js';
+import { type Drafts, listDrafts } from '../generation/drafts.js';
 import type { HeldDocument } from '../generation/unpublished.js';
 import {
   documentName,
@@ -126,6 +128,12 @@ export interface PublisherSettings {
       readonly folder: string;
       readonly months: number;
     }[];
+  };
+  /** The project's own rules, which the reports check (ADR-061). */
+  readonly contentHealth: {
+    readonly rules: ContentHealthConfiguration;
+    /** Titles that open a folder, which carry no label. */
+    readonly landingTitles: readonly string[];
   };
 }
 
@@ -303,7 +311,7 @@ async function companyFactsIn(
 async function publishedPages(
   bucket: StoreBucket,
   manifest: PublishedManifest,
-  siteOrigins: readonly string[],
+  settings: Pick<PublisherSettings, 'siteOrigins' | 'contentHealth'>,
 ): Promise<Map<string, ReadPage>> {
   const decoder = new TextDecoder();
   const entries = await mapWithConcurrency(
@@ -314,7 +322,11 @@ async function publishedPages(
       return object
         ? ([
             fileId,
-            readPage(decoder.decode(object.bytes), siteOrigins),
+            readPage(
+              decoder.decode(object.bytes),
+              settings.siteOrigins,
+              settings.contentHealth.rules,
+            ),
           ] as const)
         : undefined;
     },
@@ -402,6 +414,8 @@ interface RunContext {
   readonly seed: SyncManifest | undefined;
   readonly listed: InventorySelection;
   readonly nameHolds: ReadonlyMap<string, HeldDocument>;
+  /** What waits in the project's drafts folder, when it names one. */
+  readonly drafts: Drafts | undefined;
 }
 
 /** The context of the run each isolate last read, so steps share one read. */
@@ -445,7 +459,15 @@ async function readRunContext(
     ? readSeed((await bucket.get(runKey(runId, SEED)))?.bytes, settings)
     : undefined;
   const { selection, nameHolds } = selectionOf(items, settings);
-  return { state, previous, seed, listed: selection, nameHolds };
+  const { drafts } = settings.contentHealth.rules;
+  return {
+    state,
+    previous,
+    seed,
+    listed: selection,
+    nameHolds,
+    drafts: drafts && listDrafts(items, drafts),
+  };
 }
 
 /** A seed's bytes, parsed and checked, or the code that stops the run. */
@@ -1192,12 +1214,11 @@ async function reportPublish(input: {
     }
     const titleReport = storeTitleReport({
       manifest,
-      listed: context.listed,
       exported,
       recorded: await recordedTitles(bucket),
     });
     const [pages, imageBytes, companyFacts] = await Promise.all([
-      publishedPages(bucket, manifest, settings.siteOrigins),
+      publishedPages(bucket, manifest, settings),
       publishedImageBytes(bucket, manifest),
       companyFactsIn(bucket, manifest.companyFacts?.object),
     ]);
@@ -1212,6 +1233,7 @@ async function reportPublish(input: {
       imageBytes,
       settings,
       companyFacts,
+      drafts: context.drafts,
     });
     const encoder = new TextEncoder();
     const titleJson = serializeTitleReport(titleReport);

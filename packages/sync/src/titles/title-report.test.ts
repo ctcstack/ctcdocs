@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { looksLikeSection } from './checks.js';
 import { formatTitleReport } from './format-title-report.js';
 import { readSourceTitle } from './source-title.js';
 import {
@@ -33,7 +32,6 @@ function input(overrides: Partial<TitleReportInput> = {}): TitleReportInput {
     name: '01 - Pricing',
     title: 'Pricing',
     folderPath: ['Team'],
-    lastEditedBy: 'Editor One',
     source: source(['TITLE', 'Pricing', 'h.title'], ['NORMAL_TEXT', 'Body.']),
     removedTitleHeading: false,
     ...overrides,
@@ -113,93 +111,20 @@ describe('what a file name carries besides a title', () => {
   });
 });
 
-describe('what reads like a section rather than a name', () => {
-  it.each([
-    '1. Which type to target',
-    'Part 2',
-    'Stage 1 — Preparation',
-    'Часть 1. Рекомендации',
-    'Tabs:',
-    'General Information',
-    'Overview',
-    'En Version',
-  ])('%s', (text) => {
-    expect(looksLikeSection(text)).toBe(true);
-  });
-
-  it.each(['Pricing handbook', 'Short guide about what the company is'])(
-    'not %s',
-    (text) => {
-      expect(looksLikeSection(text)).toBe(false);
-    },
-  );
-});
-
 describe('the checks a document fails', () => {
   it('passes a document that opens with one Title line', () => {
     expect(checksOf({})).toEqual([]);
   });
 
-  it('asks to restyle a single opening Heading 1 as the title', () => {
-    const report = createTitleReport([
-      input({
-        source: source(['HEADING_1', 'Pricing', 'h.h1'], ['NORMAL_TEXT', 'x']),
-      }),
-    ]);
-    expect(report.documents[0]?.issues).toEqual([
-      {
-        check: 'title-styled-as-heading-1',
-        text: 'Pricing',
-        headingId: 'h.h1',
-      },
-    ]);
-  });
-
-  it('asks for a title when the document opens with a section', () => {
-    expect(
-      checksOf({
-        source: source(['HEADING_1', 'Overview'], ['HEADING_1', 'Details']),
-      }),
-    ).toEqual(['title-missing']);
-    expect(
-      checksOf({
-        source: source(['HEADING_2', 'Setup'], ['NORMAL_TEXT', 'x']),
-      }),
-    ).toEqual(['title-missing']);
-  });
-
-  it('lists a Title used for a section, and every Title after the first', () => {
-    const report = createTitleReport([
-      input({
-        source: source(
-          ['TITLE', 'En Version', 'h.a'],
-          ['NORMAL_TEXT', 'x'],
-          ['TITLE', 'Short Version', 'h.b'],
-        ),
-      }),
-    ]);
-    expect(report.documents[0]?.issues).toEqual([
-      { check: 'title-missing' },
-      { check: 'title-style-on-section', text: 'En Version', headingId: 'h.a' },
-      {
-        check: 'title-style-on-section',
-        text: 'Short Version',
-        headingId: 'h.b',
-      },
-    ]);
-    expect(
-      checksOf({
-        source: source(['TITLE', 'Pricing'], ['TITLE', 'Appendix']),
-      }),
-    ).toEqual(['title-style-on-section']);
-  });
-
-  it('asks to move a Title that is not the first line', () => {
-    expect(
-      checksOf({
-        source: source(['NORMAL_TEXT', 'Draft'], ['TITLE', 'Pricing']),
-      }),
-    ).toEqual(['title-not-first']);
+  it('says nothing of how a document styles its opening line', () => {
+    for (const opening of [
+      source(['HEADING_1', 'Pricing', 'h.h1'], ['NORMAL_TEXT', 'x']),
+      source(['HEADING_1', 'Overview'], ['HEADING_1', 'Details']),
+      source(['NORMAL_TEXT', 'Draft'], ['TITLE', 'Pricing']),
+      source(['TITLE', 'Pricing'], ['TITLE', 'Appendix']),
+    ]) {
+      expect(checksOf({ source: opening })).toEqual([]);
+    }
   });
 
   it("recognizes another document's title at the top", () => {
@@ -445,11 +370,9 @@ describe('the title report', () => {
     expect(report.summary).toMatchObject({
       documents: 3,
       inspected: 2,
-      conforming: 1,
-      severity: { fix: 1, convention: 1, note: 1 },
+      severity: { fix: 1, note: 1 },
       checks: {
         'heading-mixes-alphabets': 1,
-        'title-missing': 1,
         'file-name-copy-of': 1,
       },
     });
@@ -457,10 +380,6 @@ describe('the title report', () => {
       'fix',
       'fix',
       'fix',
-      'convention',
-      'convention',
-      'convention',
-      'convention',
       'note',
       'note',
       'note',
@@ -480,7 +399,6 @@ describe('the title report', () => {
       source: input().source,
       sourceVersion: 4,
       removedTitleHeading: true,
-      lastEditedBy: 'Editor One',
     });
     expect(JSON.stringify(carried?.source)).toBe(
       JSON.stringify(input().source),
@@ -503,7 +421,6 @@ describe('the title report', () => {
       source: null,
       sourceVersion: null,
       removedTitleHeading: false,
-      lastEditedBy: null,
     });
   });
 
@@ -540,11 +457,9 @@ describe('the title report', () => {
       path: 'data/title-report.json',
     }).join('\n');
 
-    expect(summary).toContain('Following the proposed convention: 0 of 1');
     expect(summary).not.toContain('Сontacts');
     expect(summary).not.toContain('01 - Pricing');
     expect(listing).toContain('“Сontacts” — U+0421 Cyrillic at character 1');
-    expect(listing).toContain('(last edited by Editor One)');
     expect(listing).toContain(
       'https://docs.google.com/document/d/doc/edit#heading=h.c',
     );

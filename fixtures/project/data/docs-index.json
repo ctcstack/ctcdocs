@@ -123,6 +123,21 @@
       "format": "video"
     },
     {
+      "id": "doc-reference-contacts",
+      "title": "Contacts",
+      "slug": "reference/contacts",
+      "markdownPath": "src/content/docs/_generated/doc-reference-contacts.md",
+      "sourceUrl": "https://docs.google.com/document/d/doc-reference-contacts/edit",
+      "googleModifiedTime": "2026-01-05T09:00:00.000Z",
+      "syncedAt": "2026-02-10T06:00:00.000Z",
+      "contentHash": "sha256:70c60ddd0fb23f8d65f20dfa7f96aa2addf66e70180f112d0f15d308a6dbfc73",
+      "folderPath": [
+        "Reference"
+      ],
+      "language": "en",
+      "format": "google-doc"
+    },
+    {
       "id": "doc-decision-log",
       "title": "Decision log",
       "slug": "reference/decision-log",
@@ -130,7 +145,7 @@
       "sourceUrl": "https://docs.google.com/document/d/doc-decision-log/edit",
       "googleModifiedTime": "2026-01-05T09:00:00.000Z",
       "syncedAt": "2026-02-10T06:00:00.000Z",
-      "contentHash": "sha256:48d444a4eb4572cc44d76219b63959be2bf69150244c61dcb76dffee11bb1ec4",
+      "contentHash": "sha256:a406d5fb8539ef79b2b30ea81c593205f1c9921eef7d2f15260d71c7a6fefd16",
       "folderPath": [
         "Reference"
       ],
@@ -222,7 +237,7 @@
       "sourceUrl": "https://docs.google.com/document/d/doc-release-process/edit",
       "googleModifiedTime": "2026-01-05T09:00:00.000Z",
       "syncedAt": "2026-02-10T06:00:00.000Z",
-      "contentHash": "sha256:ff6e3ae99dd252e15edfddc3f1cca8ac1948cb6d01c023fef54e0ad8dc539c9a",
+      "contentHash": "sha256:fc726f591b9dc8e275c3a409fd97550eb77b828ae2d40d2acb9c2c47c3a1367b",
       "folderPath": [
         "Reference"
       ],

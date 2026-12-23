@@ -1,6 +1,8 @@
 # ADR-054: Content health leaves alone files kept on purpose
 
-- Status: Accepted
+- Status: Accepted. Revised 2026-12-23 by
+  [ADR-061](061-content-health-checks-a-projects-own-rules-for-its-documents.md):
+  names are compared across the whole site, not within a folder
 - Date: 2026-11-03
 - Owners: CTCDocs maintainers
 - Supersedes: none
@@ -26,7 +28,7 @@ files they keep in Drive on purpose:
 ## Decision
 
 **Files of different formats may share a name.** `duplicate-name` groups the
-documents of one folder by their name and their MIME type, so a Google Doc,
+site's documents by their name and their MIME type, so a Google Doc,
 a PDF and a video called the same are three formats, not three copies. Two
 files of one format with one name are still noted.
 

@@ -6,7 +6,7 @@
     "exported": 1,
     "added": 0,
     "changed": 1,
-    "unchanged": 18,
+    "unchanged": 19,
     "removed": 0,
     "folders": 5,
     "unsupported": 4,
@@ -14,18 +14,18 @@
     "notPublished": 5,
     "outOfDate": 0,
     "incomplete": 2,
-    "ignored": 2,
+    "ignored": 4,
     "published": {
-      "googleDocs": 10,
+      "googleDocs": 11,
       "pdfs": 3,
       "sheets": 3,
       "media": 3
     },
     "conversion": {
-      "markdown": 8,
+      "markdown": 9,
       "html": 2
     },
-    "notes": 6
+    "notes": 36
   },
   "reasons": [
     {
@@ -160,8 +160,7 @@
       "mimeType": "application/vnd.google-apps.document",
       "status": "not-published",
       "reason": "export-too-large",
-      "sourceUrl": "https://drive.google.com/open?id=doc-brand-assets",
-      "lastEditedBy": "Avery Example"
+      "sourceUrl": "https://drive.google.com/open?id=doc-brand-assets"
     },
     {
       "id": "archive-logo-pack",
@@ -173,8 +172,7 @@
       "mimeType": "application/zip",
       "status": "not-published",
       "reason": "archive-linked",
-      "sourceUrl": "https://drive.google.com/open?id=archive-logo-pack",
-      "lastEditedBy": "Robin Sample"
+      "sourceUrl": "https://drive.google.com/open?id=archive-logo-pack"
     },
     {
       "id": "word-onboarding",
@@ -186,8 +184,7 @@
       "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "status": "not-published",
       "reason": "word-file",
-      "sourceUrl": "https://drive.google.com/open?id=word-onboarding",
-      "lastEditedBy": "Robin Sample"
+      "sourceUrl": "https://drive.google.com/open?id=word-onboarding"
     },
     {
       "id": "shortcut-policies",
@@ -200,8 +197,7 @@
       "status": "not-published",
       "reason": "shortcut",
       "detail": "Points to a file outside the published folders, or in a folder the site leaves out",
-      "sourceUrl": "https://drive.google.com/open?id=shortcut-policies",
-      "lastEditedBy": "Robin Sample"
+      "sourceUrl": "https://drive.google.com/open?id=shortcut-policies"
     },
     {
       "id": "pdf-scanned-form",
@@ -214,7 +210,6 @@
       "status": "incomplete",
       "reason": "pdf-no-text",
       "sourceUrl": "https://drive.google.com/open?id=pdf-scanned-form",
-      "lastEditedBy": "Avery Example",
       "slug": "handbook/scanned-form",
       "publishedVersion": "2026-01-05T09:00:00.000Z"
     },
@@ -230,7 +225,6 @@
       "reason": "sheet-not-shown",
       "detail": "It has charts.",
       "sourceUrl": "https://drive.google.com/open?id=sheet-support-capacity",
-      "lastEditedBy": "Avery Example",
       "slug": "handbook/support-capacity",
       "publishedVersion": "2026-01-05T09:00:00.000Z"
     },
@@ -244,8 +238,7 @@
       "mimeType": "application/vnd.ms-excel",
       "status": "not-published",
       "reason": "spreadsheet-file",
-      "sourceUrl": "https://drive.google.com/open?id=sheet-old-budget",
-      "lastEditedBy": "Avery Example"
+      "sourceUrl": "https://drive.google.com/open?id=sheet-old-budget"
     }
   ],
   "ignoredFolders": [
@@ -253,7 +246,7 @@
       "id": "folder-drafts",
       "name": "Drafts",
       "folderPath": [],
-      "items": 1
+      "items": 3
     }
   ],
   "documentLengths": {
@@ -262,6 +255,30 @@
     "markdownVersion": 2
   },
   "noteKinds": [
+    {
+      "code": "bank-account",
+      "title": "A document holds a bank account number",
+      "action": "Remove it from the document",
+      "instruction": "Everyone who may open the page reads the number, and so do the AI agents that answer from it. Remove it from the document, and say where it is kept instead. The number itself is not shown here: in Google Docs, search the document for “IBAN”, or for the country’s two letters it starts with."
+    },
+    {
+      "code": "status-off-site",
+      "title": "A document with this status should not be on the site",
+      "action": "Finish it, or move it out",
+      "instruction": "The header gives the document a status this project keeps off the site, yet readers and AI agents find it and take it for the answer. If the document is ready, change its status in the header; if not, move it out of the published folders until it is."
+    },
+    {
+      "code": "document-near-duplicate",
+      "title": "Documents hold the same text",
+      "action": "Keep one, link to it",
+      "instruction": "The documents named together share nearly all their text, or one holds the other whole. As one copy is edited the other goes out of date, and readers and AI agents find both and cannot tell which is right. Keep the text in one document, remove the other or replace its text with a link to the one you keep. If both must stay, make each say what only it covers."
+    },
+    {
+      "code": "duplicate-name",
+      "title": "Documents share a name",
+      "action": "Rename one, or remove it",
+      "instruction": "Readers and AI agents find pages called the same and cannot tell which is right. If all of them belong on the site, rename them so they can be told apart; if one is a copy, move it out of the published folders. Files of different formats, such as a document and its PDF or recording, may share a name, and so may the landing documents of different folders."
+    },
     {
       "code": "facts-not-applied",
       "title": "The company facts were not updated",
@@ -299,12 +316,6 @@
       "instruction": "The image is cropped in Google Docs in a way the site cannot repeat: it is not a PNG, it is also rotated, or its frame cannot be read. So the site shows it as it was inserted, the part cropped away included, to readers and to AI agents. Check that nothing in that part should stay out of the documentation. To show only what you kept, crop the image before inserting it, or insert it as a PNG."
     },
     {
-      "code": "duplicate-name",
-      "title": "Files in one folder share a name",
-      "action": "Rename one, or remove it",
-      "instruction": "Readers see two pages called the same, and the second has an address with a code on the end. If both belong on the site, rename one so they can be told apart; if one is a copy, move it out of the published folders. Files of different formats, such as a document and its PDF or recording, may share a name."
-    },
-    {
       "code": "image-removed",
       "title": "An image was left out",
       "action": "Insert the image again",
@@ -321,6 +332,24 @@
       "title": "A link to a heading opens the top of the page",
       "action": "Nothing, or link the page",
       "instruction": "A link pointed to a heading inside another document. The site links to that document, but not to the heading, so a reader lands at the top of the page."
+    },
+    {
+      "code": "status-review",
+      "title": "A document is marked for review",
+      "action": "Review it, then change its status",
+      "instruction": "The header says the document has to be checked before anyone relies on it. Read it through, correct what is wrong, and change the status and the date of the review in the header."
+    },
+    {
+      "code": "title-rule",
+      "title": "A title does not follow the naming rule",
+      "action": "Rename the file in Drive",
+      "instruction": "The site shows the file’s name as the page’s title, and this project starts every title with a label from its list, so that people and AI agents know from the title alone what a document is. Rename the file in Drive; what to change stands under each name."
+    },
+    {
+      "code": "header-incomplete",
+      "title": "The document header is missing or incomplete",
+      "action": "Fill in the header",
+      "instruction": "This project opens every Google Doc with a few lines that say what the document is, whether it holds, and who answers for it. Add the lines at the top of the document, each as a name, a colon and a value; what is missing stands under each document."
     },
     {
       "code": "link-outside-site",
@@ -401,12 +430,6 @@
       "instruction": "The site does not watch or listen to a recording: its page shows the recording's name and the description written in Drive, and that is all search and AI agents know of it. In Drive, right-click the file, choose File information → Details and fill in its description: what it shows, for whom, and the steps or topics in order. Rename it too if its name is what the recorder chose. The page changes on the next sync."
     },
     {
-      "code": "document-near-duplicate",
-      "title": "Another document holds the same text",
-      "action": "Keep one, link to it",
-      "instruction": "This document and the one named share nearly all their text, or one holds the other whole, though their names differ. As one copy is edited the other goes out of date, and readers and AI agents find both and cannot tell which is right. Keep the text in one document, remove the other or replace its text with a link to the one you keep. If both must stay, make each say what only it covers."
-    },
-    {
       "code": "document-stale",
       "title": "A document has not been edited for a long time",
       "action": "Review it, then edit or retire it",
@@ -452,10 +475,9 @@
       ],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-release-process",
-      "lastEditedBy": "Robin Sample",
       "slug": "reference/release-process",
       "note": "document-long",
-      "detail": "1,634 characters, over 1,500"
+      "detail": "1,697 characters, over 1,500"
     },
     {
       "id": "doc-decision-log",
@@ -465,10 +487,111 @@
       ],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-decision-log",
-      "lastEditedBy": "Avery Example",
       "slug": "reference/decision-log",
       "note": "document-over-agent-limit",
-      "detail": "4,423 characters; AI agents read the first 3,000"
+      "detail": "4,485 characters; AI agents read the first 3,000"
+    },
+    {
+      "id": "doc-contacts",
+      "name": "Contacts",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-contacts",
+      "slug": "handbook/contacts",
+      "note": "duplicate-name",
+      "others": [
+        {
+          "id": "doc-reference-contacts",
+          "name": "Contacts",
+          "folderPath": [
+            "Reference"
+          ],
+          "sourceUrl": "https://drive.google.com/open?id=doc-reference-contacts",
+          "slug": "reference/contacts"
+        }
+      ]
+    },
+    {
+      "id": "doc-getting-started",
+      "name": "Start here",
+      "folderPath": [],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-getting-started",
+      "slug": "start-here",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-cyrillic",
+      "name": "Рабочие заметки",
+      "folderPath": [],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-cyrillic",
+      "slug": "рабочие-заметки",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-tables-and-code",
+      "name": "01 - Tables and code",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-tables-and-code",
+      "slug": "handbook/tables-and-code",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-contacts",
+      "name": "Contacts",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-contacts",
+      "slug": "handbook/contacts",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-overview",
+      "name": "Overview",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-overview",
+      "slug": "handbook/overview",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-reference-contacts",
+      "name": "Contacts",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-reference-contacts",
+      "slug": "reference/contacts",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-diagrams",
+      "name": "Diagrams",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-diagrams",
+      "slug": "reference/diagrams",
+      "note": "header-incomplete",
+      "detail": "No header"
     },
     {
       "id": "doc-screenshots",
@@ -478,7 +601,31 @@
       ],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-screenshots",
-      "lastEditedBy": "Robin Sample",
+      "slug": "reference/screenshots",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-style-guide",
+      "name": "Style guide",
+      "folderPath": [
+        "Reference",
+        "Guides"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-style-guide",
+      "slug": "reference/guides/style-guide",
+      "note": "header-incomplete",
+      "detail": "No header"
+    },
+    {
+      "id": "doc-screenshots",
+      "name": "Screenshots",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-screenshots",
       "slug": "reference/screenshots",
       "note": "image-undescribed",
       "detail": "1 image"
@@ -489,7 +636,6 @@
       "folderPath": [],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-getting-started",
-      "lastEditedBy": "Robin Sample",
       "slug": "start-here",
       "note": "link-outside-site"
     },
@@ -501,9 +647,20 @@
       ],
       "type": "Google Vids",
       "sourceUrl": "https://drive.google.com/open?id=vids-welcome",
-      "lastEditedBy": "Avery Example",
       "slug": "handbook/welcome-to-the-team",
       "note": "media-undescribed"
+    },
+    {
+      "id": "doc-decision-log",
+      "name": "Decision log",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-decision-log",
+      "slug": "reference/decision-log",
+      "note": "status-off-site",
+      "detail": "Status: Draft"
     },
     {
       "id": "doc-contacts",
@@ -513,9 +670,271 @@
       ],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-contacts",
-      "lastEditedBy": "Avery Example",
       "slug": "handbook/contacts",
       "note": "summary-missing"
+    },
+    {
+      "id": "doc-getting-started",
+      "name": "Start here",
+      "folderPath": [],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-getting-started",
+      "slug": "start-here",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-cyrillic",
+      "name": "Рабочие заметки",
+      "folderPath": [],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-cyrillic",
+      "slug": "рабочие-заметки",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-tables-and-code",
+      "name": "01 - Tables and code",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-tables-and-code",
+      "slug": "handbook/tables-and-code",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-contacts",
+      "name": "Contacts",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-contacts",
+      "slug": "handbook/contacts",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "sheet-plans",
+      "name": "Plans.csv",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "CSV file",
+      "sourceUrl": "https://drive.google.com/open?id=sheet-plans",
+      "slug": "handbook/plans",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "pdf-scanned-form",
+      "name": "Scanned form.pdf",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "PDF",
+      "sourceUrl": "https://drive.google.com/open?id=pdf-scanned-form",
+      "slug": "handbook/scanned-form",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "sheet-support-capacity",
+      "name": "Support capacity.xlsx",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Excel workbook",
+      "sourceUrl": "https://drive.google.com/open?id=sheet-support-capacity",
+      "slug": "handbook/support-capacity",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "audio-standup",
+      "name": "Weekly standup.m4a",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Audio (MP4)",
+      "sourceUrl": "https://drive.google.com/open?id=audio-standup",
+      "slug": "handbook/weekly-standup",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "vids-welcome",
+      "name": "Welcome to the team",
+      "folderPath": [
+        "Handbook"
+      ],
+      "type": "Google Vids",
+      "sourceUrl": "https://drive.google.com/open?id=vids-welcome",
+      "slug": "handbook/welcome-to-the-team",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-reference-contacts",
+      "name": "Contacts",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-reference-contacts",
+      "slug": "reference/contacts",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-decision-log",
+      "name": "Decision log",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-decision-log",
+      "slug": "reference/decision-log",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-diagrams",
+      "name": "Diagrams",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-diagrams",
+      "slug": "reference/diagrams",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "sheet-glossary",
+      "name": "Glossary",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Sheets",
+      "sourceUrl": "https://drive.google.com/open?id=sheet-glossary",
+      "slug": "reference/glossary",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "pdf-release-checklist",
+      "name": "Release checklist.pdf",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "PDF",
+      "sourceUrl": "https://drive.google.com/open?id=pdf-release-checklist",
+      "slug": "reference/release-checklist",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-release-process",
+      "name": "Release process",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-release-process",
+      "slug": "reference/release-process",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-screenshots",
+      "name": "Screenshots",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-screenshots",
+      "slug": "reference/screenshots",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "video-walkthrough",
+      "name": "Walkthrough.mp4",
+      "folderPath": [
+        "Reference"
+      ],
+      "type": "Video (MP4)",
+      "sourceUrl": "https://drive.google.com/open?id=video-walkthrough",
+      "slug": "reference/walkthrough",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "doc-style-guide",
+      "name": "Style guide",
+      "folderPath": [
+        "Reference",
+        "Guides"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-style-guide",
+      "slug": "reference/guides/style-guide",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
+    },
+    {
+      "id": "pdf-style-guide",
+      "name": "Style guide.pdf",
+      "folderPath": [
+        "Reference",
+        "Guides"
+      ],
+      "type": "PDF",
+      "sourceUrl": "https://drive.google.com/open?id=pdf-style-guide",
+      "slug": "reference/guides/style-guide--244fde",
+      "note": "title-rule",
+      "detail": "Does not start with a label from the list"
     }
-  ]
+  ],
+  "owners": {
+    "doc-contacts": null,
+    "doc-cyrillic": null,
+    "doc-decision-log": "Robin Sample",
+    "doc-diagrams": null,
+    "doc-getting-started": null,
+    "doc-overview": null,
+    "doc-reference-contacts": null,
+    "doc-release-process": "Avery Example",
+    "doc-screenshots": null,
+    "doc-style-guide": null,
+    "doc-tables-and-code": null
+  },
+  "drafts": {
+    "label": "Drafts",
+    "found": true,
+    "files": [
+      {
+        "id": "doc-draft",
+        "name": "Unfinished draft",
+        "folderPath": [],
+        "type": "Google Docs",
+        "sourceUrl": "https://drive.google.com/open?id=doc-draft",
+        "createdTime": "2026-01-05T09:00:00.000Z"
+      },
+      {
+        "id": "doc-draft-robin",
+        "name": "Notes to sort",
+        "folderPath": [
+          "Robin"
+        ],
+        "type": "Google Docs",
+        "sourceUrl": "https://drive.google.com/open?id=doc-draft-robin",
+        "createdTime": "2026-01-20T09:00:00.000Z"
+      }
+    ]
+  }
 }

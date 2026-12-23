@@ -10,6 +10,7 @@
  * previous facts, sorted by key.
  */
 import { isAllowedLinkUrl } from '../conversion/url-policy.js';
+import { isIban } from '../iban.js';
 import { compareText } from '../planning/plan-run.js';
 import { formulaFunctions } from '../sheet/formula.js';
 import { cellKey, SheetGrid } from '../sheet/layout.js';
@@ -32,25 +33,6 @@ const VOLATILE = new Set(['NOW', 'TODAY', 'RAND', 'RANDBETWEEN', 'RANDARRAY']);
 
 /** An address, with none of the parts a `mailto:` link would read. */
 const EMAIL = /^[^\s@:/?#]+@[^\s@:/?#]+\.[^\s@:/?#]+$/u;
-const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/u;
-
-/** ISO 13616: the rearranged IBAN, letters as 10 to 35, is 1 mod 97. */
-function isIban(value: string): boolean {
-  const iban = value.replaceAll(' ', '');
-  if (!IBAN.test(iban)) {
-    return false;
-  }
-  let rest = 0;
-  for (const character of iban.slice(4) + iban.slice(0, 4)) {
-    const digits = /\d/u.test(character)
-      ? character
-      : String(character.charCodeAt(0) - 55);
-    for (const digit of digits) {
-      rest = (rest * 10 + Number(digit)) % 97;
-    }
-  }
-  return rest === 1;
-}
 
 function ofType(type: CompanyFactType, value: string): boolean {
   switch (type) {

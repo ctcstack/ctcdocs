@@ -9,6 +9,7 @@
  */
 import { ROOT_FOLDER_LABEL } from '@ctcstack/ctcdocs-core';
 
+/** `convention` is only in a report written before ADR-061 retired it. */
 export type HealthSeverity = 'fix' | 'convention' | 'note';
 
 interface HealthCheck {
@@ -35,7 +36,6 @@ export interface HealthDocument {
   name: string;
   title: string;
   folderPath: string[];
-  lastEditedBy: string | null;
   source: unknown;
   issues: HealthIssue[];
 }
@@ -46,8 +46,7 @@ export interface HealthReport {
   summary: {
     documents: number;
     inspected: number;
-    conforming: number;
-    severity: Record<HealthSeverity, number>;
+    severity: Partial<Record<HealthSeverity, number>>;
     checks: Record<string, number>;
   };
   documents: HealthDocument[];
@@ -101,7 +100,6 @@ export interface UnpublishedItem {
   reason: string;
   detail?: string;
   sourceUrl: string;
-  lastEditedBy: string | null;
   slug?: string;
   publishedVersion?: string;
 }
@@ -112,10 +110,36 @@ export interface ReportNote {
   folderPath: string[];
   type: string;
   sourceUrl: string;
-  lastEditedBy: string | null;
   slug?: string;
   note: string;
   detail?: string;
+  /** The rest of a group of duplicates, which is one task (ADR-061). */
+  others?: NotedDocument[];
+}
+
+/** Another document a note is about, beside the one it is filed under. */
+export interface NotedDocument {
+  id: string;
+  name: string;
+  folderPath: string[];
+  sourceUrl: string;
+  slug?: string;
+  detail?: string;
+}
+
+/** What waits in the folder the project keeps its drafts in (ADR-061). */
+export interface Drafts {
+  label: string;
+  /** Whether Drive still lists the folder. */
+  found: boolean;
+  files: {
+    id: string;
+    name: string;
+    folderPath: string[];
+    type: string;
+    sourceUrl: string;
+    createdTime: string;
+  }[];
 }
 
 export interface IgnoredFolder {
@@ -153,6 +177,13 @@ export interface SyncState {
   ignoredFolders: IgnoredFolder[];
   noteKinds: CatalogEntry[];
   notes: ReportNote[];
+  /**
+   * Who answers for each Google Doc on the site, by Drive file ID, `null`
+   * where its header names no one. Absent when the project names no owner
+   * line, and from a report written before ADR-061.
+   */
+  owners?: Record<string, string | null>;
+  drafts?: Drafts;
 }
 
 /**

@@ -45,6 +45,12 @@ import {
   type SyncReport,
 } from './generation/sync-report.js';
 import { archiveLinks } from './generation/archive-links.js';
+import {
+  contentRuleNotes,
+  documentOwners,
+  readRuledPage,
+  type RuledDocument,
+} from './generation/content-rules.js';
 import { createNotes, NOTE_KINDS } from './generation/notes.js';
 import { findNearDuplicates } from './generation/near-duplicates.js';
 import {
@@ -1396,6 +1402,23 @@ async function synchronize(
     fetchCharacters: fetchCharacterLimit(site.mcp),
     markdownVersion: PUBLISHED_MARKDOWN_VERSION,
   };
+  const ruled = {
+    rules: site.contentHealth,
+    documents: new Map(
+      publishedRecords.map((record): [string, RuledDocument] => [
+        record.googleFileId,
+        { title: record.displayTitle, googleDoc: isGoogleDocRecord(record) },
+      ]),
+    ),
+    pages: new Map(
+      [...bodies].map(([fileId, tree]) => [
+        fileId,
+        readRuledPage(tree, site.contentHealth),
+      ]),
+    ),
+  };
+  const owners = documentOwners(ruled);
+  const { landingDocumentTitles } = site.navigation;
   const notes = createNotes(
     selection,
     candidateManifest,
@@ -1411,6 +1434,10 @@ async function synchronize(
       },
       nearDuplicates: findNearDuplicates(bodies),
       linksOnlyToArchives: archives.onlyToArchives,
+      contentRules: contentRuleNotes({
+        ...ruled,
+        landingTitles: landingDocumentTitles,
+      }),
     },
     {
       now: new Date(runTimestamp),
@@ -1419,6 +1446,7 @@ async function synchronize(
         site.sync.staleFolders.map(({ folder, months }) => [folder, months]),
       ),
     },
+    landingDocumentTitles,
   );
   const published = (...formats: DocumentFormat[]) =>
     publishedRecords.filter((record) =>
@@ -1469,6 +1497,8 @@ async function synchronize(
     documentLengths,
     noteKinds: [...NOTE_KINDS],
     notes,
+    ...(owners ? { owners } : {}),
+    ...(inventory.drafts ? { drafts: inventory.drafts } : {}),
   };
 
   output.set(MANIFEST_PATH, serializeManifest(candidateManifest));
@@ -1547,11 +1577,8 @@ async function synchronize(
   /*
    * The title report (ADR-023, ADR-024). A document exported in this run
    * reports what its source says now; any other keeps what the run that last
-   * exported it recorded. Who last edited it comes from this run's inventory.
+   * exported it recorded.
    */
-  const inventoryItems = new Map(
-    selection.documents.map((document) => [document.item.id, document.item]),
-  );
   /*
    * A PDF or a spreadsheet has no paragraph styles to report on: the report
    * covers Google Docs.
@@ -1562,17 +1589,12 @@ async function synchronize(
       .map((record) => {
         const exported = exportedById.get(record.googleFileId);
         const recorded = recordedTitles.get(record.googleFileId);
-        const item = inventoryItems.get(record.googleFileId);
         return {
           id: record.googleFileId,
           slug: record.stableSlug,
           name: record.googleName,
           title: record.displayTitle,
           folderPath: folderPaths.get(record.googleFileId) ?? [],
-          lastEditedBy:
-            item?.lastModifyingUser?.displayName ??
-            recorded?.lastEditedBy ??
-            null,
           source: exported ? exported.titleFacts : (recorded?.source ?? null),
           removedTitleHeading: exported
             ? exported.removedTitleHeading

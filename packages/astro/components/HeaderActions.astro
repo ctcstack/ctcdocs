@@ -2,7 +2,8 @@
 /**
  * The right end of the header, the same in every app of the organization: a
  * button that switches between the light and the dark theme, then, on a
- * private deployment, the reader's account — a round button with their
+ * private deployment, for an admin a link to content health, and the
+ * reader's account — a round button with their
  * initials that opens a menu with the address they signed in with, Report a
  * problem when the project configures `feedback` (in a new tab, with the
  * page's address), and Sign out.
@@ -24,20 +25,42 @@
  * session at `ACCESS_READER_ROUTE`, kept for ten minutes of a visit so a page
  * does not wait for it, then asked for again, so a session that changed hands
  * without Sign out does not show the old address for long; Sign out drops it.
- * Until it arrives, or where nothing answers that route, the button shows a
+ * The same answer says whether the admins' pages open for the reader
+ * (ADR-061): the link to content health stays hidden until it does, and on a
+ * phone, where the header has no room for it, it is in the account's menu.
+ * Hiding it guards nothing; the Worker decides who opens the page.
+ * Until the answer arrives, or where nothing answers that route, the button shows a
  * person icon and the menu offers Sign out alone. Signing out of the site
  * does not sign the reader out of Google, and Sign out stays a form, not a
  * link: a link could be followed by a prefetch or a crawler.
  */
+import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core';
+
 import { feedbackLinkFor } from '../lib/feedback';
 import { siteConfiguration } from '../lib/project';
 
 const feedback = feedbackLinkFor(Astro.url.pathname);
+const onHealthPage =
+  Astro.url.pathname.replace(/\/?$/u, '/') ===
+  PLATFORM_ROUTE_HREFS.contentHealth;
 const isPrivate =
   siteConfiguration.deployment.environments.production.visibility === 'private';
 ---
 
 <div class="kb-header-actions">
+  {
+    isPrivate && (
+      <a
+        class="kb-health-link"
+        href={PLATFORM_ROUTE_HREFS.contentHealth}
+        aria-current={onHealthPage ? 'page' : undefined}
+        data-admin-link
+        hidden
+      >
+        Content health
+      </a>
+    )
+  }
   <button
     type="button"
     class="kb-theme-toggle"
@@ -109,6 +132,14 @@ const isPrivate =
             <p class="kb-account-label">Signed in as</p>
             <p class="kb-account-email" />
           </div>
+          <a
+            class="kb-account-item kb-account-health"
+            href={PLATFORM_ROUTE_HREFS.contentHealth}
+            data-admin-link
+            hidden
+          >
+            Content health
+          </a>
           {feedback && (
             <a
               class="kb-account-item"
@@ -195,7 +226,12 @@ const isPrivate =
     const address = panel.querySelector<HTMLElement>('.kb-account-email');
     const initials = account.querySelector<HTMLElement>('.kb-account-initials');
 
-    const present = (email: string): void => {
+    const present = (email: string, admin: boolean): void => {
+      for (const link of document.querySelectorAll<HTMLElement>(
+        '[data-admin-link]',
+      )) {
+        link.hidden = !admin;
+      }
       const letters = initialsOf(email);
       if (initials) {
         initials.textContent = letters;
@@ -222,7 +258,7 @@ const isPrivate =
         typeof cached.email === 'string' &&
         typeof cached.at === 'number'
       ) {
-        present(cached.email);
+        present(cached.email, 'admin' in cached && cached.admin === true);
         fresh = Date.now() - cached.at < READER_CACHE_MS;
       }
     } catch {
@@ -238,11 +274,16 @@ const isPrivate =
               ? body.email
               : undefined;
           if (typeof email === 'string' && email.length > 0) {
-            present(email);
+            const admin =
+              typeof body === 'object' &&
+              body !== null &&
+              'admin' in body &&
+              body.admin === true;
+            present(email, admin);
             try {
               sessionStorage.setItem(
                 READER_CACHE_KEY,
-                JSON.stringify({ email, at: Date.now() }),
+                JSON.stringify({ email, admin, at: Date.now() }),
               );
             } catch {
               // Kept for this page only.
@@ -272,6 +313,39 @@ const isPrivate =
       display: flex;
       align-items: center;
       gap: 0.5rem;
+    }
+
+    .kb-health-link {
+      border-radius: 0.375rem;
+      color: var(--kb-text);
+      font-size: var(--kb-text-sm);
+      padding: 0.375rem 0.5rem;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .kb-health-link:hover,
+    .kb-health-link:focus-visible,
+    .kb-health-link[aria-current='page'] {
+      background: var(--kb-surface-hover);
+      color: var(--kb-ink);
+    }
+
+    [data-admin-link][hidden] {
+      display: none;
+    }
+
+    /* One place for the link at any width: the header, or the menu. */
+    @media (max-width: 49.99rem) {
+      .kb-health-link {
+        display: none;
+      }
+    }
+
+    @media (min-width: 50rem) {
+      .kb-account-health {
+        display: none;
+      }
     }
 
     .kb-theme-toggle {

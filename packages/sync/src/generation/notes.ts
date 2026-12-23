@@ -29,7 +29,9 @@ import {
 } from '../manifest.js';
 import { plural } from '../plural.js';
 import { slugifySegment } from '../slug.js';
+import { parseOrderedLabel } from '../ordered-label.js';
 import type { FactNote } from '../company-facts/facts-notes.js';
+import type { RuleNote } from './content-rules.js';
 import type { NearDuplicate } from './near-duplicates.js';
 import {
   describeFileType,
@@ -39,6 +41,11 @@ import {
 } from './unpublished.js';
 
 export type NoteCode =
+  | 'status-off-site'
+  | 'status-review'
+  | 'header-incomplete'
+  | 'title-rule'
+  | 'bank-account'
   | 'duplicate-name'
   | 'duplicate-order'
   | 'several-landing-documents'
@@ -80,6 +87,34 @@ export interface NoteKind {
 
 /** In the order the page shows them: what readers notice first. */
 export const NOTE_KINDS: readonly NoteKind[] = [
+  {
+    code: 'bank-account',
+    title: 'A document holds a bank account number',
+    action: 'Remove it from the document',
+    instruction:
+      'Everyone who may open the page reads the number, and so do the AI agents that answer from it. Remove it from the document, and say where it is kept instead. The number itself is not shown here: in Google Docs, search the document for “IBAN”, or for the country’s two letters it starts with.',
+  },
+  {
+    code: 'status-off-site',
+    title: 'A document with this status should not be on the site',
+    action: 'Finish it, or move it out',
+    instruction:
+      'The header gives the document a status this project keeps off the site, yet readers and AI agents find it and take it for the answer. If the document is ready, change its status in the header; if not, move it out of the published folders until it is.',
+  },
+  {
+    code: 'document-near-duplicate',
+    title: 'Documents hold the same text',
+    action: 'Keep one, link to it',
+    instruction:
+      'The documents named together share nearly all their text, or one holds the other whole. As one copy is edited the other goes out of date, and readers and AI agents find both and cannot tell which is right. Keep the text in one document, remove the other or replace its text with a link to the one you keep. If both must stay, make each say what only it covers.',
+  },
+  {
+    code: 'duplicate-name',
+    title: 'Documents share a name',
+    action: 'Rename one, or remove it',
+    instruction:
+      'Readers and AI agents find pages called the same and cannot tell which is right. If all of them belong on the site, rename them so they can be told apart; if one is a copy, move it out of the published folders. Files of different formats, such as a document and its PDF or recording, may share a name, and so may the landing documents of different folders.',
+  },
   {
     code: 'facts-not-applied',
     title: 'The company facts were not updated',
@@ -123,13 +158,6 @@ export const NOTE_KINDS: readonly NoteKind[] = [
       'The image is cropped in Google Docs in a way the site cannot repeat: it is not a PNG, it is also rotated, or its frame cannot be read. So the site shows it as it was inserted, the part cropped away included, to readers and to AI agents. Check that nothing in that part should stay out of the documentation. To show only what you kept, crop the image before inserting it, or insert it as a PNG.',
   },
   {
-    code: 'duplicate-name',
-    title: 'Files in one folder share a name',
-    action: 'Rename one, or remove it',
-    instruction:
-      'Readers see two pages called the same, and the second has an address with a code on the end. If both belong on the site, rename one so they can be told apart; if one is a copy, move it out of the published folders. Files of different formats, such as a document and its PDF or recording, may share a name.',
-  },
-  {
     code: 'image-removed',
     title: 'An image was left out',
     action: 'Insert the image again',
@@ -149,6 +177,27 @@ export const NOTE_KINDS: readonly NoteKind[] = [
     action: 'Nothing, or link the page',
     instruction:
       'A link pointed to a heading inside another document. The site links to that document, but not to the heading, so a reader lands at the top of the page.',
+  },
+  {
+    code: 'status-review',
+    title: 'A document is marked for review',
+    action: 'Review it, then change its status',
+    instruction:
+      'The header says the document has to be checked before anyone relies on it. Read it through, correct what is wrong, and change the status and the date of the review in the header.',
+  },
+  {
+    code: 'title-rule',
+    title: 'A title does not follow the naming rule',
+    action: 'Rename the file in Drive',
+    instruction:
+      'The site shows the file’s name as the page’s title, and this project starts every title with a label from its list, so that people and AI agents know from the title alone what a document is. Rename the file in Drive; what to change stands under each name.',
+  },
+  {
+    code: 'header-incomplete',
+    title: 'The document header is missing or incomplete',
+    action: 'Fill in the header',
+    instruction:
+      'This project opens every Google Doc with a few lines that say what the document is, whether it holds, and who answers for it. Add the lines at the top of the document, each as a name, a colon and a value; what is missing stands under each document.',
   },
   {
     code: 'link-outside-site',
@@ -240,13 +289,6 @@ export const NOTE_KINDS: readonly NoteKind[] = [
     action: 'Describe it in Drive',
     instruction:
       "The site does not watch or listen to a recording: its page shows the recording's name and the description written in Drive, and that is all search and AI agents know of it. In Drive, right-click the file, choose File information → Details and fill in its description: what it shows, for whom, and the steps or topics in order. Rename it too if its name is what the recorder chose. The page changes on the next sync.",
-  },
-  {
-    code: 'document-near-duplicate',
-    title: 'Another document holds the same text',
-    action: 'Keep one, link to it',
-    instruction:
-      'This document and the one named share nearly all their text, or one holds the other whole, though their names differ. As one copy is edited the other goes out of date, and readers and AI agents find both and cannot tell which is right. Keep the text in one document, remove the other or replace its text with a link to the one you keep. If both must stay, make each say what only it covers.',
   },
   {
     code: 'document-stale',
@@ -344,6 +386,8 @@ export interface PublishedSizes {
   linksOnlyToArchives?: ReadonlySet<string>;
   /** Notes on company facts, by Google file ID (ADR-060). */
   companyFacts?: ReadonlyMap<string, readonly FactNote[]>;
+  /** What breaks the project's own rules, by Google file ID (ADR-061). */
+  contentRules?: ReadonlyMap<string, readonly RuleNote[]>;
 }
 
 /**
@@ -380,17 +424,28 @@ export interface ReviewLines {
   folders: ReadonlyMap<string, number>;
 }
 
+/** Another document a note is about, beside the one it is filed under. */
+interface NotedDocument {
+  id: string;
+  name: string;
+  folderPath: string[];
+  sourceUrl: string;
+  slug?: string;
+  detail?: string;
+}
+
 export interface ReportNote {
   id: string;
   name: string;
   folderPath: string[];
   type: string;
   sourceUrl: string;
-  lastEditedBy: string | null;
   /** The page on the site, when the item has one. */
   slug?: string;
   note: NoteCode;
   detail?: string;
+  /** The rest of a group of duplicates, which is one thing to fix. */
+  others?: NotedDocument[];
 }
 
 function compareText(left: string, right: string): number {
@@ -410,7 +465,6 @@ function noteFor(
     folderPath: folderLabels(selected),
     type: describeFileType(item.mimeType),
     sourceUrl: driveUrl(selected),
-    lastEditedBy: item.lastModifyingUser?.displayName ?? null,
     ...(slug ? { slug } : {}),
     note,
     ...(detail ? { detail } : {}),
@@ -486,6 +540,7 @@ export function createNotes(
   manifest: NotesManifest,
   sizes: PublishedSizes = {},
   review?: ReviewLines,
+  landingTitles: readonly string[] = [],
 ): ReportNote[] {
   const { images, documents, nearDuplicates, linksOnlyToArchives } = sizes;
   const itemsById = new Map<string, SelectedInventoryItem>(
@@ -548,68 +603,96 @@ export function createNotes(
     if (isMediaRecord(record) && !record.description) {
       notes.push(noteFor(selected, 'media-undescribed', record.stableSlug));
     }
-    const duplicates = nearDuplicates?.get(record.googleFileId);
-    if (duplicates && duplicates.length > 0) {
-      notes.push(
-        noteFor(
-          selected,
-          'document-near-duplicate',
-          record.stableSlug,
-          nearDuplicateDetail(duplicates, itemsById, manifest),
-        ),
-      );
-    }
     const stale = review
       ? staleDetail(record, selected, review, itemsById)
       : undefined;
     if (stale) {
       notes.push(noteFor(selected, 'document-stale', record.stableSlug, stale));
     }
-    for (const { code, detail } of sizes.companyFacts?.get(
-      record.googleFileId,
-    ) ?? []) {
+    for (const { code, detail } of [
+      ...(sizes.companyFacts?.get(record.googleFileId) ?? []),
+      ...(sizes.contentRules?.get(record.googleFileId) ?? []),
+    ]) {
       notes.push(noteFor(selected, code, record.stableSlug, detail));
     }
   }
 
-  /*
-   * Two names the site cannot tell apart are one page title and one address,
-   * whatever their case or punctuation says. A document kept beside its PDF
-   * or its recording is the same material in another format, not a copy
-   * (ADR-054).
-   */
-  const byFolderAndName = new Map<string, SelectedInventoryItem[]>();
-  for (const selected of selection.documents) {
-    if (!manifest.documents[selected.item.id]) {
-      continue;
+  const inOrder = (left: string, right: string) => {
+    const [a, b] = [itemsById.get(left), itemsById.get(right)];
+    // A targeted run selects one file: those it did not select come last.
+    return (
+      Number(b !== undefined) - Number(a !== undefined) ||
+      (a && b ? compareSelected(a, b) : 0) ||
+      compareText(left, right)
+    );
+  };
+  /** One note for a group, filed under its first document. */
+  const groupNote = (
+    code: NoteCode,
+    [first = '', ...rest]: readonly string[],
+    detailOf: (id: string) => string | undefined,
+  ) => {
+    const selected = itemsById.get(first);
+    if (!selected || !manifest.documents[first] || rest.length === 0) {
+      return;
     }
-    const key = [
-      selected.parentId ?? '',
-      selected.item.mimeType,
-      slugifySegment(documentName(selected.item)),
-    ].join('/');
-    byFolderAndName.set(key, [...(byFolderAndName.get(key) ?? []), selected]);
+    notes.push({
+      ...noteFor(selected, code, slugOf(first)),
+      others: rest.map((id) =>
+        notedDocument(id, itemsById.get(id), manifest, detailOf(id)),
+      ),
+    });
+  };
+
+  const nameOf = (id: string) =>
+    itemsById.get(id)?.item.name ?? manifest.documents[id]?.googleName ?? id;
+  const copies = duplicateGroups(nearDuplicates ?? new Map(), inOrder);
+  for (const group of copies) {
+    const relations = new Map(
+      (nearDuplicates?.get(group[0] ?? '') ?? []).map((duplicate) => [
+        duplicate.id,
+        duplicate,
+      ]),
+    );
+    const firstName = nameOf(group[0] ?? '');
+    groupNote('document-near-duplicate', group, (id) =>
+      relationText(relations.get(id), firstName),
+    );
   }
-  for (const group of byFolderAndName.values()) {
-    if (group.length < 2) {
+
+  /*
+   * Two names the site cannot tell apart are one title in search and in an
+   * assistant's answer, wherever the files are and whatever their case or
+   * punctuation says. A document kept beside its PDF or its recording is the
+   * same material in another format, not a copy (ADR-054), and every folder
+   * may open with a document of one name.
+   */
+  const landing = new Set(landingTitles.map(slugifySegment));
+  const byName = new Map<string, string[]>();
+  for (const { item, parentId } of selection.documents) {
+    if (!manifest.documents[item.id]) {
       continue;
     }
-    for (const selected of group) {
-      const others = group
-        .filter((other) => other !== selected)
-        .map(
-          (other) =>
-            `${quoted(other.item.name)} (${describeFileType(other.item.mimeType)})`,
-        )
-        .join(', ');
-      notes.push(
-        noteFor(
-          selected,
-          'duplicate-name',
-          slugOf(selected.item.id),
-          `Also in this folder: ${others}`,
-        ),
-      );
+    const name = slugifySegment(parseOrderedLabel(documentName(item)).label);
+    const key = [
+      landing.has(name) ? (parentId ?? '') : '',
+      item.mimeType,
+      name,
+    ].join('/');
+    byName.set(key, [...(byName.get(key) ?? []), item.id]);
+  }
+  const copyGroupOf = new Map(
+    copies.flatMap((group, index) => group.map((id) => [id, index] as const)),
+  );
+  for (const group of byName.values()) {
+    const [first = ''] = group;
+    const copied = copyGroupOf.get(first);
+    // Files with one text are named together already.
+    if (
+      copied === undefined ||
+      group.some((id) => copyGroupOf.get(id) !== copied)
+    ) {
+      groupNote('duplicate-name', [...group].sort(inOrder), () => undefined);
     }
   }
 
@@ -630,31 +713,87 @@ export function createNotes(
   );
 }
 
-/** The names of a document's near duplicates and how each relates to it. */
-function nearDuplicateDetail(
-  duplicates: readonly NearDuplicate[],
-  itemsById: ReadonlyMap<string, SelectedInventoryItem>,
-  manifest: NotesManifest,
+function compareSelected(
+  left: SelectedInventoryItem,
+  right: SelectedInventoryItem,
+): number {
+  return (
+    compareText(folderTrail(left), folderTrail(right)) ||
+    compareText(left.item.name, right.item.name)
+  );
+}
+
+/**
+ * Documents that share their text, each group once: every document with all
+ * those it reaches through a pair. A group opens with the document that
+ * pairs with the most others, so that what is said of each is said against
+ * the one they have in common.
+ */
+function duplicateGroups(
+  pairs: ReadonlyMap<string, readonly NearDuplicate[]>,
+  inOrder: (left: string, right: string) => number,
+): string[][] {
+  const seen = new Set<string>();
+  const groups: string[][] = [];
+  for (const id of [...pairs.keys()].sort(inOrder)) {
+    if (seen.has(id)) {
+      continue;
+    }
+    const group = [id];
+    seen.add(id);
+    // The list grows as it is read, until nothing new is reached.
+    for (const member of group) {
+      for (const { id: other } of pairs.get(member) ?? []) {
+        if (!seen.has(other)) {
+          seen.add(other);
+          group.push(other);
+        }
+      }
+    }
+    const paired = (member: string) => pairs.get(member)?.length ?? 0;
+    const sorted = group.sort(inOrder);
+    const first = sorted.reduce((best, member) =>
+      paired(member) > paired(best) ? member : best,
+    );
+    groups.push([first, ...sorted.filter((member) => member !== first)]);
+  }
+  return groups;
+}
+
+/** How a document relates to the one its group is filed under. */
+function relationText(
+  duplicate: NearDuplicate | undefined,
+  first: string,
 ): string {
-  const NAMED = 3;
-  const named = duplicates.slice(0, NAMED).map((duplicate) => {
-    // A targeted run selects one file; the manifest still names the rest.
-    const selected = itemsById.get(duplicate.id);
-    const name = `${quoted(
-      selected?.item.name ??
-        manifest.documents[duplicate.id]?.googleName ??
-        duplicate.id,
-    )}${selected ? ` in ${folderTrail(selected)}` : ''}`;
-    return duplicate.relation === 'inside'
-      ? `Its text is also in ${name}`
-      : duplicate.relation === 'holds'
-        ? `Holds the text of ${name}`
-        : `Nearly the same text as ${name} (${duplicate.similarPercent}% shared)`;
-  });
-  const more = duplicates.length - named.length;
-  return more > 0
-    ? `${named.join('; ')}; and ${plural(more, 'other document')}`
-    : named.join('; ');
+  switch (duplicate?.relation) {
+    case 'alike':
+      return `Nearly the same text: ${duplicate.similarPercent}% shared`;
+    case 'inside':
+      return `Holds the whole text of “${first}”`;
+    case 'holds':
+      return `Its whole text is in “${first}”`;
+    case undefined:
+      return 'Shares its text with another of these';
+  }
+}
+
+function notedDocument(
+  id: string,
+  selected: SelectedInventoryItem | undefined,
+  manifest: NotesManifest,
+  detail: string | undefined,
+): NotedDocument {
+  const slug = manifest.documents[id]?.stableSlug;
+  return {
+    id,
+    name: selected?.item.name ?? manifest.documents[id]?.googleName ?? id,
+    folderPath: selected ? folderLabels(selected) : [],
+    sourceUrl: selected
+      ? driveUrl(selected)
+      : `https://drive.google.com/open?id=${encodeURIComponent(id)}`,
+    ...(slug ? { slug } : {}),
+    ...(detail ? { detail } : {}),
+  };
 }
 
 /**
@@ -746,7 +885,6 @@ function issueNote(
     folderPath: [],
     type: 'Folder',
     sourceUrl: `https://drive.google.com/drive/folders/${encodeURIComponent(issue.itemId)}`,
-    lastEditedBy: null,
     note: code,
   };
 }

@@ -35,6 +35,15 @@ export type {
   AccessConfiguration,
   AccessRule,
 } from './access-configuration.js';
+export { NO_CONTENT_RULES } from './content-health-configuration.js';
+export type {
+  ContentHealthConfiguration,
+  DraftsRule,
+  HeaderField,
+  HeaderRule,
+  HeaderStatusRule,
+  TitleRule,
+} from './content-health-configuration.js';
 export { folderTrailText, ROOT_FOLDER_LABEL } from './folder-trail.js';
 export {
   CorpusStructureError,

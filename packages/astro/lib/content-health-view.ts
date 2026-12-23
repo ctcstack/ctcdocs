@@ -4,36 +4,34 @@
  *
  * The reports group what they find by what fixes it (ADR-024, ADR-028). This
  * module ranks those groups into priorities a reader works through in order,
- * and counts what the page leads with: how many files are in each state, and
- * where the work is. It is pure: the page passes in the reports it loaded.
+ * and counts what the page leads with: how many files are in each state. It
+ * is pure: the page passes in the reports it loaded.
  */
 import {
   sectionOf,
   whereOf,
+  type Drafts,
   type HealthDocument,
   type HealthIssue,
   type HealthReport,
   type HealthSeverity,
   type IgnoredFolder,
+  type NotedDocument,
   type ReportNote,
   type SyncState,
   type UnpublishedItem,
 } from './content-health-data.js';
 
-export type Priority =
-  'fix-now' | 'fix-next' | 'improve' | 'tidy-up' | 'proposal';
+export type Priority = 'fix-now' | 'fix-next' | 'improve' | 'tidy-up';
 
-/** The priorities that are work. A proposal is not required yet. */
-export type TaskPriority = Exclude<Priority, 'proposal'>;
-
-export const TASK_PRIORITIES: readonly TaskPriority[] = [
+export const PRIORITIES: readonly Priority[] = [
   'fix-now',
   'fix-next',
   'improve',
   'tidy-up',
 ];
 
-export interface PriorityLevel {
+interface PriorityLevel {
   id: Priority;
   label: string;
   lede: string;
@@ -42,7 +40,7 @@ export interface PriorityLevel {
 }
 
 /** In the order the page shows them, most urgent first. */
-export const PRIORITY_LEVELS: readonly PriorityLevel[] = [
+const PRIORITY_LEVELS: readonly PriorityLevel[] = [
   {
     id: 'fix-now',
     label: 'Fix now',
@@ -67,12 +65,6 @@ export const PRIORITY_LEVELS: readonly PriorityLevel[] = [
     lede: 'Names and order in Drive, which the site shows as they are. Fix them in passing.',
     clear: 'Nothing to tidy up.',
   },
-  {
-    id: 'proposal',
-    label: 'Proposed convention: one Title line',
-    lede: "Not required yet. Every document opens with its name as one line in the Title style, and uses Heading 1 to 3 for its sections. The site will take a document's title from that line once the convention is agreed.",
-    clear: 'Every document follows it.',
-  },
 ];
 
 /**
@@ -96,6 +88,13 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'image-removed': 'fix-now',
   'link-removed': 'fix-now',
   'code-block-unclosed': 'fix-now',
+  // What the project's own rules keep off its site (ADR-061).
+  'status-off-site': 'fix-now',
+  'bank-account': 'fix-now',
+  // Two copies drift apart, and agents answer from either (ADR-049).
+  'document-near-duplicate': 'fix-now',
+  // Two pages a search or an answer cannot tell apart.
+  'duplicate-name': 'fix-now',
   // Readers see an old company fact, or a key in braces (ADR-060).
   'facts-not-applied': 'fix-now',
   'fact-row-failed': 'fix-now',
@@ -117,13 +116,16 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'pdf-too-large': 'fix-next',
   // Readers see where the page stops, but not what comes after (ADR-046).
   'sheet-truncated': 'fix-next',
-  'duplicate-name': 'fix-next',
   'table-merge-removed': 'fix-next',
   'formatting-removed': 'fix-next',
   // AI agents read only its beginning (ADR-043).
   'document-over-agent-limit': 'fix-next',
-  // Two copies drift apart, and agents answer from either (ADR-049).
-  'document-near-duplicate': 'fix-next',
+  // The project's own rules for a document's header and title (ADR-061).
+  'status-review': 'fix-next',
+  'header-incomplete': 'fix-next',
+  'title-rule': 'fix-next',
+  // The page's title says it is a copy, which readers take it for.
+  'file-name-copy-of': 'fix-next',
   // Readers see a company fact the sheet does not give (ADR-060).
   'fact-no-value': 'fix-next',
   'fact-not-shown': 'fix-next',
@@ -147,7 +149,6 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'document-stale': 'improve',
 
   // Names and order, which the site shows as Drive has them.
-  'file-name-copy-of': 'tidy-up',
   'file-name-extension': 'tidy-up',
   'file-name-underscores': 'tidy-up',
   'file-name-spaces': 'tidy-up',
@@ -156,30 +157,16 @@ const PRIORITY_BY_CODE: Readonly<Record<string, Priority>> = {
   'ignored-folder-missing': 'tidy-up',
   // Drive shows editors an older value than the site does (ADR-060).
   'fact-link-text-differs': 'tidy-up',
-
-  'title-styled-as-heading-1': 'proposal',
-  'title-missing': 'proposal',
-  'title-not-first': 'proposal',
-  'title-style-on-section': 'proposal',
-};
-
-const PRIORITY_BY_SEVERITY: Readonly<Record<HealthSeverity, Priority>> = {
-  fix: 'fix-now',
-  convention: 'proposal',
-  note: 'improve',
 };
 
 /**
  * Where a code lands that a newer sync wrote and this page has not ranked:
  * visible, and not ahead of what has been.
  */
-const UNRANKED: TaskPriority = 'improve';
+const UNRANKED: Priority = 'improve';
 
 export function priorityOf(code: string, severity?: HealthSeverity): Priority {
-  return (
-    PRIORITY_BY_CODE[code] ??
-    (severity ? PRIORITY_BY_SEVERITY[severity] : UNRANKED)
-  );
+  return PRIORITY_BY_CODE[code] ?? (severity === 'fix' ? 'fix-now' : UNRANKED);
 }
 
 /**
@@ -203,11 +190,20 @@ export const RANKED_CODES: readonly string[] = [
   ...NOT_WORK,
 ];
 
-interface EntryBase {
-  /** The file in Drive the entry is about. */
+/** A file a task is about. */
+export interface HealthFile {
   fileId: string;
   section: string;
-  editor: string | null;
+  /**
+   * Who answers for it, `null` when its header names no one; absent for a
+   * file that has no header, such as a PDF or one not on the site.
+   */
+  owner?: string | null;
+}
+
+interface EntryBase extends HealthFile {
+  /** The rest of the files a group of duplicates names. */
+  others?: (HealthFile & { document: NotedDocument })[];
 }
 
 export type HealthEntry =
@@ -247,29 +243,23 @@ interface HealthTier {
   clear: ClearCheck[];
 }
 
-type PriorityCounts = Record<TaskPriority, number>;
-
-export interface BreakdownRow {
-  name: string;
-  counts: PriorityCounts;
-  total: number;
-}
+type PriorityCounts = Record<Priority, number>;
 
 export interface HealthView {
   tiers: HealthTier[];
   /**
    * Files in the published folders by their most urgent task, and how many
-   * have none. A proposal does not count against a file.
+   * have none.
    */
   files?: { total: number; byPriority: PriorityCounts; good: number };
   onSite?: { published: number; total: number };
-  convention?: { conforming: number; inspected: number };
-  /** Tasks by top-level section and by last editor, most urgent first. */
-  bySection: BreakdownRow[];
-  byEditor: BreakdownRow[];
+  /** Google Docs whose header names no one, when the project asks for it. */
+  owned?: { documents: number; withoutOwner: number };
   sections: string[];
-  editors: string[];
+  /** Everyone a task's document names as its owner. */
+  owners: string[];
   ignoredFolders: IgnoredFolder[];
+  drafts?: Drafts;
 }
 
 const byName = (left: string, right: string) => left.localeCompare(right, 'en');
@@ -281,7 +271,7 @@ const noCounts = (): PriorityCounts => ({
   'tidy-up': 0,
 });
 
-const RANK: Readonly<Record<TaskPriority, number>> = {
+const RANK: Readonly<Record<Priority, number>> = {
   'fix-now': 0,
   'fix-next': 1,
   improve: 2,
@@ -310,6 +300,17 @@ export function buildHealthView(
     (item) => !NOT_WORK.has(item.reason),
   );
   const notes = state?.notes ?? [];
+  const fileOf = (item: {
+    id: string;
+    folderPath: readonly string[];
+  }): HealthFile => {
+    const owner = state?.owners?.[item.id];
+    return {
+      fileId: item.id,
+      section: sectionOf(item),
+      ...(owner === undefined ? {} : { owner }),
+    };
+  };
 
   for (const reason of state?.reasons ?? []) {
     if (NOT_WORK.has(reason.code)) {
@@ -320,9 +321,7 @@ export function buildHealthView(
     const entries = items.map((item): HealthEntry => ({
       kind: 'unpublished',
       item,
-      fileId: item.id,
-      section: sectionOf(item),
-      editor: item.lastEditedBy,
+      ...fileOf(item),
     }));
     if (entries.length === 0) {
       clear.push({ code: reason.code, title: reason.title, priority });
@@ -342,6 +341,10 @@ export function buildHealthView(
   }
 
   for (const check of report?.checks ?? []) {
+    // A check of the convention ADR-061 retired, in an earlier report.
+    if (check.severity === 'convention') {
+      continue;
+    }
     const priority = priorityOf(check.code, check.severity);
     const entries = documents.flatMap((document): HealthEntry[] => {
       const issues = document.issues.filter(
@@ -354,9 +357,7 @@ export function buildHealthView(
               kind: 'issue',
               document,
               issues,
-              fileId: document.id,
-              section: sectionOf(document),
-              editor: document.lastEditedBy,
+              ...fileOf(document),
             },
           ];
     });
@@ -387,9 +388,15 @@ export function buildHealthView(
     const entries = items.map((note): HealthEntry => ({
       kind: 'note',
       note,
-      fileId: note.id,
-      section: sectionOf(note),
-      editor: note.lastEditedBy,
+      ...fileOf(note),
+      ...(note.others
+        ? {
+            others: note.others.map((document) => ({
+              ...fileOf(document),
+              document,
+            })),
+          }
+        : {}),
     }));
     if (entries.length === 0) {
       clear.push({ code: kind.code, title: kind.title, priority });
@@ -427,17 +434,14 @@ export function buildHealthView(
     };
   });
 
-  const work = groups.flatMap((group) =>
-    group.priority === 'proposal'
-      ? []
-      : group.entries.map((entry) => ({ entry, priority: group.priority })),
-  ) as Array<{ entry: HealthEntry; priority: TaskPriority }>;
-
-  const worst = new Map<string, TaskPriority>();
-  for (const { entry, priority } of work) {
-    const recorded = worst.get(entry.fileId);
-    if (recorded === undefined || RANK[priority] < RANK[recorded]) {
-      worst.set(entry.fileId, priority);
+  const allEntries = groups.flatMap((group) => group.entries);
+  const worst = new Map<string, Priority>();
+  for (const { entries, priority } of groups) {
+    for (const { fileId } of entries.flatMap(filesOf)) {
+      const recorded = worst.get(fileId);
+      if (recorded === undefined || RANK[priority] < RANK[recorded]) {
+        worst.set(fileId, priority);
+      }
     }
   }
   const byPriority = noCounts();
@@ -463,32 +467,9 @@ export function buildHealthView(
   const total =
     counted === undefined ? undefined : Math.max(counted, worst.size);
 
-  const breakdown = (keyOf: (entry: HealthEntry) => string | null) => {
-    const rows = new Map<string, PriorityCounts>();
-    for (const { entry, priority } of work) {
-      const key = keyOf(entry);
-      if (!key) continue;
-      const counts = rows.get(key) ?? noCounts();
-      counts[priority] += 1;
-      rows.set(key, counts);
-    }
-    return [...rows]
-      .map(([name, counts]): BreakdownRow => ({
-        name,
-        counts,
-        total: TASK_PRIORITIES.reduce((sum, key) => sum + counts[key], 0),
-      }))
-      .sort(
-        (left, right) =>
-          TASK_PRIORITIES.reduce(
-            (order, key) => order || right.counts[key] - left.counts[key],
-            0,
-          ) || byName(left.name, right.name),
-      );
-  };
-
-  const allEntries = groups.flatMap((group) => group.entries);
   const ignoredFolders = state?.ignoredFolders ?? [];
+  const files = allEntries.flatMap(filesOf);
+  const owners = Object.values(state?.owners ?? {});
 
   return {
     tiers,
@@ -498,27 +479,31 @@ export function buildHealthView(
     ...(state && published !== undefined && total !== undefined
       ? { onSite: { published, total } }
       : {}),
-    ...(report
+    ...(owners.length > 0
       ? {
-          convention: {
-            conforming: report.summary.conforming,
-            inspected: report.summary.inspected,
+          owned: {
+            documents: owners.length,
+            withoutOwner: owners.filter((owner) => owner === null).length,
           },
         }
       : {}),
-    bySection: breakdown((entry) => entry.section),
-    byEditor: breakdown((entry) => entry.editor),
     sections: [
       ...new Set([
-        ...allEntries.map((entry) => entry.section),
+        ...files.map((file) => file.section),
         ...ignoredFolders.map(sectionOf),
       ]),
     ].sort(byName),
-    editors: [
-      ...new Set(allEntries.flatMap((entry) => entry.editor ?? [])),
-    ].sort(byName),
+    owners: [...new Set(files.flatMap((file) => file.owner ?? []))].sort(
+      byName,
+    ),
     ignoredFolders,
+    ...(state?.drafts ? { drafts: state.drafts } : {}),
   };
+}
+
+/** Every file a task is about. */
+function filesOf(entry: HealthEntry): HealthFile[] {
+  return [entry, ...(entry.others ?? [])];
 }
 
 /** A letter typed in another alphabet than the rest of its line. */

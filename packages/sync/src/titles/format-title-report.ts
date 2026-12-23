@@ -30,9 +30,8 @@ export function formatTitleReport(
   const { summary } = report;
   const lines = [
     `Title report: ${summary.documents} documents, ${summary.inspected} inspected (${options.path})`,
-    `Following the proposed convention: ${summary.conforming} of ${summary.inspected}`,
   ];
-  for (const severity of ['fix', 'convention', 'note'] as const) {
+  for (const severity of ['fix', 'note'] as const) {
     const checks = report.checks.filter((check) => check.severity === severity);
     lines.push('', `${SEVERITY_LABELS[severity]}`);
     for (const check of checks) {
@@ -74,9 +73,7 @@ export function formatTitleReport(
       const issues = document.issues.filter(
         (issue) => issue.check === check.code,
       );
-      lines.push(
-        `  - ${document.name}${document.lastEditedBy ? ` (last edited by ${document.lastEditedBy})` : ''}`,
-      );
+      lines.push(`  - ${document.name}`);
       for (const issue of issues) {
         const quoted = issue.text
           ? `“${issue.text}”${issue.detail ? ` — ${issue.detail}` : ''}${issue.related ? ` — the title of “${issue.related.title}”` : ''}`

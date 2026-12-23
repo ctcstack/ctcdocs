@@ -107,13 +107,6 @@ export const driveItemSchema = z.object({
     .regex(/^[a-f0-9]{64}$/u)
     .optional(),
   /**
-   * Who last edited the file, by display name only: the content health page
-   * uses it to show each editor what is theirs to fix (ADR-024).
-   */
-  lastModifyingUser: z
-    .object({ displayName: z.string().optional() })
-    .optional(),
-  /**
    * What the file's editor wrote about it in Drive. A recording's page is
    * written from it (ADR-047).
    */

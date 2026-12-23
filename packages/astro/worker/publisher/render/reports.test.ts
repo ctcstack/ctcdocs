@@ -120,6 +120,8 @@ const configuration = (extra: Record<string, unknown> = {}) => {
   const rest = { ...fixture };
   delete rest.access;
   delete rest.insights;
+  // Its drafts are listed for admins alone, whom access rules name.
+  delete rest.contentHealth;
   return { ...rest, ...extra };
 };
 
@@ -239,8 +241,7 @@ describe('reportPages', () => {
         summary: {
           documents: 0,
           inspected: 0,
-          conforming: 0,
-          severity: { fix: 0, convention: 0, note: 0 },
+          severity: { fix: 0, note: 0 },
           checks: {},
         },
         documents: [],

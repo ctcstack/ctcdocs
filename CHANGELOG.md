@@ -2,6 +2,51 @@
 
 All three packages share a version and are released together.
 
+## 0.38.0
+
+### Added
+
+- **Content health checks a project's own rules (ADR-061).** The new optional
+  setting `contentHealth` in `site.config.json` states the header lines a
+  document opens with, the statuses that keep it off the site or ask for a
+  review, how a title starts, whether a bank account number may stand on a
+  page, and the folder drafts wait in. A rule a project does not state is not
+  checked. See
+  [Rules for documents](docs/CONFIGURATION.md#rules-for-documents).
+- **The header links admins to content health.** On a phone the link is in
+  the account's menu.
+- **Tasks filter by owner**, as the document's header names them, and the page
+  counts the Google Docs that name none.
+- The page lists the files that wait in the drafts folder, the oldest first.
+
+### Changed
+
+- **Copies are one task under Fix now.** Documents with the same text, or
+  files of one format with one name, are one entry that names them all. Names
+  are compared across the whole site, not within a folder.
+- A name that starts with "Copy of" moves from Tidy up to Fix next.
+
+### Removed
+
+- The proposed convention of one Title line, with its four checks, and "Where
+  the work is".
+- Who last edited a file: Drive is no longer asked for it, and the reports,
+  the job summary and the page no longer name anyone from it. The filter's
+  address changes from `?editor=` to `?owner=`.
+
+### Upgrading
+
+- **No new secret and no migration.** Add `contentHealth` when the project has
+  rules to check. A Git project's first sync rewrites its two reports.
+- **`pnpm audit` reports three new high advisories** in packages a project
+  installs through the platform and Astro, and the project gate stops a
+  deploy until each is settled in the project's `pnpm-workspace.yaml`.
+  `es-toolkit` (GHSA-mc5p-3gj7-h877) needs an override, `'es-toolkit@<1.53.1':
+1.53.2`. `domutils` (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr) has no fix
+  that Cheerio 1.2.0 and svgo 4.1.0 can take: until they do, name both under
+  `auditConfig.ignoreGhsas`. The first costs time on a document with tens of
+  thousands of tables, and nothing calls the function of the second.
+
 ## 0.37.1
 
 ### Fixed

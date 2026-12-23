@@ -907,13 +907,19 @@ test('the content health page links each issue to its document', async ({
   const [section] = sections;
   await page.getByLabel('Section', { exact: true }).selectOption(section ?? '');
   await expect(page).toHaveURL(/[?&]section=/u);
+  // A group of duplicates is one task, shown for any of its files.
   const tasks = page.locator('content-health [data-group] li');
   const visible = tasks.filter({ visible: true });
   const expand = page.getByRole('button', { name: 'Expand all' });
   if (await expand.isVisible()) await expand.click();
   await expect(visible.first()).toBeVisible();
   for (const item of await visible.all()) {
-    await expect(item).toHaveAttribute('data-section', section ?? '');
+    const sectionsOf = await item.evaluate((task) =>
+      [task, ...task.querySelectorAll('[data-file]')].map((file) =>
+        file.getAttribute('data-section'),
+      ),
+    );
+    expect(sectionsOf).toContain(section ?? '');
   }
 
   // Every count on the page follows the filter: each priority's count is the
@@ -952,7 +958,7 @@ test('the content health page ranks what it found, most urgent first', async ({
     'Fix next',
     'Improve',
     'Tidy up',
-    'Proposed convention: one Title line',
+    ...(unpublished?.drafts ? [unpublished.drafts.label] : []),
     ...(folderAccessFindingCount() > 0 ? ['Folder access'] : []),
     ...((unpublished?.ignoredFolders ?? 0) > 0 ? ['Left out on purpose'] : []),
   ]);
@@ -966,6 +972,95 @@ test('the content health page ranks what it found, most urgent first', async ({
   const id = (await folded.first().getAttribute('id')) ?? '';
   await page.goto(`/content-health/#${id}`);
   await expect(page.locator(`details[id="${id}"]`)).toHaveAttribute('open', '');
+});
+
+test('the content health page narrows to one owner, and to documents without one', async ({
+  page,
+}) => {
+  const owners = unpublishedReport()?.owners;
+  test.skip(!owners, 'The project asks for no owner.');
+  const values = Object.values(owners ?? {});
+  const without = values.filter((owner) => owner === null).length;
+
+  await page.goto('/content-health/');
+  const overview = page.locator('content-health .health-overview');
+  await expect(overview).toContainText(
+    without === 0 ? 'Every Google Doc names its owner.' : 'no owner.',
+  );
+  test.skip(without === 0, 'Every document names its owner.');
+
+  await page.getByLabel('Owner', { exact: true }).selectOption('No owner');
+  await expect(page).toHaveURL(/[?&]owner=none/u);
+  await expect(page.locator('content-health [data-status]')).toContainText(
+    'without an owner',
+  );
+  // Each document without one is asked for its header, and nothing that
+  // belongs to no owner stays.
+  await expect(
+    page.locator('[id="notes-header-incomplete"] li:not([hidden])'),
+  ).toHaveCount(without);
+  await expect(page.locator('content-health #drafts')).toBeHidden();
+
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).not.toHaveURL(/owner=/u);
+});
+
+test('the content health page lists the drafts that wait', async ({ page }) => {
+  const drafts = unpublishedReport()?.drafts;
+  test.skip(!drafts?.found, 'The project names no drafts folder.');
+
+  await page.goto('/content-health/');
+  const rows = page.locator('content-health #drafts li');
+  await expect(rows).toHaveCount(drafts?.files.length ?? 0);
+  for (const file of drafts?.files ?? []) {
+    await expect(
+      rows.filter({ has: page.locator(`a[href="${file.sourceUrl}"]`) }),
+    ).toContainText(file.name);
+  }
+});
+
+test('the header leads an admin to content health, and no one else', async ({
+  page,
+}) => {
+  test.skip(
+    siteConfiguration.deployment.environments.production.visibility !==
+      'private',
+    'A public deployment has no admins.',
+  );
+  let admin = false;
+  await page.route(`**${ACCESS_READER_ROUTE}`, (route) =>
+    route.fulfill({ json: { email: 'jane.doe@example.com', admin } }),
+  );
+  const header = page.locator('header');
+  const account = header.getByRole('button', {
+    name: 'Account: jane.doe@example.com',
+  });
+  // Hidden links have no role, so this is the one a reader can follow.
+  const link = header.getByRole('link', { name: 'Content health' });
+
+  await page.goto('/');
+  await account.click();
+  await expect(page.locator('#kb-account')).toBeVisible();
+  await expect(link).toHaveCount(0);
+
+  admin = true;
+  await page.evaluate(() => {
+    sessionStorage.clear();
+  });
+  await page.goto(`/${anyDocument().slug}/`);
+  await expect(link).toBeVisible();
+  for (const theme of ['light', 'dark'] as const) {
+    await chooseTheme(page, theme);
+    await expectNoAccessibilityViolations(page, ['header']);
+  }
+
+  // A phone's header has no room for it: there it is in the account's menu.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(link).toHaveCount(0);
+  await account.click();
+  await expect(link).toHaveCount(1);
+  await link.click();
+  await expect(page).toHaveURL(/\/content-health\/$/u);
 });
 
 test('the content health page names every check and note it has findings for', async ({

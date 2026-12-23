@@ -89,6 +89,10 @@ export const generatedSidebar = [
         ]
       },
       {
+        "label": "Contacts",
+        "slug": "reference/contacts"
+      },
+      {
         "label": "Decision log",
         "slug": "reference/decision-log"
       },

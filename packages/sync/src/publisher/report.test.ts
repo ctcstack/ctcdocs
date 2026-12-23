@@ -13,8 +13,53 @@ import {
 import { readPage, storeSyncReport } from './report.js';
 
 const ORIGINS = SETTINGS.siteOrigins;
+const { rules: RULES } = SETTINGS.contentHealth;
 
 describe('storeSyncReport', () => {
+  it('checks the project’s rules, and carries owners and drafts', () => {
+    const { store: manifest } = firstPublish(BASE);
+    const rules = {
+      header: { fields: [{ name: 'Owner' }], owner: 'Owner' },
+      bankAccounts: true,
+    };
+    const drafts = { label: 'Drafts', found: true, files: [] };
+    const report = storeSyncReport({
+      generatedAt: '2026-12-03T10:00:00.000Z',
+      previous: manifest,
+      manifest,
+      listed: select(BASE),
+      plan: planFromStore({ ...common(BASE), manifest, missing: [] }),
+      exported: 0,
+      pages: new Map([
+        ['doc-a', readPage('Owner: Kim\n', ORIGINS, rules)],
+        [
+          'doc-b',
+          readPage('Pay to DE89 3704 0044 0532 0130 00.\n', ORIGINS, rules),
+        ],
+      ]),
+      imageBytes: new Map(),
+      settings: {
+        ...SETTINGS,
+        contentHealth: { rules, landingTitles: ['Overview'] },
+      },
+      drafts,
+    });
+
+    expect(report.owners).toEqual({ 'doc-a': 'Kim', 'doc-b': null });
+    expect(report.drafts).toEqual(drafts);
+    expect(
+      report.notes
+        .filter(({ note }) =>
+          ['bank-account', 'header-incomplete'].includes(note),
+        )
+        .map(({ id, note }) => [id, note]),
+    ).toEqual([
+      ['doc-b', 'bank-account'],
+      ['doc-b', 'header-incomplete'],
+    ]);
+    expect(JSON.stringify(report)).not.toContain('3704');
+  });
+
   it('reads a store manifest’s missing parts, waiting readers and removals as the sync does', () => {
     const previous = firstPublish(BASE).store;
     const { 'doc-a': alpha, 'doc-b': beta } = previous.documents;
@@ -154,14 +199,15 @@ describe('storeSyncReport', () => {
       }),
       exported: 0,
       pages: new Map([
-        ['doc-a', readPage(`${shared}\n`, ORIGINS)],
-        ['doc-b', readPage(`${shared}\n`, ORIGINS)],
+        ['doc-a', readPage(`${shared}\n`, ORIGINS, RULES)],
+        ['doc-b', readPage(`${shared}\n`, ORIGINS, RULES)],
         [
           'doc-c',
           readPage(
             'Download [the templates](https://drive.google.com/file/d/zip-1/view)' +
               ' beside [Alpha](https://docs.google.com/document/d/doc-a/edit).\n',
             ORIGINS,
+            RULES,
           ),
         ],
       ]),
@@ -174,12 +220,11 @@ describe('storeSyncReport', () => {
       'doc-a document-long',
       'doc-a document-near-duplicate',
       'doc-a summary-missing',
-      'doc-b document-near-duplicate',
       'doc-b document-stale',
       'doc-b summary-missing',
       'doc-c image-large',
     ]);
-    expect(report.summary.notes).toBe(7);
+    expect(report.summary.notes).toBe(6);
     expect(report.documentLengths).toMatchObject({
       largeDocumentCharacters: SETTINGS.notes.largeDocumentCharacters,
       fetchCharacters: SETTINGS.notes.fetchCharacters,

@@ -4,7 +4,10 @@
   [ADR-039](039-open-a-folder-only-to-the-google-groups-its-rule-names.md), under which
   the page is read by admins only and lists folders without a rule; and by
   [ADR-045](045-an-access-review-page-shows-admins-who-may-read-each-folder.md), under which the access review page uses the
-  status colors too
+  status colors too. Revised 2026-12-23 by
+  [ADR-061](061-content-health-checks-a-projects-own-rules-for-its-documents.md):
+  the fifth level and "Where the work is" are gone, copies are under Fix now,
+  and an owner filter replaces the last editor's
 - Date: 2026-10-01
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-024 and ADR-028 in part: how the content health page is laid
@@ -34,27 +37,26 @@ is one action. What was missing is an order between the groups.
 ## Decision
 
 **Every group has a priority, and the page is ordered by it.** There are
-four, and a fifth that is not work yet:
+four:
 
 - **Fix now**: a reader runs into a mistake, or a document cannot reach the
   site. A heading in two alphabets, another document's title, an empty
   document; a document held back by its name, its size, its download setting
   or its content; an image shown with the part cropped away, an image or link
-  conversion left out, an unclosed code block.
+  conversion left out, an unclosed code block; documents with one text or one
+  name; what the project's own rules keep off its site (ADR-061).
 - **Fix next**: content that is in Drive and not on the site, or that a
   reader may misread. Word files, presentations, archives, images, diagrams,
   spreadsheets, video, other files and shortcuts; PDFs the site cannot read
-  or serve; two files with one name; merged cells split, formatting left out.
+  or serve; merged cells split, formatting left out; a name that starts with
+  "Copy of"; a header or a title that breaks the project's rule (ADR-061).
 - **Improve**: easier to find and to understand, for people, search and AI
   agents. Alt text, a summary, a smaller image, a link to a page instead of a
   Drive file, a link to a heading, a PDF only partly searchable, heading
   levels and repeated headings, a second landing document.
 - **Tidy up**: names and order in Drive, which the site shows as they are.
-  "Copy of", extensions, underscores, extra spaces, order numbers used twice
+  Extensions, underscores, extra spaces, order numbers used twice
   or not read, an ignored folder that is gone.
-- **Proposed convention**: the Title-line checks of ADR-024. They are shown
-  last, with how many documents follow the convention, and do not count
-  against a file.
 
 The ranking is made in the site package, once, by code, because a reason or a
 note has no severity and a check's severity says what kind of finding it is,
@@ -67,15 +69,14 @@ code has no rank of its own.
 The figure is the number of files in the most urgent state any file is in,
 "3 files to fix now", with a link to them. One line says how many files are
 on the site and when the sync ran. The bar divides every file in the published
-folders by its most urgent task. Then "Where the work is": tasks by top-level
-section and by last editor, a bar per row on one scale, with the tasks to fix
-now and all tasks as labelled numbers, the most urgent first. Choosing a row
-filters the page to it. It is folded on a phone and on a filtered view.
+folders by its most urgent task. One more line says how many Google Docs name
+no owner, where the project asks for one.
 
 **Files and tasks are counted apart, and named apart.** The overview counts
 files, each once, by its worst task, and names them by state — "Need a fix
 now", "Need a fix next", "Only improvements", "Only tidying", "All good" — never
-by a priority's label. A priority counts tasks: one file in one group, and the
+by a priority's label. A priority counts tasks: one file in one group, or one
+set of copies, whose files the bar counts each, and the
 toolbar says how many tasks there are in how many files. A file with alt text
 missing and an underscore in its name is one file under "Only improvements" and
 two tasks on the page.
@@ -96,18 +97,17 @@ which is shown as it is when it does not match.
 clear, folded, and a priority with no tasks says so in green.
 
 **Filters narrow every task list, and the address keeps them.** Section and
-last editor filter every list and task count below the overview, in a toolbar
+owner filter every list and task count below the overview, in a toolbar
 that stays at the top on a wide screen, with a chip per priority to jump to.
 The overview says it is the whole knowledge base and stays so. The choice is
 written to the query string, and a filtered view offers to copy its link, so a
-lead can send each editor theirs. Such a link opens on the tasks, and a list of
+lead can send each owner theirs. Such a link opens on the tasks, and a list of
 15 or fewer opens its groups.
 
 **Status colors are allowed on this page.** ADR-011 keeps color to the brand
 accent so that it carries meaning; here it carries the most important meaning
 the page has. The hues come from Starlight's aside palette, which it sets per
-theme, read as `--kb-*` tokens in the adapter: red, amber, blue, grey, purple,
-green. The lower a priority, the quieter its hue, mixed toward grey, so red
+theme, read as `--kb-*` tokens in the adapter: red, amber, blue, grey, green. The lower a priority, the quieter its hue, mixed toward grey, so red
 draws the eye however many tasks the others hold; each mark keeps at least
 3:1 against the page in both themes. A hue marks a dot, a bar, an icon, a rule
 or a badge, and never text, which stays in ink; every hue comes with an icon
@@ -157,5 +157,3 @@ the short action on each check, which older readers ignore.
 - Progress over time: the page shows one sync. A trend needs the counts of
   earlier syncs kept somewhere the build can read, written only when they
   change so a sync over unchanged input still changes nothing.
-- An owner per section or document. The last editor stands in for one, and in
-  a Shared Drive it is a weak stand-in.

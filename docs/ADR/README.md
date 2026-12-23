@@ -117,5 +117,7 @@ Rejected
   ADR-041, in a store project that takes its access from Drive.
 - ADR-060: company facts are kept in one sheet and filled in at publish.
   Amends ADR-024, ADR-044, ADR-046 and ADR-053, in a store project.
+- ADR-061: content health checks a project's own rules for its documents.
+  Amends ADR-024, ADR-037, ADR-049 and ADR-054.
 
 Create a new ADR by copying `000-template.md`.

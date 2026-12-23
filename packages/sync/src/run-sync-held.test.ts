@@ -180,7 +180,6 @@ describe('documents held back', () => {
         status: 'not-published',
         reason: 'export-too-large',
         sourceUrl: 'https://drive.google.com/open?id=doc-huge',
-        lastEditedBy: null,
       },
     ]);
     const manifest = await readJson<SyncManifest>(

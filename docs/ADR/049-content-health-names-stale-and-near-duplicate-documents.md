@@ -1,6 +1,9 @@
 # ADR-049: Content health names stale and near-duplicate documents
 
-- Status: Accepted; amended by [ADR-054](054-content-health-leaves-alone-files-kept-on-purpose.md)
+- Status: Accepted; amended by [ADR-054](054-content-health-leaves-alone-files-kept-on-purpose.md).
+  Revised 2026-12-23 by
+  [ADR-061](061-content-health-checks-a-projects-own-rules-for-its-documents.md):
+  copies are under Fix now, one note for each group
 - Date: 2026-10-11
 - Owners: CTCDocs maintainers
 - Supersedes: none
@@ -36,7 +39,7 @@ the manifest.
 
 **Two notes join the catalog.**
 
-- **`document-near-duplicate`, under Fix next.** The sync compares the text
+- **`document-near-duplicate`, under Fix now.** The sync compares the text
   of every published document with every other. A document's text is its
   words and link targets, read from its Markdown with the parser the sync
   already uses, and from the HTML it keeps for a table Markdown cannot hold
@@ -48,9 +51,10 @@ the manifest.
   - at least 95% of the shorter one's shingles are in the other.
 
   A document of fewer than 50 shingles is too short to judge and is left out.
-  Each document gets one note naming the others, at most three by name: "nearly
-  the same text as" with the share in common, "its text is also in", or "holds
-  the text of". The action: keep the text in one document and link to it.
+  Documents that share their text, directly or through another, get one note
+  together. It is filed under the one that pairs with the most others and
+  names every other with what it shares: "nearly the same text" with the
+  share in common, or which of the two holds the other whole. The action: keep the text in one document and link to it.
 
 - **`document-stale`, under Improve.** A document Drive last saw edited longer
   ago than the line it is held to is noted with the day of that edit. Months
@@ -80,8 +84,8 @@ changes.
 
 - Editors see copies that `duplicate-name` cannot, with the documents named,
   before readers and assistants find two answers.
-- Old documents reach their owners as a review, filtered by section and last
-  editor like every other note.
+- Old documents reach their owners as a review, filtered by section and owner
+  like every other note.
 - No model, no service, no new identity: both notes are deterministic
   measurements of the run's own output.
 

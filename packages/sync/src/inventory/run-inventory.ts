@@ -1,6 +1,7 @@
 import type { SyncConfiguration } from '../config.js';
 import type { GoogleAccessTokenProvider } from '../google/auth.js';
 import type { SyncContext } from '../project-context.js';
+import { type Drafts, listDrafts } from '../generation/drafts.js';
 import { GoogleDriveClient } from '../google/drive-client.js';
 import { findNameScriptIssues } from '../name-scripts.js';
 import { findNavigationOrderIssues } from '../navigation-order.js';
@@ -17,6 +18,8 @@ import {
 export interface InventoryRunResult {
   selection: InventorySelection;
   report: InventoryReport;
+  /** What waits in the project's drafts folder, when it names one. */
+  drafts?: Drafts;
 }
 
 export interface InventoryRunDependencies {
@@ -86,5 +89,10 @@ export async function runInventory(
     configuration.GOOGLE_IGNORED_FOLDER_IDS,
   );
 
-  return { selection, report };
+  const { drafts } = context.site.contentHealth;
+  return {
+    selection,
+    report,
+    ...(drafts ? { drafts: listDrafts(items, drafts) } : {}),
+  };
 }

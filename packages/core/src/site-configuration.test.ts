@@ -646,6 +646,27 @@ describe('parseSiteConfiguration', () => {
     expect(fetchCharacterLimit(parsed.mcp)).toBe(100_000);
   });
 
+  it('lists drafts only where access rules keep the page to admins', () => {
+    const raw: Record<string, unknown> = {
+      ...validConfiguration(),
+      signIn: { workspaceDomains: ['example.com'] },
+      contentHealth: {
+        bankAccounts: true,
+        drafts: { folder: 'folder-drafts', label: 'Drafts' },
+      },
+    };
+    expect(() => parseSiteConfiguration(raw)).toThrow(
+      /contentHealth\.drafts needs access/u,
+    );
+    raw.access = { admins: ['admins@example.com'], rules: [] };
+    expect(parseSiteConfiguration(raw).contentHealth.drafts?.label).toBe(
+      'Drafts',
+    );
+    delete raw.access;
+    raw.contentHealth = { bankAccounts: true };
+    expect(parseSiteConfiguration(raw).contentHealth.bankAccounts).toBe(true);
+  });
+
   it('records what is asked only beside the MCP server, for a bounded time', () => {
     const raw: Record<string, unknown> = {
       ...validConfiguration(),

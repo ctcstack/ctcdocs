@@ -22,7 +22,6 @@ import {
 const document = (
   id: string,
   folderPath: string[],
-  lastEditedBy: string | null,
   checks: string[],
 ): HealthDocument => ({
   id,
@@ -30,7 +29,6 @@ const document = (
   name: `Name ${id}`,
   title: `Title ${id}`,
   folderPath,
-  lastEditedBy,
   source: null,
   issues: checks.map((check) => ({ check })),
 });
@@ -67,17 +65,17 @@ const report: HealthReport = {
   summary: {
     documents: 3,
     inspected: 3,
-    conforming: 1,
     severity: { fix: 1, convention: 2, note: 1 },
     checks: {},
   },
   documents: [
-    document('a', ['Handbook', 'Onboarding'], 'Avery', [
-      'empty-document',
-      'title-missing',
-    ]),
-    document('b', ['Runbooks'], 'Robin', ['file-name-underscores']),
-    document('c', [], null, ['title-missing']),
+    document(
+      'a',
+      ['Handbook', 'Onboarding'],
+      ['empty-document', 'title-missing'],
+    ),
+    document('b', ['Runbooks'], ['file-name-underscores']),
+    document('c', [], ['title-missing']),
   ],
 };
 
@@ -93,7 +91,6 @@ const unpublishedItem = (
   status,
   reason,
   sourceUrl: `https://drive.google.com/file/d/${id}/view`,
-  lastEditedBy: 'Robin',
 });
 
 const state: SyncState = {
@@ -152,7 +149,6 @@ const state: SyncState = {
       folderPath: ['Runbooks'],
       type: 'Google Doc',
       sourceUrl: 'https://docs.google.com/document/d/b/edit',
-      lastEditedBy: 'Robin',
       slug: 'docs/b',
       note: 'image-undescribed',
     },
@@ -162,7 +158,6 @@ const state: SyncState = {
       folderPath: [],
       type: 'Google Doc',
       sourceUrl: 'https://docs.google.com/document/d/c/edit',
-      lastEditedBy: null,
       slug: 'docs/c',
       note: 'a-note-from-a-newer-sync',
     },
@@ -209,7 +204,6 @@ describe('content health priorities', () => {
 
   it('ranks an unknown check by its severity, and anything else as an improvement', () => {
     expect(priorityOf('a-new-fix', 'fix')).toBe('fix-now');
-    expect(priorityOf('a-new-convention', 'convention')).toBe('proposal');
     expect(priorityOf('a-new-note')).toBe('improve');
   });
 
@@ -263,7 +257,6 @@ describe('content health view', () => {
         2,
       ],
       ['tidy-up', ['check-file-name-underscores'], 1],
-      ['proposal', ['check-title-missing'], 2],
     ]);
   });
 
@@ -310,7 +303,7 @@ describe('content health view', () => {
     expect(underscores).not.toHaveProperty('action');
   });
 
-  it('counts files by their most urgent task, and a proposal against none', () => {
+  it('counts files by their most urgent task', () => {
     // Published: 4 Google Docs and a PDF; the Word file is not on the site,
     // and the incomplete PDF already counts among the published.
     expect(view.files).toEqual({
@@ -319,37 +312,92 @@ describe('content health view', () => {
       good: 1,
     });
     expect(view.onSite).toEqual({ published: 5, total: 6 });
-    expect(view.convention).toEqual({ conforming: 1, inspected: 3 });
   });
 
-  it('breaks the work down by section and editor, most urgent first', () => {
-    expect(view.bySection).toEqual([
-      {
-        name: 'Handbook',
-        counts: { 'fix-now': 1, 'fix-next': 0, improve: 0, 'tidy-up': 0 },
-        total: 1,
-      },
-      {
-        name: 'Runbooks',
-        counts: { 'fix-now': 0, 'fix-next': 2, improve: 1, 'tidy-up': 1 },
-        total: 4,
-      },
-      {
-        name: 'General',
-        counts: { 'fix-now': 0, 'fix-next': 0, improve: 1, 'tidy-up': 0 },
-        total: 1,
-      },
+  it('leaves out the convention an earlier version checked, which no project took up', () => {
+    const codes = view.tiers.flatMap((entry) => [
+      ...entry.groups.map((group) => group.code),
+      ...entry.clear.map((check) => check.code),
     ]);
-    expect(view.byEditor.map((row) => [row.name, row.total])).toEqual([
-      ['Avery', 1],
-      ['Robin', 4],
-    ]);
+    expect(codes).not.toContain('title-missing');
   });
 
-  it('offers every section and editor as a filter', () => {
+  it('offers every section as a filter, and no owner a project does not ask for', () => {
     expect(view.sections).toEqual(['General', 'Handbook', 'Old', 'Runbooks']);
-    expect(view.editors).toEqual(['Avery', 'Robin']);
+    expect(view.owners).toEqual([]);
+    expect(view.owned).toBeUndefined();
     expect(view.ignoredFolders).toHaveLength(1);
+    expect(tier(view, 'fix-now')?.groups[0]?.entries[0]).not.toHaveProperty(
+      'owner',
+    );
+  });
+
+  it('files each task under who answers for its document', () => {
+    const owned = buildHealthView(report, {
+      ...state,
+      owners: { a: 'Kim', b: null, c: 'Alex', d: null },
+    });
+
+    // Everyone with a task is a choice; the count is of every document.
+    expect(owned.owners).toEqual(['Alex', 'Kim']);
+    expect(owned.owned).toEqual({ documents: 4, withoutOwner: 2 });
+    const owners = owned.tiers.flatMap((entry) =>
+      entry.groups.flatMap((group) =>
+        group.entries.map((item) => [item.fileId, item.owner]),
+      ),
+    );
+    expect(owners).toEqual([
+      ['a', 'Kim'],
+      // A PDF and a Word file have no header to name one in.
+      ['p', undefined],
+      ['w', undefined],
+      ['b', null],
+      ['c', 'Alex'],
+      ['b', null],
+    ]);
+  });
+
+  it('counts a group of duplicates as one task, and each of its files', () => {
+    const duplicates = buildHealthView(undefined, {
+      ...state,
+      owners: { x: 'Kim', y: null },
+      reasons: [],
+      unpublished: [],
+      noteKinds: [
+        {
+          code: 'document-near-duplicate',
+          title: 'Documents hold the same text',
+          action: 'Keep one, link to it',
+          instruction: 'Keep one.',
+        },
+      ],
+      notes: [
+        {
+          id: 'x',
+          name: 'Plan',
+          folderPath: ['Handbook'],
+          type: 'Google Docs',
+          sourceUrl: 'https://docs.google.com/document/d/x/edit',
+          note: 'document-near-duplicate',
+          others: [
+            {
+              id: 'y',
+              name: 'Plan again',
+              folderPath: ['Sales'],
+              sourceUrl: 'https://docs.google.com/document/d/y/edit',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(tier(duplicates, 'fix-now')?.tasks).toBe(1);
+    expect(duplicates.files?.byPriority['fix-now']).toBe(2);
+    expect(duplicates.sections).toEqual(['Handbook', 'Old', 'Sales']);
+    expect(tier(duplicates, 'fix-now')?.groups[0]?.entries[0]).toMatchObject({
+      owner: 'Kim',
+      others: [{ fileId: 'y', section: 'Sales', owner: null }],
+    });
   });
 
   it('reads either report alone, and neither', () => {
@@ -358,7 +406,6 @@ describe('content health view', () => {
     expect(titlesOnly.onSite).toBeUndefined();
 
     const syncOnly = buildHealthView(undefined, state);
-    expect(syncOnly.convention).toBeUndefined();
     expect(syncOnly.files?.good).toBe(6 - 4);
 
     const none = buildHealthView(undefined, undefined);

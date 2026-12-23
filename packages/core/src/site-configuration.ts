@@ -20,6 +20,10 @@ import {
   parseAccessConfiguration,
   type AccessConfiguration,
 } from './access-configuration.js';
+import {
+  parseContentHealthConfiguration,
+  type ContentHealthConfiguration,
+} from './content-health-configuration.js';
 import { PROJECT_LAYOUT } from './project-layout.js';
 
 export interface BrandConfiguration {
@@ -436,6 +440,8 @@ export interface SiteConfiguration {
   readonly home: HomeConfiguration;
   readonly navigation: NavigationConfiguration;
   readonly sync: SyncConfigurationDefaults;
+  /** The project's own rules, which content health checks (ADR-061). */
+  readonly contentHealth: ContentHealthConfiguration;
 }
 
 export class SiteConfigurationError extends Error {
@@ -1241,6 +1247,18 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
     }
   }
 
+  const contentHealth = parseContentHealthConfiguration(
+    root.contentHealth,
+    fail,
+  );
+  /*
+   * Without access rules everyone who may open the site opens the content
+   * health page, and the names of drafts are not theirs to read.
+   */
+  if (contentHealth.drafts && !access) {
+    fail('contentHealth.drafts', 'needs access: only admins read the list');
+  }
+
   let facts: SiteConfiguration['facts'];
   if (root.facts !== undefined) {
     const source = record(root.facts, 'facts');
@@ -1459,6 +1477,7 @@ export function parseSiteConfiguration(input: unknown): SiteConfiguration {
       ),
       staleFolders: optionalStaleFolders(syncSource.staleFolders),
     },
+    contentHealth,
   };
 }
 

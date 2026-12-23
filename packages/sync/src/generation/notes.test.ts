@@ -287,35 +287,86 @@ describe('createNotes', () => {
     ]);
   });
 
-  it('notes files in one folder the site cannot tell apart', () => {
+  it('notes files the site cannot tell apart once, wherever they are', () => {
     const notes = createNotes(
       corpus([
-        item('doc', 'Plan', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
+        item('sales', 'Sales', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
+        item('doc', '01 - Plan', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
         item('copy', 'plan!', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
+        item('far', 'Plan', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'sales'),
         item('other', 'Other', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
+        item('held', 'Other', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'sales'),
       ]),
       manifestOf([
         record('doc', 'team/plan'),
         record('copy', 'team/plan--123abc'),
+        record('far', 'sales/plan'),
+        // One of its name is not on the site, so readers see one page.
         record('other', 'team/other'),
       ]),
     );
 
+    expect(notes).toEqual([
+      expect.objectContaining({
+        note: 'duplicate-name',
+        id: 'far',
+        slug: 'sales/plan',
+        others: [
+          expect.objectContaining({ id: 'doc', slug: 'team/plan' }),
+          expect.objectContaining({
+            id: 'copy',
+            name: 'plan!',
+            folderPath: ['Team'],
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('lets every folder open with a landing document of one name', () => {
+    const documents = [
+      item('sales', 'Sales', GOOGLE_DRIVE_FOLDER_MIME_TYPE, 'root'),
+      item('one', 'Overview', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
+      item('two', '00 - Overview', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'sales'),
+    ];
+    const published = [
+      record('one', 'team/overview'),
+      record('two', 'sales/overview'),
+    ];
+    const noted = (items: DriveItem[], records: SyncedDocumentRecord[]) =>
+      createNotes(corpus(items), manifestOf(records), {}, undefined, [
+        'Overview',
+      ]).map((note) => [note.id, note.others?.map(({ id }) => id)]);
+
+    expect(noted(documents, published)).toEqual([]);
+    // Two in one folder are still two pages of one name.
     expect(
-      notes.map((note) => [note.note, note.name, note.slug, note.detail]),
-    ).toEqual([
-      [
-        'duplicate-name',
-        'Plan',
-        'team/plan',
-        'Also in this folder: “plan!” (Google Docs)',
-      ],
-      [
-        'duplicate-name',
-        'plan!',
-        'team/plan--123abc',
-        'Also in this folder: “Plan” (Google Docs)',
-      ],
+      noted(
+        [
+          ...documents,
+          item('again', 'Overview', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team'),
+        ],
+        [...published, record('again', 'team/overview--123abc')],
+      ),
+    ).toEqual([['again', ['one']]]);
+  });
+
+  it('says what breaks the project’s own rules beside the other notes', () => {
+    const notes = createNotes(
+      corpus([item('doc', 'Plan', GOOGLE_DRIVE_DOCUMENT_MIME_TYPE, 'team')]),
+      manifestOf([record('doc', 'team/plan')]),
+      {
+        contentRules: new Map([
+          ['doc', [{ code: 'status-off-site', detail: 'Status: Draft' }]],
+        ]),
+      },
+    );
+    expect(notes).toEqual([
+      expect.objectContaining({
+        note: 'status-off-site',
+        detail: 'Status: Draft',
+        slug: 'team/plan',
+      }),
     ]);
   });
 
@@ -389,28 +440,58 @@ describe('createNotes', () => {
       },
     );
 
-    expect(notes.map((note) => [note.name, note.note, note.detail])).toEqual([
+    expect(
+      notes.map((note) => [
+        note.note,
+        note.name,
+        note.others?.map(({ name, detail }) => [name, detail]),
+      ]),
+    ).toEqual([
       [
+        'document-near-duplicate',
         'Checklist',
-        'document-near-duplicate',
-        'Nearly the same text as “Setup checklist” in Team (96% shared)',
+        [['Setup checklist', 'Nearly the same text: 96% shared']],
       ],
       [
+        'document-near-duplicate',
         'Handbook',
-        'document-near-duplicate',
-        'Holds the text of “Policy” in Team',
-      ],
-      [
-        'Policy',
-        'document-near-duplicate',
-        'Its text is also in “Handbook” in Team',
-      ],
-      [
-        'Setup checklist',
-        'document-near-duplicate',
-        'Nearly the same text as “Checklist” in Team (96% shared)',
+        [['Policy', 'Its whole text is in “Handbook”']],
       ],
     ]);
+  });
+
+  it('names copies of one text together, under the one the rest pair with', () => {
+    const alike = (id: string) =>
+      ({ id, similarPercent: 90, relation: 'alike' }) as const;
+    const names = ['a', 'b', 'c', 'd'];
+    const nearDuplicates = new Map([
+      ['a', [alike('c')]],
+      ['b', [alike('c')]],
+      ['c', [alike('a'), alike('b')]],
+    ]);
+    const notes = createNotes(
+      corpus(
+        names.map((id) =>
+          // Two share a name too, and are named together already.
+          item(
+            id,
+            id === 'b' ? 'a' : id,
+            GOOGLE_DRIVE_DOCUMENT_MIME_TYPE,
+            'team',
+          ),
+        ),
+      ),
+      manifestOf(names.map((id) => record(id, `team/${id}`))),
+      { nearDuplicates },
+    );
+
+    expect(
+      notes.map((note) => [
+        note.note,
+        note.id,
+        note.others?.map(({ id }) => id),
+      ]),
+    ).toEqual([['document-near-duplicate', 'c', ['a', 'b']]]);
   });
 
   it.each([
@@ -476,8 +557,20 @@ describe('createNotes', () => {
         ]),
       },
     );
-    expect(notes.map((note) => note.detail)).toEqual([
-      'Nearly the same text as “Checklist” (97% shared)',
+    expect(notes).toEqual([
+      expect.objectContaining({
+        id: 'copy',
+        others: [
+          {
+            id: 'first',
+            name: 'Checklist',
+            folderPath: [],
+            slug: 'team/checklist',
+            sourceUrl: 'https://drive.google.com/open?id=first',
+            detail: 'Nearly the same text: 97% shared',
+          },
+        ],
+      }),
     ]);
   });
 

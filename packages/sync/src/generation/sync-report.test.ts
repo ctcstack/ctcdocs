@@ -25,7 +25,6 @@ describe('recordedHeldDocuments', () => {
       status: 'out-of-date',
       reason: 'export-too-large',
       sourceUrl: 'https://docs.google.com/document/d/held/edit',
-      lastEditedBy: null,
     });
     // A note kind 0.12.0 wrote and this version no longer knows.
     report.noteKinds.push({
@@ -40,7 +39,6 @@ describe('recordedHeldDocuments', () => {
       folderPath: ['Team'],
       type: 'Google Docs',
       sourceUrl: 'https://docs.google.com/document/d/held/edit',
-      lastEditedBy: null,
       note: 'image-cropped',
       detail: '1 image',
     });
@@ -72,7 +70,6 @@ describe('recordedHeldDocuments', () => {
         status: 'not-published',
         reason: 'media-file',
         sourceUrl: 'https://drive.google.com/file/d/old-video/view',
-        lastEditedBy: null,
       },
       {
         id: 'held',
@@ -83,7 +80,6 @@ describe('recordedHeldDocuments', () => {
         status: 'out-of-date',
         reason: 'export-too-large',
         sourceUrl: 'https://docs.google.com/document/d/held/edit',
-        lastEditedBy: null,
       },
     );
 
