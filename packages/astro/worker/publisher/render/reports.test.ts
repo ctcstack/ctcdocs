@@ -120,6 +120,8 @@ const configuration = (extra: Record<string, unknown> = {}) => {
   const rest = { ...fixture };
   delete rest.access;
   delete rest.insights;
+  // Its drafts are listed for admins alone, whom access rules name.
+  delete rest.contentHealth;
   return { ...rest, ...extra };
 };
 

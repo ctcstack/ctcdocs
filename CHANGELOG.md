@@ -13,8 +13,8 @@ All three packages share a version and are released together.
   page, and the folder drafts wait in. A rule a project does not state is not
   checked. See
   [Rules for documents](docs/CONFIGURATION.md#rules-for-documents).
-- **The header links to content health** for those who may open it. On a
-  phone the link is in the account's menu.
+- **The header links admins to content health.** On a phone the link is in
+  the account's menu.
 - **Tasks filter by owner**, as the document's header names them, and the page
   counts the Google Docs that name none.
 - The page lists the files that wait in the drafts folder, the oldest first.

@@ -12,7 +12,7 @@ import {
 } from '../google/drive-types.js';
 import { describeFileType, driveUrl, folderLabels } from './unpublished.js';
 
-export interface DraftFile {
+interface DraftFile {
   id: string;
   name: string;
   /** Display labels of the folders between the drafts folder and the file. */
@@ -43,7 +43,9 @@ export function listDrafts(
   for (const item of items) {
     const parent = item.parents[0];
     if (parent !== undefined) {
-      childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), item]);
+      const children = childrenOf.get(parent);
+      if (children) children.push(item);
+      else childrenOf.set(parent, [item]);
     }
   }
   const root = items.find(

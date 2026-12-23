@@ -31,7 +31,7 @@ export const PRIORITIES: readonly Priority[] = [
   'tidy-up',
 ];
 
-export interface PriorityLevel {
+interface PriorityLevel {
   id: Priority;
   label: string;
   lede: string;
@@ -40,7 +40,7 @@ export interface PriorityLevel {
 }
 
 /** In the order the page shows them, most urgent first. */
-export const PRIORITY_LEVELS: readonly PriorityLevel[] = [
+const PRIORITY_LEVELS: readonly PriorityLevel[] = [
   {
     id: 'fix-now',
     label: 'Fix now',
@@ -502,7 +502,7 @@ export function buildHealthView(
 }
 
 /** Every file a task is about. */
-export function filesOf(entry: HealthEntry): HealthFile[] {
+function filesOf(entry: HealthEntry): HealthFile[] {
   return [entry, ...(entry.others ?? [])];
 }
 

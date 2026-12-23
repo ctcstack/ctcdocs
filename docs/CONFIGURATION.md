@@ -552,7 +552,7 @@ than reaching a deployment:
   without a colon; its `owner` and `status.field` must be among them, and a
   status it lists must be one that field may have, in one of the two lists;
 - `contentHealth.titles` needs its labels, and `contentHealth.drafts` a Drive
-  folder ID and a label;
+  folder ID, a label, and a project with `access`;
 - no required value may be empty.
 
 ### Changing `sync.generatedBy`
@@ -704,11 +704,13 @@ Every part is optional, and a rule that is not stated is not checked:
   `avoid` lists words a title leaves out. A title in
   `navigation.landingDocumentTitles` needs no label.
 - **`bankAccounts`**: `true` lists a page that holds an IBAN under Fix now.
-  The page says how many, never the number.
+  The page says how many, never the number. A number filled in from the
+  [company facts](#company-facts) is there on purpose and is not listed.
 - **`drafts`**: the Drive folder drafts wait in, and what to call it. It is in
   the same Shared Drive, outside the published folders. The page lists the
-  files below it, the oldest first. Admins see their names whatever Drive
-  opens to them; the site reads no text of theirs.
+  files below it, the oldest first. It needs `access`: without access rules
+  every reader opens the page. Admins see the names whatever Drive opens to
+  them; the site reads no text of a draft.
 
 A changed rule shows after the next sync, or, in the store mode, after the
 publisher is deployed and has run. Nothing is exported again.

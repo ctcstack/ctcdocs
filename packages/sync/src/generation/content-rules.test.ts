@@ -114,6 +114,9 @@ describe('what a title breaks', () => {
     ['Policy — ', /Should start “Policy — …”/u],
     ['Policy — Time off 2026', /Has a date: “2026”/u],
     ['Policy — Time off, 12.03.2026', /Has a date: “12\.03\.2026”/u],
+    ['Policy — Time off, 1.3.2026', /Has a date: “1\.3\.2026”/u],
+    ['Policy — Time off, 12.03.26', /Has a date: “12\.03\.26”/u],
+    ['Policy — Time off, 1/3/26', /Has a date: “1\/3\/26”/u],
     ['Guide — Setup for example client', /Names “Example Client”/u],
     ['Guide — Setup (EN)', /Names “\(EN\)”/u],
     ['Copy of Guide — Setup', /Starts with “Copy of”/u],
@@ -125,13 +128,29 @@ describe('what a title breaks', () => {
     expect(problems('Guide — Release 1.2 of 20 items, form 120265')).toEqual(
       [],
     );
+    expect(problems('Guide — Release 1.2.34')).toEqual([]);
+  });
+
+  it('takes labels and words with any mark in them as they are written', () => {
+    const rule: TitleRule = {
+      labels: ['Follow-up', 'Q&A', 'A/B (test)'],
+      separator: '|',
+      dates: true,
+      avoid: ['Acme-West', 'C++'],
+    };
+    for (const label of rule.labels) {
+      expect(titleProblems(`${label} | Pricing`, rule)).toEqual([]);
+    }
+    expect(titleProblems('Q&A | Acme-West in C++', rule)).toEqual([
+      'Names “Acme-West”, “C++”',
+    ]);
   });
 });
 
 describe('the notes on a project’s rules', () => {
   const document = (title: string, googleDoc = true) => ({ title, googleDoc });
-  const page = (markdown: string) =>
-    readRuledPage(parseMarkdown(markdown), RULES);
+  const page = (markdown: string, rules = RULES) =>
+    readRuledPage(parseMarkdown(markdown), rules);
   const full = (status: string) =>
     `Type: Policy\n\nStatus: ${status}\n\nOwner: Kim\n\nLast reviewed: 2026-05-01\n`;
   const noted = (
@@ -145,7 +164,7 @@ describe('the notes on a project’s rules', () => {
         rules,
         landingTitles: ['Overview'],
         documents: new Map([['doc', document(title, googleDoc)]]),
-        pages: new Map([['doc', page(markdown)]]),
+        pages: new Map([['doc', page(markdown, rules)]]),
       }).get('doc') ?? []
     ).map(({ code, detail }) => [code, detail]);
 
@@ -163,6 +182,23 @@ describe('the notes on a project’s rules', () => {
     ]);
     expect(noted('Policy — A', full('draft for approval'))).toEqual([
       ['status-off-site', 'Status: draft for approval'],
+    ]);
+  });
+
+  it('reads a value after a mark, and one written with a hyphen', () => {
+    const rules: ContentHealthConfiguration = {
+      header: {
+        fields: [{ name: 'Sign-off', values: ['On-hold', 'Done'] }],
+        status: { field: 'Sign-off', offSite: ['On-hold'], review: [] },
+      },
+      bankAccounts: false,
+    };
+    expect(noted('A', 'Sign-off: 🟠 On-hold\n', rules)).toEqual([
+      ['status-off-site', 'Sign-off: 🟠 On-hold'],
+    ]);
+    expect(noted('A', 'Sign-off: ✅ Done\n', rules)).toEqual([]);
+    expect(noted('A', 'Sign-off: Not done\n', rules)).toEqual([
+      ['header-incomplete', 'Sign-off is “Not done”, not one of On-hold, Done'],
     ]);
   });
 
@@ -214,7 +250,7 @@ describe('the notes on a project’s rules', () => {
         'Copy of notes 2026',
         'Status: Draft\n\nPay to DE89 3704 0044 0532 0130 00.\n',
         { bankAccounts: false },
-      ).filter(([code]) => code !== 'bank-account'),
+      ),
     ).toEqual([]);
     expect(
       readRuledPage(parseMarkdown('Pay to DE89 3704 0044 0532 0130 00.\n'), {

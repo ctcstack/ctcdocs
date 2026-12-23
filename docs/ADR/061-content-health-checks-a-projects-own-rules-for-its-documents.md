@@ -77,13 +77,15 @@ name.
 
 **The page lists what waits in the drafts folder**, with its folder and the
 day it was created, the oldest first. The names come from the listing of the
-Shared Drive a run already has. No draft is exported or read.
+Shared Drive a run already has. No draft is exported or read. The setting is
+refused without access rules, under which only admins open the page: anywhere
+else, and on a public site above all, every reader would see the names.
 
 **The proposed title convention is gone**, with its four checks, its counts
 and its place on the page. "Where the work is", the tasks by section and by
 last editor, is gone too: the filters answer the same question.
 
-**The header links to the page, for those it opens for.** The Worker's answer
+**The header links admins to the page.** The Worker's answer
 to the header's request for the reader's address also says whether the
 admins' pages open for them, and the link stays hidden until it does. On a
 phone the link is in the account's menu. Hiding it protects nothing; the

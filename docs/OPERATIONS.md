@@ -292,8 +292,9 @@ the listing like any other document. See
 Every sync writes `data/title-report.json`
 ([ADR-023](ADR/023-title-report.md)), and the site publishes what it found at
 `/content-health/` ([ADR-024](ADR/024-content-health-page.md)). It is not in
-the sidebar or in search: the header links to it for those who may open it,
-which are the admins where access rules or Drive decide who reads.
+the sidebar or in search: the header links admins to it. A site without access
+rules has no admins and lets every reader open the page; send editors its
+address there.
 
 The page is ordered by priority
 ([ADR-037](ADR/037-rank-the-content-health-page-by-priority.md)). It opens on

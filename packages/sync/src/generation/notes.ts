@@ -425,7 +425,7 @@ export interface ReviewLines {
 }
 
 /** Another document a note is about, beside the one it is filed under. */
-export interface NotedDocument {
+interface NotedDocument {
   id: string;
   name: string;
   folderPath: string[];

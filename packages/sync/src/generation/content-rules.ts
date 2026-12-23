@@ -51,8 +51,9 @@ const shortened = (value: string) => {
     : value;
 };
 const quoted = (value: string) => `“${value}”`;
+/** A hyphen stays as it is: with the `u` flag, escaping one is an error. */
 const escaped = (value: string) =>
-  value.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&');
+  value.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&');
 
 /** A pattern that is not part of a longer word, in any alphabet. */
 const word = (pattern: string) =>
@@ -163,6 +164,12 @@ export function readRuledPage(
   };
 }
 
+/** Whether a text opens with an entry, whatever mark stands before it. */
+function opensWith(value: string, entry: string): boolean {
+  const at = word(escaped(entry)).exec(value)?.index;
+  return at !== undefined && !/[\p{L}\p{N}]/u.test(value.slice(0, at));
+}
+
 /**
  * The listed value a header line starts with, whatever its case, and
  * whatever an editor added after it: `Draft (checked in May)` is a draft.
@@ -175,7 +182,7 @@ function listedValue(
 ): string | undefined {
   return [...listed]
     .sort((left, right) => right.length - left.length)
-    .find((entry) => word(escaped(entry)).exec(value)?.index === 0);
+    .find((entry) => opensWith(value, entry));
 }
 
 /** Values that stand for no one yet. */
@@ -190,13 +197,13 @@ const NOBODY: ReadonlySet<string> = new Set([
 ]);
 
 /** Who answers for a document, from its header; `null` when it names no one. */
-export function documentOwner(
+function documentOwner(
   header: DocumentHeader | undefined,
   rule: HeaderRule,
 ): string | null {
   const owner = rule.owner === undefined ? undefined : header?.get(rule.owner);
   return owner && /\p{L}/u.test(owner) && !NOBODY.has(folded(owner))
-    ? owner
+    ? shortened(owner)
     : null;
 }
 
@@ -252,9 +259,19 @@ function headerNotes(header: DocumentHeader, rule: HeaderRule): RuleNote[] {
   return notes;
 }
 
-/** A day written in digits, or a year from 1990 to 2049. */
+/**
+ * A day written in digits, or a year from 1990 to 2049. A year of two digits
+ * makes a day only with two for the day and the month, or between slashes:
+ * `1.2.34` is a version.
+ */
 const DATE = word(
-  '\\d{4}[./-]\\d{1,2}[./-]\\d{1,2}|\\d{1,2}[./-]\\d{1,2}[./-]\\d{2}(?:\\d{2})?|199\\d|20[0-4]\\d',
+  [
+    '\\d{4}[./-]\\d{1,2}[./-]\\d{1,2}',
+    '\\d{1,2}[./-]\\d{1,2}[./-]\\d{4}',
+    '\\d{2}[.-]\\d{2}[.-]\\d{2}',
+    '\\d{1,2}/\\d{1,2}/\\d{2}',
+    '199\\d|20[0-4]\\d',
+  ].join('|'),
 );
 /** Google's prefix for a copied file. */
 const COPY_OF = /^copy of\s/iu;

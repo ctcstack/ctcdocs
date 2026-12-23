@@ -69,9 +69,8 @@ shows the instruction. For each document it links to its page on the site and
 to Google Docs, at the paragraph when there is one, and shows its section, its
 owner and the line concerned. Two filters, section and owner, narrow the list
 in the browser. Without script, the whole list stays visible. The page is not
-in the sidebar or the search index; the header links to it for those it opens
-for. Before a sync writes a report in this shape, the page says so and lists
-nothing.
+in the sidebar or the search index; the header links admins to it. Before
+a sync writes a report in this shape, the page says so and lists nothing.
 
 **The job summary gets counts and a link.** After a sync, the workflow's job
 summary lists each check with the number of documents that fail it, and links
