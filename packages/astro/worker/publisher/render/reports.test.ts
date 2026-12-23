@@ -239,8 +239,7 @@ describe('reportPages', () => {
         summary: {
           documents: 0,
           inspected: 0,
-          conforming: 0,
-          severity: { fix: 0, convention: 0, note: 0 },
+          severity: { fix: 0, note: 0 },
           checks: {},
         },
         documents: [],

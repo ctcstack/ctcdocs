@@ -17,6 +17,7 @@ export const generatedRedirects = {
   "/d/b970ca/": "/start-here/",
   "/d/bf7106/": "/reference/archive/",
   "/d/c13592/": "/handbook/welcome-to-the-team/",
+  "/d/c69249/": "/reference/contacts/",
   "/d/d252ed/": "/reference/screenshots/",
   "/d/dbb1dc/": "/reference/guides/style-guide/",
   "/d/e0a0b3/": "/reference/guides/",

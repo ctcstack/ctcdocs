@@ -14,7 +14,7 @@ import { parseOrderedLabel } from '../ordered-label.js';
 import { comparable } from './comparable-text.js';
 import {
   CHECKS,
-  looksLikeSection,
+  RETIRED_CHECK_CODES,
   type Check,
   type CheckCode,
   type CheckSeverity,
@@ -74,8 +74,6 @@ interface TitleReportDocument {
   title: string;
   /** Display labels of the folders above the document. */
   folderPath: string[];
-  /** Display name of whoever last edited the document in Drive. */
-  lastEditedBy: string | null;
   /** `null` until the document is next exported. */
   source: SourceTitleFacts | null;
   /** Whether a leading Heading 1 equal to the title was dropped as a copy. */
@@ -101,7 +99,6 @@ export interface TitleReportInput {
   name: string;
   title: string;
   folderPath: readonly string[];
-  lastEditedBy: string | null;
   source: SourceTitleFacts | null;
   removedTitleHeading: boolean | null;
 }
@@ -136,7 +133,7 @@ const MATCHES = [
   'different',
   'none',
 ] as const satisfies readonly TitleMatch[];
-const SEVERITIES: readonly CheckSeverity[] = ['fix', 'convention', 'note'];
+const SEVERITIES: readonly CheckSeverity[] = ['fix', 'note'];
 
 function words(value: string): Set<string> {
   return new Set(comparable(value).split(' ').filter(Boolean));
@@ -297,43 +294,6 @@ function findIssues(
 
     if (source.firstBlocks.length === 0) {
       issues.push({ check: 'empty-document' });
-    } else {
-      const [firstTitle, ...otherTitles] = source.titles;
-      const realTitle =
-        firstTitle && !looksLikeSection(firstTitle.text)
-          ? firstTitle
-          : undefined;
-      const heading1Title =
-        source.titleCount === 0 &&
-        source.candidate?.style === 'heading-1' &&
-        source.candidate.blockIndex === 0 &&
-        source.heading1Count === 1 &&
-        !looksLikeSection(source.candidate.text)
-          ? source.candidate
-          : undefined;
-
-      if (heading1Title) {
-        issues.push({
-          check: 'title-styled-as-heading-1',
-          text: heading1Title.text,
-          ...withHeadingId(heading1Title.headingId),
-        });
-      } else if (!realTitle) {
-        issues.push({ check: 'title-missing' });
-      } else if (realTitle.blockIndex > 0) {
-        issues.push({
-          check: 'title-not-first',
-          text: realTitle.text,
-          ...withHeadingId(realTitle.headingId),
-        });
-      }
-      for (const title of realTitle ? otherTitles : source.titles) {
-        issues.push({
-          check: 'title-style-on-section',
-          text: title.text,
-          ...withHeadingId(title.headingId),
-        });
-      }
     }
   }
 
@@ -375,13 +335,6 @@ function summarize(documents: readonly TitleReportDocument[]) {
   return {
     documents: documents.length,
     inspected: inspected.length,
-    /** Inspected documents that already follow the proposed convention. */
-    conforming: inspected.filter(
-      (document) =>
-        !document.issues.some(
-          (issue) => severityOf.get(issue.check) === 'convention',
-        ),
-    ).length,
     /** Documents with at least one issue of each severity. */
     severity: Object.fromEntries(
       SEVERITIES.map((severity) => [
@@ -450,7 +403,6 @@ export function createTitleReport(
         name: input.name,
         title: input.title,
         folderPath: [...input.folderPath],
-        lastEditedBy: input.lastEditedBy,
         source: input.source,
         removedTitleHeading: input.removedTitleHeading,
         match: classified.match,
@@ -513,10 +465,14 @@ const sourceTitleFactsSchema = z.object({
   ),
 });
 
-const checkCodes = CHECKS.map((check) => check.code) as [
-  CheckCode,
-  ...CheckCode[],
-];
+/*
+ * A report an earlier version wrote may name a check since retired; it stays
+ * readable until the next sync writes a new one.
+ */
+const checkCodes = [
+  ...CHECKS.map((check) => check.code),
+  ...RETIRED_CHECK_CODES,
+] as unknown as [CheckCode, ...CheckCode[]];
 
 export const titleReportSchema = z.object({
   schemaVersion: z.literal(2),
@@ -538,7 +494,6 @@ export const titleReportSchema = z.object({
       name: z.string(),
       title: z.string(),
       folderPath: z.array(z.string()),
-      lastEditedBy: z.string().nullable(),
       source: sourceTitleFactsSchema.nullable(),
       removedTitleHeading: z.boolean().nullable(),
       match: z.enum(MATCHES).nullable(),
@@ -570,7 +525,6 @@ export interface RecordedFacts {
   /** The shape the facts were recorded in, even one no longer read. */
   sourceVersion: number | null;
   removedTitleHeading: boolean | null;
-  lastEditedBy: string | null;
 }
 
 /**
@@ -631,10 +585,6 @@ export function recordedTitleFacts(
       removedTitleHeading:
         typeof document.removedTitleHeading === 'boolean'
           ? document.removedTitleHeading
-          : null,
-      lastEditedBy:
-        typeof document.lastEditedBy === 'string'
-          ? document.lastEditedBy
           : null,
     });
   }

@@ -25,6 +25,7 @@ import {
   buildInventorySelection,
   createInventoryReport,
   createSyncContext,
+  listDrafts,
   parseSyncConfiguration,
   runBasicMarkdownSync,
   StaticGoogleAccessTokenProvider,
@@ -44,6 +45,9 @@ import {
 
 const projectRoot = fileURLToPath(new URL('./project/', import.meta.url));
 
+const site = loadSiteConfiguration(projectRoot);
+const { drafts } = site.contentHealth;
+
 function inventory(driveItems: readonly DriveItem[]): InventoryRunResult {
   const selection = buildInventorySelection(
     [...driveItems],
@@ -54,6 +58,7 @@ function inventory(driveItems: readonly DriveItem[]): InventoryRunResult {
   return {
     selection,
     report: createInventoryReport(selection, DRIVE_ID, [IGNORED_FOLDER_ID]),
+    ...(drafts ? { drafts: listDrafts(driveItems, drafts) } : {}),
   };
 }
 
@@ -79,7 +84,6 @@ for (const generatedPath of [
   });
 }
 
-const site = loadSiteConfiguration(projectRoot);
 const context = createSyncContext(projectRoot, site);
 const configuration = parseSyncConfiguration(
   {

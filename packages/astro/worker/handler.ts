@@ -1133,12 +1133,16 @@ async function route(
     );
   }
   if (url.pathname === READER_ROUTE) {
-    // The header's account menu: a person's own address, and nothing else.
+    // The header: a person's own address, and whether the admins' pages, such
+    // as content health, open for them. It decides nothing: they do.
     if (reader.kind !== 'person') {
       return noStore(new Response('Forbidden', { status: 403 }));
     }
     return noStore(
-      Response.json({ email: (await sessionEmail(gate, request)) ?? null }),
+      Response.json({
+        email: (await sessionEmail(gate, request)) ?? null,
+        admin: mayRead(map, reader, ADMINS_CLASS, stale),
+      }),
     );
   }
   if (url.pathname === PUBLISHER_STATUS_ROUTE && context.publisherStatus) {

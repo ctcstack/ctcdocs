@@ -1,0 +1,246 @@
+import type {
+  ContentHealthConfiguration,
+  TitleRule,
+} from '@ctcstack/ctcdocs-core';
+import { describe, expect, it } from 'vitest';
+
+import { parseMarkdown } from '../markdown/parse-markdown.js';
+import {
+  contentRuleNotes,
+  documentOwners,
+  readHeader,
+  readRuledPage,
+  titleProblems,
+} from './content-rules.js';
+
+const FIELDS = [
+  { name: 'Type', values: ['Policy', 'Guide'] },
+  { name: 'Status', values: ['Draft', 'Active', 'Needs Review', 'Archived'] },
+  { name: 'Owner' },
+  { name: 'Last reviewed' },
+];
+const TITLES: TitleRule = {
+  labels: ['Policy', 'Guide', 'How to', 'Overview'],
+  separator: '—',
+  dates: false,
+  avoid: ['Example Client', '(EN)'],
+};
+const RULES: ContentHealthConfiguration = {
+  header: {
+    fields: FIELDS,
+    owner: 'Owner',
+    status: {
+      field: 'Status',
+      offSite: ['Draft', 'Archived'],
+      review: ['Needs Review'],
+    },
+  },
+  titles: TITLES,
+  bankAccounts: true,
+};
+
+const header = (markdown: string) =>
+  Object.fromEntries(readHeader(markdown, FIELDS));
+
+describe('the header a document opens with', () => {
+  const whole = {
+    Type: 'Policy',
+    Status: 'Active',
+    Owner: 'Team lead (Kim)',
+    'Last reviewed': '2026-05-01',
+  };
+
+  it.each<[string, string]>([
+    [
+      'a paragraph for each line, its name bold',
+      '**Type:** Policy\n\n**Status:** Active\n\n**Owner**: Team lead (Kim)\n\n**Last reviewed:** 2026-05-01\n',
+    ],
+    [
+      'one paragraph with line breaks, after a title',
+      '# Leave policy\n\nType: Policy\\\nStatus: Active\\\nOwner: Team lead (Kim)\\\nLast reviewed: 2026-05-01\n',
+    ],
+    [
+      'one line',
+      'Type: Policy · Status: Active · Owner: Team lead (Kim) | Last reviewed: 2026-05-01\n',
+    ],
+    [
+      'one line whose breaks Google’s export lost',
+      '**Type:** Policy**Status:** Active**Owner:** Team lead (Kim)**Last reviewed: 2026-05-01**\n',
+    ],
+    [
+      'a list',
+      '- Type: Policy\n- STATUS: Active\n- Owner: Team lead (Kim)\n- Last reviewed: 2026-05-01\n',
+    ],
+    [
+      'a table',
+      '| Type | Policy |\n| --- | --- |\n| Status: | Active |\n| Owner | Team lead (Kim) |\n| Last reviewed | 2026-05-01 |\n',
+    ],
+  ])('is read from %s', (_case, markdown) => {
+    expect(header(markdown)).toEqual(whole);
+  });
+
+  it('is not a sentence that uses the same words', () => {
+    expect(
+      header('The process owner: whoever opened it.\n\nCo-owner: Kim\n'),
+    ).toEqual({});
+  });
+
+  it('is not text far below the opening', () => {
+    expect(header(`${'Text.\n\n'.repeat(12)}Status: Draft\n`)).toEqual({});
+  });
+
+  it('keeps the first of a line written twice, and an empty one', () => {
+    expect(header('Status: Active\n\nOwner:\n\nStatus: Draft\n')).toEqual({
+      Status: 'Active',
+      Owner: '',
+    });
+  });
+});
+
+describe('what a title breaks', () => {
+  const problems = (title: string) => titleProblems(title, TITLES);
+
+  it('passes a label, the separator and a subject', () => {
+    expect(problems('Policy — Time off')).toEqual([]);
+    expect(problems('How to — Pay a supplier')).toEqual([]);
+  });
+
+  it.each<[string, RegExp]>([
+    ['Time off', /Does not start with a label/u],
+    ['Policymaking — Time off', /Does not start with a label/u],
+    ['Policy - Time off', /Should start “Policy — …”/u],
+    ['Policy: Time off', /Should start “Policy — …”/u],
+    ['policy — Time off', /Should start “Policy — …”/u],
+    ['Policy — ', /Should start “Policy — …”/u],
+    ['Policy — Time off 2026', /Has a date: “2026”/u],
+    ['Policy — Time off, 12.03.2026', /Has a date: “12\.03\.2026”/u],
+    ['Guide — Setup for example client', /Names “Example Client”/u],
+    ['Guide — Setup (EN)', /Names “\(EN\)”/u],
+    ['Copy of Guide — Setup', /Starts with “Copy of”/u],
+  ])('%s', (title, message) => {
+    expect(problems(title)).toEqual([expect.stringMatching(message)]);
+  });
+
+  it('takes no version, amount or longer number for a date', () => {
+    expect(problems('Guide — Release 1.2 of 20 items, form 120265')).toEqual(
+      [],
+    );
+  });
+});
+
+describe('the notes on a project’s rules', () => {
+  const document = (title: string, googleDoc = true) => ({ title, googleDoc });
+  const page = (markdown: string) =>
+    readRuledPage(parseMarkdown(markdown), RULES);
+  const full = (status: string) =>
+    `Type: Policy\n\nStatus: ${status}\n\nOwner: Kim\n\nLast reviewed: 2026-05-01\n`;
+  const noted = (
+    title: string,
+    markdown: string,
+    rules = RULES,
+    googleDoc = true,
+  ) =>
+    (
+      contentRuleNotes({
+        rules,
+        landingTitles: ['Overview'],
+        documents: new Map([['doc', document(title, googleDoc)]]),
+        pages: new Map([['doc', page(markdown)]]),
+      }).get('doc') ?? []
+    ).map(({ code, detail }) => [code, detail]);
+
+  it('passes a document that follows them, and a landing document', () => {
+    expect(noted('Policy — Time off', full('active'))).toEqual([]);
+    expect(noted('Overview', full('Active'))).toEqual([]);
+  });
+
+  it('names a status that keeps a document off the site, and one to review', () => {
+    expect(noted('Policy — A', full('Draft (checked in May)'))).toEqual([
+      ['status-off-site', 'Status: Draft (checked in May)'],
+    ]);
+    expect(noted('Policy — A', full('Needs review'))).toEqual([
+      ['status-review', 'Status: Needs review'],
+    ]);
+    expect(noted('Policy — A', full('draft for approval'))).toEqual([
+      ['status-off-site', 'Status: draft for approval'],
+    ]);
+  });
+
+  it('reads the longest status that fits', () => {
+    const rules: ContentHealthConfiguration = {
+      header: {
+        fields: [{ name: 'Status', values: ['Draft', 'Draft approved'] }],
+        status: { field: 'Status', offSite: ['Draft'], review: [] },
+      },
+      bankAccounts: false,
+    };
+    expect(noted('A', 'Status: Draft approved\n', rules)).toEqual([]);
+    expect(noted('A', 'Status: Draft\n', rules)).toHaveLength(1);
+  });
+
+  it('names what a header lacks, and a value the project does not list', () => {
+    expect(noted('Policy — A', 'Time off is paid.\n')).toEqual([
+      ['header-incomplete', 'No header'],
+    ]);
+    expect(
+      noted('Policy — A', 'Type: Memo\n\nStatus: Active\n\nOwner: TBD\n'),
+    ).toEqual([
+      [
+        'header-incomplete',
+        'Missing: Owner, Last reviewed; Type is “Memo”, not one of Policy, Guide',
+      ],
+    ]);
+  });
+
+  it('counts bank accounts in any format, and never quotes one', () => {
+    const notes = noted(
+      'Guide — Payments',
+      'Pay to DE89 3704 0044 0532 0130 00.\n',
+      RULES,
+      false,
+    );
+    expect(notes).toEqual([['bank-account', '1 account number']]);
+  });
+
+  it('asks a file of another format for a title, and for no header', () => {
+    expect(noted('Leaflet', 'Text.\n', RULES, false)).toEqual([
+      ['title-rule', 'Does not start with a label from the list'],
+    ]);
+  });
+
+  it('checks nothing a project sets no rule for', () => {
+    expect(
+      noted(
+        'Copy of notes 2026',
+        'Status: Draft\n\nPay to DE89 3704 0044 0532 0130 00.\n',
+        { bankAccounts: false },
+      ).filter(([code]) => code !== 'bank-account'),
+    ).toEqual([]);
+    expect(
+      readRuledPage(parseMarkdown('Pay to DE89 3704 0044 0532 0130 00.\n'), {
+        bankAccounts: false,
+      }),
+    ).toEqual({ header: new Map(), bankAccounts: 0 });
+  });
+
+  it('lists who answers for each Google Doc, and which has no one', () => {
+    const input = {
+      rules: RULES,
+      documents: new Map([
+        ['b', document('Policy — B')],
+        ['a', document('Policy — A')],
+        ['pdf', document('Leaflet', false)],
+        ['unread', document('Policy — C')],
+      ]),
+      pages: new Map([
+        ['b', page('Owner: TBD\n')],
+        ['a', page(full('Active'))],
+        ['pdf', page('Owner: Kim\n')],
+      ]),
+    };
+    expect(JSON.stringify(documentOwners(input))).toBe('{"a":"Kim","b":null}');
+    expect(
+      documentOwners({ ...input, rules: { bankAccounts: true } }),
+    ).toBeUndefined();
+  });
+});

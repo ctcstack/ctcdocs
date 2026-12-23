@@ -623,7 +623,6 @@ describe('the reports of a publish run', () => {
       unchanged: 3,
     });
 
-    // An edit names its editor, from the run's listing.
     const third = await reported(
       bucket,
       caseDrive({
@@ -634,10 +633,6 @@ describe('the reports of a publish run', () => {
       'run-3',
     );
     expect(third.sync.summary).toMatchObject({ exported: 1, changed: 1 });
-    expect(
-      third.titles.documents.find((document) => document.id === 'doc-b')
-        ?.lastEditedBy,
-    ).toBe('Editor One');
   });
 
   it('lists a document held back as out of date, at the version the site keeps', async () => {
@@ -661,7 +656,6 @@ describe('the reports of a publish run', () => {
         id: 'doc-b',
         status: 'out-of-date',
         reason: 'export-too-large',
-        lastEditedBy: 'Editor One',
         slug: before?.address,
         publishedVersion: before?.googleModifiedTime,
       }),
@@ -720,7 +714,6 @@ describe('the reports of a publish run', () => {
     expect(notes).toEqual(
       expect.arrayContaining([
         'doc-a document-near-duplicate',
-        'doc-b document-near-duplicate',
         'doc-c image-large',
       ]),
     );

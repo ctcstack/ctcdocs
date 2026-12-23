@@ -531,6 +531,13 @@ export function unpublishedReport():
       notes: Array<{ name: string; sourceUrl: string; slug?: string }>;
       /** Titles of the kinds of note the report holds at least one of. */
       noteTitles: string[];
+      /** Who answers for each Google Doc, when the project asks (ADR-061). */
+      owners?: Record<string, string | null>;
+      drafts?: {
+        label: string;
+        found: boolean;
+        files: Array<{ name: string; sourceUrl: string }>;
+      };
     }
   | undefined {
   let report: unknown;
@@ -560,6 +567,12 @@ export function unpublishedReport():
       slug?: string;
       note: string;
     }>;
+    owners?: Record<string, string | null>;
+    drafts?: {
+      label: string;
+      found: boolean;
+      files: Array<{ name: string; sourceUrl: string }>;
+    };
   };
   if (typed.schemaVersion !== 3 || !typed.unpublished) {
     return undefined;
@@ -571,5 +584,7 @@ export function unpublishedReport():
     noteTitles: (typed.noteKinds ?? [])
       .filter((kind) => typed.notes?.some((note) => note.note === kind.code))
       .map((kind) => kind.title),
+    ...(typed.owners ? { owners: typed.owners } : {}),
+    ...(typed.drafts ? { drafts: typed.drafts } : {}),
   };
 }

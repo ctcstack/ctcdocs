@@ -315,8 +315,6 @@ export interface UnpublishedItem {
   detail?: string;
   /** Opens the file in Google Drive. */
   sourceUrl: string;
-  /** Display name of whoever last edited the file in Drive. */
-  lastEditedBy: string | null;
   /** For a document out of date: its address on the site. */
   slug?: string;
   /** For a document out of date: when the version on the site was edited. */
@@ -565,7 +563,6 @@ function entryFor(
     reason,
     ...(detail ? { detail } : {}),
     sourceUrl: driveUrl(selected),
-    lastEditedBy: item.lastModifyingUser?.displayName ?? null,
     ...(published
       ? {
           slug: published.stableSlug,

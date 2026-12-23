@@ -6,7 +6,10 @@
   [ADR-039](039-open-a-folder-only-to-the-google-groups-its-rule-names.md), under which
   the page is read by admins only and lists folders without a rule.
   Amended by [ADR-060](060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md): the page lists what goes wrong
-  with the project's facts
+  with the project's facts. Revised 2026-12-23 by
+  [ADR-061](061-content-health-checks-a-projects-own-rules-for-its-documents.md):
+  the proposed title convention and the last editor are gone, a document's
+  owner takes the editor's place, and the header links to the page
 - Date: 2026-09-27
 - Owners: CTCDocs maintainers
 - Supersedes: none
@@ -43,36 +46,32 @@ paragraph. The checks are:
   - The document opens with another document's title, most likely copied
     with a template.
   - The document is empty.
-- **Proposed convention: one Title line.** A document opens with its name as
-  one line in the Title style, and uses Heading 1 to 3 for sections.
-  - The title is styled as Heading 1: a single opening Heading 1 that does
-    not read like a section.
-  - The document has no title line.
-  - The title is not the first line.
-  - The Title style is used for a section.
 - **Worth a look.** The Drive name starts with "Copy of", ends with a file
   extension, uses underscores, or has extra spaces.
 
-"Reads like a section" is a heuristic, stated as one: a numbered heading, one
-ending in a colon, or a generic word such as "Overview". Mixed alphabets are
-now found in the headings of the source, with their IDs, instead of in the
+Four more checks held documents to a proposed convention, a name in one line
+of the Title style. No project took it up, and ADR-061 removed them. A
+project's own rule for its titles took their place.
+
+Mixed alphabets are now found in the headings of the source, with their IDs, instead of in the
 published body. Title similarity takes the better of character edit
 similarity and shared words, so a reordered title counts as the same title.
 
-**Who last edited a document comes from Drive.** The inventory request asks
-for each file's `lastModifyingUser(displayName)`, and the report records it.
-The display name is the only personal field read. It is what lets the work be
-shared out: each editor filters the page down to their own documents.
+**A task belongs to the document's owner.** The page first shared the work out
+by who last edited a file in Drive, who is often only the last to move it.
+Since ADR-061 it does so by the owner a document's header names, where the
+project has such a line, and Drive is not asked for editors.
 
 **The site publishes the page at `/content-health/`.** `content-health` is a
 platform route, reserved like `documents`. The page is built from the report
 at build time and groups issues by severity, then by check. For each check it
 shows the instruction. For each document it links to its page on the site and
-to Google Docs, at the paragraph when there is one, and shows its section, who
-last edited it and the line concerned. Two filters, section and last editor,
-narrow the list in the browser. Without script, the whole list stays visible.
-The page is not in the sidebar or the search index. Before a sync writes a
-report in this shape, the page says so and lists nothing.
+to Google Docs, at the paragraph when there is one, and shows its section, its
+owner and the line concerned. Two filters, section and owner, narrow the list
+in the browser. Without script, the whole list stays visible. The page is not
+in the sidebar or the search index; the header links to it for those it opens
+for. Before a sync writes a report in this shape, the page says so and lists
+nothing.
 
 **The job summary gets counts and a link.** After a sync, the workflow's job
 summary lists each check with the number of documents that fail it, and links
@@ -88,27 +87,20 @@ does it for all of them.
 
 ### Positive
 
-- An editor can be sent one address, filter it to their name, and fix each
+- An owner can be sent one address, filter it to their name, and fix each
   item from a link that opens the right line.
 - Progress is visible on the page and in the job summary after every sync.
-- A convention can be trialled before it is enforced. The page counts who
-  already follows it.
 
 ### Negative
 
-- Editors' display names are committed to the deployment's repository and
-  shown on the site. Both are private to the organization, but it is personal
-  data the platform did not hold before.
+- The names of owners, as documents give them, are in the report and on the
+  page.
 - The page lists document titles and headings. It is protected like every
   other page, and its address is not secret.
-- "Reads like a section" will misjudge some headings. The page presents it as
-  a proposal, not a rule.
 - The report schema moves to version 2. The first sync after upgrading counts
   every document as not inspected, until a full sync.
 
 ### Follow-up
 
-- Agree the title convention with the team using this page. Then decide in
-  its own ADR whether the site takes a page's title from the Title line.
 - Consider a weekly digest to a chat webhook if the page alone does not keep
   attention.

@@ -8,13 +8,14 @@
  * page, its script and its styles, and in a store project is built as the
  * shell the site Worker places that body in.
  *
- * Filters by section and by last editor narrow every task list and count in
- * the browser, and the address keeps them, so a filtered view can be sent to
+ * Filters by section and by owner narrow every task list and count in the
+ * browser, and the address keeps them, so a filtered view can be sent to
  * the person it is for. Without script the whole page stays readable. It is
  * rebuilt on every sync, so a fixed task disappears after the next one.
  *
- * It is not in the sidebar and not in search: it is an address people are
- * sent to, not part of the documentation.
+ * It is not in the sidebar and not in search, for it is not part of the
+ * documentation: the header links to it for those who may open it
+ * (components/HeaderActions.astro).
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import type { StarlightUserConfig } from '@astrojs/starlight/types';
@@ -76,7 +77,7 @@ const shellSidebar = shell
 
 <script>
   /**
-   * Narrows every task list and count to one section, one editor or both, in
+   * Narrows every task list and count to one section, one owner or both, in
    * the browser over the rendered page: nothing is fetched, and without script
    * the whole page stays visible. The address keeps the filter, so a view can
    * be sent to the person it is for, and a view that short opens its groups.
@@ -84,7 +85,6 @@ const shellSidebar = shell
   import { timeAgo } from '../scripts/time-ago';
 
   const UNFOLD_UP_TO = 15;
-  const NARROW = '(max-width: 50rem)';
 
   /** As the page writes it: `Handbook 4 · General 1 · +2 more`. */
   function whereOf(sections: string[]): string {
@@ -121,9 +121,12 @@ const shellSidebar = shell
         openTarget(decodeURIComponent(location.hash.slice(1))),
       );
 
-      const synced = this.querySelector<HTMLTimeElement>('[data-synced]');
-      const relative = synced ? timeAgo(synced.dateTime) : '';
-      if (synced && relative) synced.textContent += ` (${relative})`;
+      for (const time of this.querySelectorAll<HTMLTimeElement>(
+        'time[data-ago]',
+      )) {
+        const relative = timeAgo(time.dateTime);
+        if (relative) time.textContent += ` (${relative})`;
+      }
 
       this.watchPriorities();
 
@@ -133,7 +136,7 @@ const shellSidebar = shell
       this.summary = status.textContent ?? '';
 
       const params = new URLSearchParams(location.search);
-      for (const name of ['section', 'editor']) {
+      for (const name of ['section', 'owner']) {
         const select = form.elements.namedItem(name);
         const value = params.get(name);
         if (
@@ -150,24 +153,6 @@ const shellSidebar = shell
       form.addEventListener('reset', () =>
         setTimeout(() => this.apply(form, status)),
       );
-
-      // A row of "Where the work is" sets its filter and goes to the tasks.
-      for (const button of this.querySelectorAll<HTMLButtonElement>(
-        '[data-filter-name]',
-      )) {
-        button.addEventListener('click', () => {
-          const select = form.elements.namedItem(
-            button.dataset.filterName ?? '',
-          );
-          if (!(select instanceof HTMLSelectElement)) return;
-          select.value =
-            select.value === button.dataset.filterValue
-              ? ''
-              : (button.dataset.filterValue ?? '');
-          this.apply(form, status);
-          this.firstTier()?.scrollIntoView({ behavior: 'smooth' });
-        });
-      }
 
       const expand = this.querySelector<HTMLButtonElement>('[data-expand]');
       expand?.addEventListener('click', () => {
@@ -192,13 +177,7 @@ const shellSidebar = shell
       });
 
       const filtered = this.apply(form, status);
-      /*
-       * A link to someone's tasks opens on them: past the overview, with the
-       * breakdown folded. A phone folds the breakdown anyway.
-       */
-      const where =
-        this.querySelector<HTMLDetailsElement>('[data-where-block]');
-      if (where && (filtered || matchMedia(NARROW).matches)) where.open = false;
+      // A link to someone's tasks opens on them, past the overview.
       if (filtered && !location.hash) {
         form.scrollIntoView({ block: 'start' });
       }
@@ -216,14 +195,6 @@ const shellSidebar = shell
 
     groups(): HTMLDetailsElement[] {
       return [...this.querySelectorAll<HTMLDetailsElement>('[data-group]')];
-    }
-
-    firstTier(): HTMLElement | null {
-      return (
-        [...this.querySelectorAll<HTMLElement>('[data-tier]')].find((tier) =>
-          tier.querySelector('[data-group]:not([hidden])'),
-        ) ?? this.querySelector<HTMLElement>('[data-tier]')
-      );
     }
 
     /** Marks the chip of the priority in view. */
@@ -258,19 +229,24 @@ const shellSidebar = shell
     apply(form: HTMLFormElement, status: HTMLElement): boolean {
       const data = new FormData(form);
       const section = String(data.get('section') ?? '');
-      const editor = String(data.get('editor') ?? '');
-      const filtered = !!(section || editor);
+      const owner = String(data.get('owner') ?? '');
+      const filtered = !!(section || owner);
+      const matches = (file: HTMLElement) =>
+        (!section || file.dataset.section === section) &&
+        (!owner || file.dataset.owner === owner);
       const tiers = new Map<string, number>();
       let shown = 0;
 
       for (const group of this.groups()) {
         const sections: string[] = [];
         for (const item of group.querySelectorAll<HTMLElement>('li')) {
-          const match =
-            (!section || item.dataset.section === section) &&
-            (!editor || item.dataset.editor === editor);
-          item.hidden = !match;
-          if (match) sections.push(item.dataset.section ?? '');
+          // A group of duplicates is shown whole for any of its files.
+          const files = [
+            item,
+            ...item.querySelectorAll<HTMLElement>('[data-file]'),
+          ];
+          item.hidden = !files.some(matches);
+          if (!item.hidden) sections.push(item.dataset.section ?? '');
         }
         const visible = sections.length;
         group.hidden = visible === 0;
@@ -286,14 +262,15 @@ const shellSidebar = shell
         }
         const tier = group.dataset.priority ?? '';
         tiers.set(tier, (tiers.get(tier) ?? 0) + visible);
-        if (tier !== 'proposal') shown += visible;
+        shown += visible;
       }
       for (const count of this.querySelectorAll<HTMLElement>(
         '[data-tier-count]',
       )) {
-        count.textContent = String(
-          tiers.get(count.dataset.tierCount ?? '') ?? 0,
-        );
+        const tasks = tiers.get(count.dataset.tierCount ?? '') ?? 0;
+        count.textContent = String(tasks);
+        const unit = count.parentElement?.querySelector('[data-tier-unit]');
+        if (unit) unit.textContent = tasks === 1 ? 'task' : 'tasks';
       }
       for (const block of this.querySelectorAll<HTMLElement>('[data-block]')) {
         block.hidden = !block.querySelector('[data-group]:not([hidden])');
@@ -302,7 +279,11 @@ const shellSidebar = shell
         '.health-folders li',
       )) {
         folder.hidden =
-          !!editor || (!!section && folder.dataset.section !== section);
+          !!owner || (!!section && folder.dataset.section !== section);
+      }
+      // What belongs to no section and no owner shows with the whole list.
+      for (const whole of this.querySelectorAll<HTMLElement>('[data-whole]')) {
+        whole.hidden = filtered;
       }
       for (const note of this.querySelectorAll<HTMLElement>(
         '[data-filter-empty]',
@@ -332,16 +313,6 @@ const shellSidebar = shell
         else if (shown <= UNFOLD_UP_TO && !group.hidden) group.open = true;
       }
 
-      for (const button of this.querySelectorAll<HTMLButtonElement>(
-        '[data-filter-name]',
-      )) {
-        const value =
-          button.dataset.filterName === 'section' ? section : editor;
-        button.setAttribute(
-          'aria-pressed',
-          String(value === button.dataset.filterValue),
-        );
-      }
       for (const [selector, hidden] of [
         ['[data-clear]', !filtered],
         ['[data-copy]', !filtered || !navigator.clipboard],
@@ -349,8 +320,14 @@ const shellSidebar = shell
         const button = form.querySelector<HTMLElement>(selector);
         if (button) button.hidden = hidden;
       }
+      const chosen = form.querySelector<HTMLOptionElement>(
+        '[name="owner"] option:checked',
+      );
+      const owned = !owner
+        ? ''
+        : ` ${owner === 'none' ? 'without an owner' : `owned by ${chosen?.text ?? owner}`}`;
       status.textContent = filtered
-        ? `Showing ${shown} ${shown === 1 ? 'task' : 'tasks'}${section ? ` in ${section}` : ''}${editor ? ` last edited by ${editor}` : ''}, the proposal aside. The overview above stays the whole knowledge base.`
+        ? `Showing ${shown} ${shown === 1 ? 'task' : 'tasks'}${section ? ` in ${section}` : ''}${owned}. The overview above stays the whole knowledge base.`
         : this.summary;
 
       this.labelExpand();
@@ -358,7 +335,7 @@ const shellSidebar = shell
       const url = new URL(location.href);
       for (const [name, value] of [
         ['section', section],
-        ['editor', editor],
+        ['owner', owner],
       ] as const) {
         if (value) url.searchParams.set(name, value);
         else url.searchParams.delete(name);
@@ -398,7 +375,6 @@ const shellSidebar = shell
       );
       --health-tidy-up: var(--kb-gray-4);
       --health-good: color-mix(in oklab, var(--kb-green) 50%, var(--kb-gray-4));
-      --health-proposal: var(--kb-purple);
     }
 
     :root[data-theme='light'] content-health {
@@ -433,11 +409,6 @@ const shellSidebar = shell
     content-health [data-priority='tidy-up'] {
       --tone: var(--health-tidy-up);
       --tone-low: var(--kb-gray-6);
-    }
-
-    content-health [data-priority='proposal'] {
-      --tone: var(--health-proposal);
-      --tone-low: var(--kb-purple-low);
     }
 
     content-health [data-priority='good'] {
@@ -581,51 +552,9 @@ const shellSidebar = shell
       width: 0.625rem;
     }
 
-    content-health .health-meter {
-      background: var(--tone-low);
-      border-radius: 4px;
-      height: 0.5rem;
-      overflow: hidden;
-    }
-
-    content-health .health-meter span {
-      background: var(--tone);
-      border-radius: 4px;
-      display: block;
-      height: 100%;
-      width: var(--share);
-    }
-
     content-health .health-notice {
       color: var(--kb-gray-3);
       font-size: var(--kb-text-sm);
-      margin-top: 1rem;
-    }
-
-    /* ---------------------------------------------------- where the work is */
-
-    content-health .health-where {
-      border: 1px solid var(--kb-hairline);
-      border-radius: 0.75rem;
-      margin-top: 1rem;
-      padding: 0.875rem 1.25rem;
-    }
-
-    content-health .health-where > summary {
-      color: var(--kb-ink);
-      cursor: pointer;
-      font-weight: 600;
-    }
-
-    content-health .health-where-lede {
-      color: var(--kb-gray-3);
-      font-size: var(--kb-text-sm);
-      margin-top: 0.5rem;
-    }
-
-    content-health .health-where-lists {
-      display: grid;
-      gap: 1.25rem;
       margin-top: 1rem;
     }
 
@@ -705,17 +634,16 @@ const shellSidebar = shell
       padding: 0;
     }
 
-    /* The proposal is not work yet: set apart, its count in grey. */
-    content-health .health-jump li[data-priority='proposal'] {
+    /* Drafts are not tasks: set apart, their count in grey. */
+    content-health .health-jump-drafts {
+      --tone: var(--kb-gray-4);
+      --tone-low: var(--kb-gray-6);
       border-inline-start: 1px solid var(--kb-hairline);
       padding-inline-start: 0.5rem;
     }
 
-    content-health
-      .health-jump
-      li[data-priority='proposal']
-      .health-chip-count {
-      background: var(--kb-gray-6);
+    content-health #drafts {
+      --tone-low: var(--kb-gray-6);
     }
 
     @media (max-width: 50rem) {
@@ -808,15 +736,6 @@ const shellSidebar = shell
       color: var(--kb-gray-3);
       font-size: var(--kb-text-sm);
       max-width: 44rem;
-    }
-
-    content-health .health-progress {
-      align-items: center;
-      display: grid;
-      font-size: var(--kb-text-sm);
-      gap: 0.75rem;
-      grid-template-columns: minmax(6rem, 16rem) auto;
-      margin-top: 0.75rem;
     }
 
     content-health .health-all-clear {
@@ -1091,6 +1010,13 @@ const shellSidebar = shell
       white-space: nowrap;
     }
 
+    /* The rest of a group of duplicates, under the one it is filed under. */
+    content-health .health-other {
+      border-inline-start: 2px solid var(--kb-hairline);
+      margin-top: 0.625rem;
+      padding-inline-start: 0.75rem;
+    }
+
     content-health .health-meta,
     content-health .health-detail {
       font-size: var(--kb-text-sm);
@@ -1107,144 +1033,6 @@ const shellSidebar = shell
       color: var(--kb-ink);
       outline: 1px solid var(--kb-red);
       padding-inline: 0.0625rem;
-    }
-  }
-
-  /* Where the work is: a bar per section or editor. */
-  @layer starlight.components {
-    content-health .health-breakdown-columns,
-    content-health .health-breakdown button {
-      align-items: center;
-      column-gap: 0.75rem;
-      display: grid;
-      grid-template-areas: 'name urgent total go' 'bar bar bar bar';
-      grid-template-columns: 1fr auto 3rem 1rem;
-      row-gap: 0.25rem;
-    }
-
-    @media (min-width: 40rem) {
-      content-health .health-breakdown-columns,
-      content-health .health-breakdown button {
-        grid-template-areas: 'name bar urgent total go';
-        grid-template-columns: minmax(7rem, 13rem) 1fr 4.5rem 3rem 1rem;
-      }
-    }
-
-    content-health .health-breakdown-columns {
-      color: var(--kb-gray-3);
-      font-size: var(--kb-text-xs);
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      padding-inline: 0.5rem;
-      text-transform: uppercase;
-      white-space: nowrap;
-    }
-
-    content-health .health-breakdown-columns span:first-child {
-      grid-area: name;
-    }
-
-    content-health .health-breakdown-columns span:nth-child(2) {
-      grid-area: urgent;
-      text-align: end;
-    }
-
-    content-health .health-breakdown-columns span:nth-child(3) {
-      grid-area: total;
-      text-align: end;
-    }
-
-    content-health .health-breakdown ul {
-      list-style: none;
-      margin-top: 0.25rem;
-      padding: 0;
-    }
-
-    content-health .health-breakdown button {
-      background: none;
-      border: 1px solid transparent;
-      border-radius: 0.375rem;
-      color: var(--kb-text);
-      cursor: pointer;
-      font: inherit;
-      font-size: var(--kb-text-sm);
-      padding: 0.375rem 0.5rem;
-      text-align: start;
-      width: 100%;
-    }
-
-    content-health .health-breakdown button:hover {
-      background: var(--kb-surface-sunken);
-    }
-
-    content-health .health-breakdown button[aria-pressed='true'] {
-      background: var(--kb-surface-sunken);
-      border-color: var(--kb-border-strong);
-    }
-
-    content-health .health-breakdown-name {
-      color: var(--kb-ink);
-      grid-area: name;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    content-health .health-breakdown-bar {
-      display: flex;
-      gap: 2px;
-      grid-area: bar;
-      height: 0.625rem;
-    }
-
-    content-health .health-breakdown-bar span {
-      background: var(--tone);
-      flex: 0 1 var(--share);
-      min-width: 3px;
-    }
-
-    content-health .health-breakdown-bar span:first-child {
-      border-end-start-radius: 3px;
-      border-start-start-radius: 3px;
-    }
-
-    content-health .health-breakdown-bar span:last-child {
-      border-end-end-radius: 3px;
-      border-start-end-radius: 3px;
-    }
-
-    content-health .health-breakdown-urgent {
-      color: var(--kb-gray-3);
-      grid-area: urgent;
-      text-align: end;
-    }
-
-    content-health .health-breakdown-urgent > span {
-      align-items: center;
-      background: var(--tone-low);
-      border-radius: 999px;
-      color: var(--kb-ink);
-      display: inline-flex;
-      font-size: var(--kb-text-xs);
-      font-variant-numeric: tabular-nums;
-      gap: 0.25rem;
-      padding: 0.0625rem 0.45rem 0.0625rem 0.3rem;
-    }
-
-    content-health .health-breakdown-urgent svg {
-      color: var(--tone);
-    }
-
-    content-health .health-breakdown-total {
-      color: var(--kb-ink);
-      font-variant-numeric: tabular-nums;
-      grid-area: total;
-      text-align: end;
-    }
-
-    content-health .health-breakdown-go {
-      color: var(--kb-gray-3);
-      grid-area: go;
     }
   }
 </style>

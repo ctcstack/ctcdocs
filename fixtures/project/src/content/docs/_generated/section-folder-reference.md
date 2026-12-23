@@ -3,7 +3,7 @@
 "slug": "reference"
 "shortId": "3865e9"
 "sourceType": "section-index"
-"contentHash": "sha256:139b015aa58804d0ba1e0692dbea8f0ae3da4209ac8438f9985ff8a74099935c"
+"contentHash": "sha256:6be5c6550afa9bf5d2809fa847140a476659fa461f1fb46dc8423b394101e452"
 "folderPath": []
 "entries":
   - "kind": "folder"
@@ -12,6 +12,8 @@
   - "kind": "folder"
     "slug": "reference/guides"
     "documentCount": 2
+  - "kind": "document"
+    "slug": "reference/contacts"
   - "kind": "document"
     "slug": "reference/decision-log"
   - "kind": "document"
@@ -32,10 +34,11 @@
 
 - [Archive](/reference/archive/)
 - [Guides](/reference/guides/)
-- [Decision log](/reference/decision-log/) — Every decision the platform team made this year, one section each, the oldest first. None of them is real.
+- [Contacts](/reference/contacts/) — Write to reference\@example.com about a page in this section. The address is synthetic.
+- [Decision log](/reference/decision-log/) — Type: Record
 - [Diagrams](/reference/diagrams/) — A mermaid fence has to be claimed before the code-frame renderer sees it, or the diagram publishes as a listing of its own source.
 - [Glossary](/reference/glossary/) — A spreadsheet with the columns Term and Meaning.
 - [Release checklist](/reference/release-checklist/) — Every release follows the same steps, in this order.
-- [Release process](/reference/release-process/) — A release moves what is merged on main to the production site. None of it is real: the steps are here so the reference has a document long enough to be worth splitting.
+- [Release process](/reference/release-process/) — Type: Guide Status: Active Owner: Avery Example
 - [Screenshots](/reference/screenshots/) — A document whose media forces the HTML archive path, so the asset route and the image pipeline are exercised by the corpus.
 - [Walkthrough](/reference/walkthrough/) — A tour of the site for a new editor: where a page comes from, how its address follows its name, and where the content health page lists what to fix.

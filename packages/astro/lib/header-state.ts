@@ -6,9 +6,9 @@
 export const SWITCHER_SEEN_KEY = 'ctcdocs:switcher-seen';
 
 /**
- * Where the browser keeps, for a visit, the address the reader signed in with
- * and when it was read, so the account button shows their initials on every
- * page without waiting for the Worker (components/HeaderActions.astro).
+ * Where the browser keeps, for a visit, the address the reader signed in with,
+ * whether the admins' pages open for them, and when both were read, so the
+ * header shows them on every page without waiting for the Worker (components/HeaderActions.astro).
  * Signing out clears it.
  */
 export const READER_CACHE_KEY = 'ctcdocs:reader';

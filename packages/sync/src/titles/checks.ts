@@ -6,16 +6,12 @@
  * report, so the page, the job summary and the terminal say the same thing.
  */
 
-export type CheckSeverity = 'fix' | 'convention' | 'note';
+export type CheckSeverity = 'fix' | 'note';
 
 export type CheckCode =
   | 'heading-mixes-alphabets'
   | 'heading-from-another-document'
   | 'empty-document'
-  | 'title-styled-as-heading-1'
-  | 'title-missing'
-  | 'title-not-first'
-  | 'title-style-on-section'
   | 'heading-skips-level'
   | 'heading-repeated'
   | 'file-name-copy-of'
@@ -34,7 +30,6 @@ export interface Check {
 
 export const SEVERITY_LABELS: Readonly<Record<CheckSeverity, string>> = {
   fix: 'Fix',
-  convention: 'Proposed convention: one Title line',
   note: 'Worth a look',
 };
 
@@ -63,38 +58,6 @@ export const CHECKS: readonly Check[] = [
     action: 'Write it, or move it out',
     instruction:
       'Nothing in it can be published. Write the content, or move the document out of the published folders.',
-  },
-  {
-    code: 'title-styled-as-heading-1',
-    severity: 'convention',
-    title: 'The title is styled as Heading 1',
-    action: 'Set the first line to Title',
-    instruction:
-      "The first line reads like the document's title. Select it and choose Format → Paragraph styles → Title.",
-  },
-  {
-    code: 'title-missing',
-    severity: 'convention',
-    title: 'The document has no title line',
-    action: 'Add a Title line',
-    instruction:
-      "Type the document's name as its first line and choose Format → Paragraph styles → Title.",
-  },
-  {
-    code: 'title-not-first',
-    severity: 'convention',
-    title: 'The title is not the first line',
-    action: 'Move the title to the top',
-    instruction:
-      'Move the line in the Title style to the top of the document, above everything else.',
-  },
-  {
-    code: 'title-style-on-section',
-    severity: 'convention',
-    title: 'The Title style is used for a section',
-    action: 'Set those lines to Heading 1',
-    instruction:
-      "Only the document's name takes the Title style. Change the lines below to Format → Paragraph styles → Heading 1.",
   },
   {
     code: 'heading-skips-level',
@@ -146,52 +109,14 @@ export const CHECKS: readonly Check[] = [
   },
 ];
 
-const SECTION_WORDS = new Set([
-  'all together',
-  'background',
-  'contents',
-  'details',
-  'en version',
-  'full version',
-  'general',
-  'general information',
-  'intro',
-  'introduction',
-  'notes',
-  'overview',
-  'purpose',
-  'ru version',
-  'short version',
-  'summary',
-  'table of contents',
-  'tabs',
-]);
-
 /**
- * Whether a heading reads like a section of a document rather than its name:
- * numbered (`1. Scope`, `Part 2`, `Этап 3`), ending in a colon, or one of the
- * words a document uses for a part of itself. It is a heuristic, and the page
- * says "looks like" wherever it is used.
+ * The checks of the title convention ADR-024 proposed, which no project took
+ * up; a project's own rules took their place (ADR-061). A report an earlier
+ * version wrote may still name them.
  */
-export function looksLikeSection(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed.endsWith(':')) {
-    return true;
-  }
-  if (/^(?:\d+|[ivx]+)[.)]\s/iu.test(trimmed)) {
-    return true;
-  }
-  if (
-    /^(?:part|stage|step|section|chapter|phase|tab|часть|этап|шаг|раздел)\s*\d+/iu.test(
-      trimmed,
-    )
-  ) {
-    return true;
-  }
-  const words = trimmed
-    .normalize('NFKC')
-    .toLocaleLowerCase('en')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-  return SECTION_WORDS.has(words);
-}
+export const RETIRED_CHECK_CODES = [
+  'title-styled-as-heading-1',
+  'title-missing',
+  'title-not-first',
+  'title-style-on-section',
+] as const;

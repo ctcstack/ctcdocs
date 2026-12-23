@@ -114,13 +114,17 @@ function hash(text: string): number {
   return value >>> 0;
 }
 
-/** The hashed five-word shingles of a Markdown body, or of its tree. */
-export function shingles(markdown: string | Root): Set<number> {
+/** What a Markdown body, or its tree, says: its words, without its syntax. */
+export function plainText(markdown: string | Root): string {
   const parts: string[] = [];
   collectText(markdownTree(markdown), parts);
+  return parts.join(' ');
+}
+
+/** The hashed five-word shingles of a Markdown body, or of its tree. */
+export function shingles(markdown: string | Root): Set<number> {
   const words =
-    parts
-      .join(' ')
+    plainText(markdown)
       .normalize('NFKC')
       .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu) ?? [];

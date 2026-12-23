@@ -727,7 +727,10 @@ describe('the gate', () => {
     const member = await cookieFor('user-member');
     const own = await handle(get(READER_ROUTE, { Cookie: member }), context());
     expect(own.status).toBe(200);
-    expect(await own.json()).toEqual({ email: 'user-member@example.com' });
+    expect(await own.json()).toEqual({
+      email: 'user-member@example.com',
+      admin: false,
+    });
     expect(own.headers.get('Cache-Control')).toBe('no-store');
 
     // Signed out, or signed in for another environment: nothing to show.

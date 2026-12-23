@@ -28,8 +28,7 @@ const report: HealthReport = {
   summary: {
     documents: 2,
     inspected: 1,
-    conforming: 0,
-    severity: { fix: 1, convention: 0, note: 0 },
+    severity: { fix: 1, note: 0 },
     checks: {},
   },
   documents: [
@@ -40,7 +39,6 @@ const report: HealthReport = {
       title: HOSTILE,
       // A section name is set in an attribute too.
       folderPath: [HOSTILE],
-      lastEditedBy: 'Avery',
       source: null,
       issues: [{ check: 'empty-document' }],
     },
@@ -148,6 +146,124 @@ describe('contentHealthBody', () => {
     expect(source?.properties.rel).toEqual(['noopener', 'noreferrer']);
     expect(hastToString(tree)).toContain(
       '1 documents have not been inspected yet.',
+    );
+  });
+
+  it('offers owners as a filter only where the project asks for them', () => {
+    const ownerChoices = (owners?: Record<string, string | null>) =>
+      select(
+        parse(
+          contentHealthBody(
+            input({ state: { ...state, ...(owners ? { owners } : {}) } }),
+          ),
+        ),
+        (node) => node.properties.name === 'owner',
+      ).flatMap((choice) =>
+        select(choice, (node) => node.tagName === 'option').map((option) => [
+          option.properties.value,
+          hastToString(option),
+        ]),
+      );
+
+    expect(ownerChoices()).toEqual([]);
+    expect(ownerChoices({ 'doc-a': HOSTILE, 'doc-b': null })).toEqual([
+      ['', 'Anyone'],
+      ['none', 'No owner'],
+      [HOSTILE, HOSTILE],
+    ]);
+  });
+
+  it('names every file of a group of duplicates under one task', () => {
+    const note = {
+      name: 'Plan',
+      folderPath: ['Handbook'],
+      sourceUrl: 'https://docs.google.com/document/d/x/edit',
+    };
+    const tree = parse(
+      contentHealthBody(
+        input({
+          report: undefined,
+          state: {
+            ...state,
+            noteKinds: [
+              {
+                code: 'duplicate-name',
+                title: 'Documents share a name',
+                action: 'Rename one',
+                instruction: 'Rename one.',
+              },
+            ],
+            notes: [
+              {
+                ...note,
+                id: 'x',
+                type: 'Google Docs',
+                note: 'duplicate-name',
+                others: [
+                  {
+                    ...note,
+                    id: 'y',
+                    name: HOSTILE,
+                    folderPath: ['Sales'],
+                    slug: 'sales/plan',
+                    detail: 'Nearly the same text: 96% shared',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      ),
+    );
+
+    const [group] = select(
+      tree,
+      (node) => node.properties.id === 'notes-duplicate-name',
+    );
+    expect(group && hastToString(group)).toContain('1 group');
+    const files = select(tree, (node) => 'dataFile' in node.properties);
+    expect(files.map((file) => file.properties.dataSection)).toEqual([
+      'Handbook',
+      'Sales',
+    ]);
+    expect(files[1] && hastToString(files[1])).toContain(HOSTILE);
+    expect(files[1] && hastToString(files[1])).toContain('96% shared');
+  });
+
+  it('lists what waits in the drafts folder, and says when Drive has none', () => {
+    const drawn = (drafts: SyncState['drafts']) =>
+      select(
+        parse(
+          contentHealthBody(
+            input({ state: { ...state, ...(drafts ? { drafts } : {}) } }),
+          ),
+        ),
+        (node) => node.properties.id === 'drafts',
+      ).map(hastToString);
+
+    expect(drawn(undefined)).toEqual([]);
+    const [list] = drawn({
+      label: 'Waiting',
+      found: true,
+      files: [
+        {
+          id: 'd',
+          name: HOSTILE,
+          folderPath: ['Kim'],
+          type: 'Google Docs',
+          sourceUrl: 'https://docs.google.com/document/d/d/edit',
+          createdTime: '2026-01-05T09:00:00.000Z',
+        },
+      ],
+    });
+    expect(list).toContain('1 file');
+    expect(list).toContain(HOSTILE);
+    expect(list).toContain('Waiting › Kim · Google Docs · created 2026-01-05');
+    expect(drawn({ label: 'Waiting', found: true, files: [] })[0]).toContain(
+      'Nothing waits in this folder.',
+    );
+    expect(drawn({ label: 'Waiting', found: false, files: [] })[0]).toContain(
+      'Drive no longer lists the folder',
     );
   });
 

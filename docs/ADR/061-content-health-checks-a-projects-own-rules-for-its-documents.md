@@ -1,0 +1,129 @@
+# ADR-061: Content health checks a project's own rules for its documents
+
+- Status: Accepted
+- Date: 2026-12-23
+- Owners: CTCStack
+- Supersedes: none. Amends ADR-024 and ADR-037: who a task belongs to, the
+  title convention and the way to the page; and ADR-049 and ADR-054: how
+  copies are listed.
+
+## Context
+
+An organization writes rules for its documents: the lines each one opens
+with, such as its type, status and owner; the label a title starts with; what
+must never stand on a page. The content health page knew none of them. A
+document whose own header calls it a draft was published and answered from
+like any other, and the page said nothing.
+
+What it did say was partly noise. It listed every document against a title
+convention ADR-024 proposed and no project took up. It filed each task under
+whoever edited the file last, who in a Shared Drive is often the person who
+moved it. It named a pair of copies twice, once under each, as two tasks. And
+an admin had to know its address, for nothing linked to it.
+
+The rules differ between organizations, so the platform cannot hold any. It
+can hold how they are read and checked.
+
+## Decision
+
+**A project states its rules in `contentHealth`, and a rule it does not state
+is not checked.** The setting has four parts, each optional:
+
+- `header`: the lines every Google Doc opens with, the values a line may
+  take, which line names the owner, and which statuses keep a document off
+  the site or ask for its review;
+- `titles`: the labels a title starts with, the separator after the label,
+  whether a title may hold a date, and words it leaves out;
+- `bankAccounts`: whether a bank account number on a page is a mistake;
+- `drafts`: the Drive folder drafts wait in, outside the published ones.
+
+The names and values are the project's. The parser refuses a setting it does
+not know, a status its line may not have, and an owner line the header does
+not list, so a misspelled rule fails the build instead of checking nothing.
+
+**The checks read the published text and the Drive name.** They need no
+export and no other request. A header is looked for in the first twelve
+blocks of a document, in the forms editors give it: a paragraph for each
+line, one paragraph with breaks, a list, a two-column table, or several lines
+in one. A line has to start with a field's name, so a sentence that mentions
+an owner is not a header. A value fits a listed one whatever its case and
+whatever follows it: "Draft (checked in May)" is a draft.
+
+**Six notes join the catalog.**
+
+- Under Fix now: a document whose status keeps it off the site; a bank
+  account number, found as an IBAN by its country's length and its check
+  digits. The note counts the numbers and never quotes one.
+- Under Fix next: a status that asks for a review; a header with a line
+  missing, or a value not on its list; a title that breaks the rule.
+
+A status says what an editor should do. It does not take a document off the
+site: that would make a typing mistake in a document an outage of its page.
+
+**A task belongs to the owner the document names.** The report lists the
+owner of each Google Doc, or that it has none, and the page filters by them
+and counts the documents without one. Only Google Docs have a header, so a
+PDF, a sheet or a recording has no owner and no such task. Who last edited a
+file is no longer asked of Drive, stored or shown.
+
+**Copies are one task.** Documents that share their text, directly or through
+another, are one entry under Fix now that names every file, under the one the
+others share most with. Files of one name are one entry as well, and are now
+compared across the whole site rather than within a folder, since a search
+result and an assistant's answer show the title alone. Landing documents of
+different folders may share a name, and so may files of different formats
+(ADR-054). A group already listed for its text is not listed again for its
+name.
+
+**The page lists what waits in the drafts folder**, with its folder and the
+day it was created, the oldest first. The names come from the listing of the
+Shared Drive a run already has. No draft is exported or read.
+
+**The proposed title convention is gone**, with its four checks, its counts
+and its place on the page. "Where the work is", the tasks by section and by
+last editor, is gone too: the filters answer the same question.
+
+**The header links to the page, for those it opens for.** The Worker's answer
+to the header's request for the reader's address also says whether the
+admins' pages open for them, and the link stays hidden until it does. On a
+phone the link is in the account's menu. Hiding it protects nothing; the
+Worker still decides who opens the page.
+
+The sync report gains `owners`, `drafts` and a note's `others`, all optional,
+and its schema version stays. The title report loses `conforming` and the
+convention checks. A report written before is still read.
+
+## Consequences
+
+### Positive
+
+- A draft, a bank account or a copy on the site is on top of the page, with
+  who answers for it.
+- A project that states no rule sees fewer entries than before, not more.
+- One platform release serves projects with different rules, or none.
+- Editors' display names from Drive are no longer in the reports or a
+  project's repository.
+
+### Negative
+
+- A project that turns the rules on for an existing corpus gets a long list
+  at once: most documents have no header yet. It is one folded group under
+  Fix next.
+- An owner is text an editor typed. Two spellings of a name are two owners.
+- A header that begins after the twelfth block, or in a drawing or an image,
+  is not found, and the document is listed as having none.
+- Bank accounts without an IBAN, such as those of the United States, are not
+  found: their numbers have no check digits to tell them from any other.
+- Admins see the names of drafts, whatever Drive opens to them. Under
+  ADR-059 no one else reads the page.
+- The probe watches the published folders (ADR-057), so a file added to the
+  drafts folder is listed when the next run is started by something else.
+- A name that several pages share on purpose is listed under Fix now until
+  they are told apart.
+
+### Follow-up
+
+- Phone numbers and email addresses are not checked: most of those on a site
+  are there on purpose, and the pattern does not tell which.
+- Documents that contradict each other need a reading of meaning, which these
+  checks do not give.

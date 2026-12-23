@@ -918,8 +918,8 @@ means the site was checked, deployed and checked again.
    account is refused by Google.
 3. Open a document, search for a word in it, and use **Sign out** in the
    header.
-4. As a member of the admin group, open `/content-health/` (what editors have
-   to fix) and `/access-review/` (who may read each folder, and when the
+4. As a member of the admin group, open **Content health** in the header (what
+   editors have to fix) and `/access-review/` (who may read each folder, and when the
    directory was last read). `/_kb/status/publisher` answers the publisher's
    last run.
 5. Edit a word in a document in Drive and leave it: within about ten minutes

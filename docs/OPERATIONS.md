@@ -291,16 +291,16 @@ the listing like any other document. See
 
 Every sync writes `data/title-report.json`
 ([ADR-023](ADR/023-title-report.md)), and the site publishes what it found at
-`/content-health/` ([ADR-024](ADR/024-content-health-page.md)). Send editors
-there. It is not in the sidebar or in search.
+`/content-health/` ([ADR-024](ADR/024-content-health-page.md)). It is not in
+the sidebar or in search: the header links to it for those who may open it,
+which are the admins where access rules or Drive decide who reads.
 
 The page is ordered by priority
 ([ADR-037](ADR/037-rank-the-content-health-page-by-priority.md)). It opens on
 the whole knowledge base: the number of files in the most urgent state, how
 many files are on the site, and a bar of every file in the published folders
-by its most urgent task. "Where the work is" gives the tasks by section and by
-last editor; choosing a row filters the page to it. Then every group of
-findings, under its priority:
+by its most urgent task. Where the project asks for an owner, it says how many
+Google Docs name none. Then every group of findings, under its priority:
 
 - **Fix now**: a reader runs into a mistake, or a document cannot reach the
   site. A heading that mixes alphabets, a document that opens with another
@@ -309,14 +309,19 @@ findings, under its priority:
   name in another alphabet, over 10 MB, downloading turned off or content
   refused; a cropped image the site could not crop and shows whole
   ([ADR-031](ADR/031-apply-the-crop-google-docs-makes.md)); an image or a link
-  conversion left out; a code block never closed.
+  conversion left out; a code block never closed; documents that hold the same
+  text, or files of one format with one name, each set of them one task
+  ([ADR-049](ADR/049-content-health-names-stale-and-near-duplicate-documents.md));
+  a status the project keeps off its site and a bank account number
+  ([ADR-061](ADR/061-content-health-checks-a-projects-own-rules-for-its-documents.md)).
 - **Fix next**: files the site does not show
   ([ADR-025](ADR/025-name-every-file-left-off-the-site.md)), by kind — Word
   and text files, presentations, archives, images, diagrams, spreadsheets in
   an older format, other files, shortcuts — PDFs with no
   readable text or too large for the site, and spreadsheets cut short
-  ([ADR-046](ADR/046-publish-spreadsheets-as-tables.md)); files of one format
-  in one folder the site cannot tell apart; a
+  ([ADR-046](ADR/046-publish-spreadsheets-as-tables.md)); a name that starts
+  with "Copy of"; a status that asks for a review, a header with a line
+  missing and a title that breaks the project's rule (ADR-061); a
   merged cell split, formatting removed; a document longer than AI agents read,
   `mcp.fetchCharacters`
   ([ADR-043](ADR/043-content-health-names-documents-too-long-to-read-whole.md)).
@@ -337,27 +342,30 @@ findings, under its priority:
   `sync.largeDocumentCharacters` (40,000 characters unless the project sets
   it), worth splitting, a long PDF or spreadsheet, and a spreadsheet with
   charts or images the page does not show.
-- **Tidy up**: Drive names with "Copy of", a file extension, underscores or
+- **Tidy up**: Drive names with a file extension, underscores or
   extra spaces; order numbers used twice or not read; an ignored folder that
   is no longer there.
-- **Proposed convention: one Title line.** A document opens with its name as
-  one line in the Title style, and uses Heading 1 to 3 for sections. It is not
-  required yet and does not count against a file.
 
 A group is folded to one line — what it is, what to do, how many files, where
 — except under Fix now. Opened, it gives the instruction, and each file opens
 in Google Docs or Drive, straight to the line concerned when there is one,
-with its section, who last edited it and a link to its page. Each priority
+with its section, its owner and a link to its page. Each priority
 also lists the checks that were all clear. A document held back keeps
 its published version if it had one, and the page says when that version was
 edited. The manifest records why it was held and the Drive version it failed
 at; it is tried again once that file changes in Drive, on a full sync, or
-after a platform upgrade that changes the converter (ADR-053). Folders the site is configured
-to leave out are listed last.
+after a platform upgrade that changes the converter (ADR-053). After the
+priorities come the files that wait in the project's drafts folder, the oldest
+first, as of the last sync, and folders the site is configured to leave out.
 
-Filter by section, or by last editor, to hand out the work: every task list
-and count below the overview follows, and the address keeps the filter. "Copy
-link" copies it, so send each editor the link to their own view; it opens on
+The checks of headers, titles, statuses, bank accounts and drafts are the
+project's own: it states them in
+[`contentHealth`](CONFIGURATION.md#rules-for-documents), and what it does not
+state is not checked.
+
+Filter by section, or by owner, to hand out the work: every task list and
+count below the overview follows, and the address keeps the filter. "Copy
+link" copies it, so send each owner the link to their own view; it opens on
 their tasks. The page is rebuilt on every sync, so a fixed item
 disappears after the next one. When a release adds a check read from the
 documents' structure, the next normal sync exports every Google Doc once more

@@ -170,6 +170,10 @@ export function publisherSettings(
         months,
       })),
     },
+    contentHealth: {
+      rules: site.contentHealth,
+      landingTitles: site.navigation.landingDocumentTitles,
+    },
   };
 }
 

@@ -179,7 +179,7 @@ export function renderSiteSummary(
     `**On the site: ${plural(summary.published.googleDocs + summary.published.pdfs + summary.published.sheets + summary.published.media, 'page')}** — ${plural(summary.published.googleDocs, 'Google Doc')}, ${plural(summary.published.pdfs, 'PDF')}, ${plural(summary.published.sheets, 'spreadsheet')}, ${plural(summary.published.media, 'recording')}. ` +
       `**Not on the site: ${summary.notPublished}** · out of date: ${summary.outOfDate} · incomplete: ${summary.incomplete} · notes: ${summary.notes}.`,
     '',
-    `The same lists, with filters by section and editor: [content health page](${contentHealthUrl}).`,
+    `The same lists, with filters: [content health page](${contentHealthUrl}).`,
     '',
   ];
 
@@ -209,8 +209,8 @@ export function renderSiteSummary(
         ...details(`<b>${reason.title}</b> — ${items.length}`, [
           reason.instruction,
           '',
-          '| Folder | Name | Type | Status | Last edited by |',
-          '| --- | --- | --- | --- | --- |',
+          '| Folder | Name | Type | Status |',
+          '| --- | --- | --- | --- |',
           ...items
             .slice(0, MAX_ROWS_PER_GROUP)
             .map((item) =>
@@ -219,7 +219,6 @@ export function renderSiteSummary(
                 `[${cell(item.name)}](${item.sourceUrl})${item.detail ? ` — ${cell(item.detail)}` : ''}`,
                 cell(item.type),
                 UNPUBLISHED_STATUS_LABELS[item.status],
-                cell(item.lastEditedBy ?? '—'),
               ]),
             ),
           ...(items.length > MAX_ROWS_PER_GROUP
@@ -264,7 +263,15 @@ export function renderSiteSummary(
               row([
                 trail(note.folderPath),
                 `[${cell(note.name)}](${note.sourceUrl})`,
-                cell(note.detail ?? ''),
+                cell(
+                  [
+                    ...(note.detail ? [note.detail] : []),
+                    ...(note.others ?? []).map(
+                      (other) =>
+                        `“${other.name}”${other.detail ? `: ${other.detail}` : ''}`,
+                    ),
+                  ].join('; '),
+                ),
               ]),
             ),
         ]),
@@ -306,7 +313,7 @@ export function renderContentHealthSummary(
   pageUrl: string,
 ): string {
   const { summary } = report;
-  const rows = (['fix', 'convention', 'note'] as const).flatMap((severity) =>
+  const rows = (['fix', 'note'] as const).flatMap((severity) =>
     report.checks
       .filter((check) => check.severity === severity)
       .map(
@@ -317,7 +324,6 @@ export function renderContentHealthSummary(
   return [
     '## Content health',
     '',
-    `- Following the proposed convention: ${summary.conforming} of ${summary.inspected} inspected documents`,
     ...(summary.inspected < summary.documents
       ? [
           `- Not inspected yet: ${summary.documents - summary.inspected} (run a full sync to inspect them)`,

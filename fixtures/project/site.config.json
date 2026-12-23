@@ -90,5 +90,26 @@
     "commitBotName": "ctcdocs-sync[bot]",
     "defaultLocale": "en",
     "largeDocumentCharacters": 1500
+  },
+  "contentHealth": {
+    "header": {
+      "fields": [
+        { "name": "Type", "values": ["Guide", "Policy", "Record"] },
+        { "name": "Status", "values": ["Draft", "Active", "Needs review"] },
+        { "name": "Owner" }
+      ],
+      "owner": "Owner",
+      "status": {
+        "field": "Status",
+        "offSite": ["Draft"],
+        "review": ["Needs review"]
+      }
+    },
+    "titles": {
+      "labels": ["Guide", "Policy", "Record"],
+      "dates": false
+    },
+    "bankAccounts": true,
+    "drafts": { "folder": "folder-drafts", "label": "Drafts" }
   }
 }

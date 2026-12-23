@@ -2,15 +2,15 @@
  * The content health page's body (ADR-024, ADR-025, ADR-037): what editors
  * have to fix, most urgent first, and what is already in order.
  *
- * It leads with the state of the whole knowledge base: one figure, one bar
- * of every file by its most urgent task, and where the work is, by section
- * and by editor. Below, every group of findings sits under its priority:
- * fix now, fix next, improve, tidy up, and the proposed title convention,
- * which is not required yet. A group is folded to one line saying what it
+ * It leads with the state of the whole knowledge base: one figure, and one
+ * bar of every file by its most urgent task. Below, every group of findings
+ * sits under its priority: fix now, fix next, improve, tidy up. A group is
+ * folded to one line saying what it
  * is, what to do, how many files and where; open, it gives the instruction
  * and every file, each with one action: open it in Google Docs or Drive.
  * The checks that found nothing are listed under their priority, so what is
- * in order shows as plainly as what is not.
+ * in order shows as plainly as what is not. What waits in the project's
+ * drafts folder comes last (ADR-061).
  *
  * A pure function of the reports, so a Git project's build and a store
  * project's publisher draw the same page (ADR-053): the build places it in
@@ -28,6 +28,7 @@ import type { Element } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 
 import {
+  type Drafts,
   googleDocsUrl,
   type HealthReport,
   sectionOf,
@@ -35,17 +36,15 @@ import {
   type UnpublishedItem,
 } from './content-health-data.js';
 import {
-  type BreakdownRow,
   buildHealthView,
   describeStrayLetters,
   type HealthEntry,
+  type HealthFile,
   type HealthGroup,
   markStrayLetters,
   type Priority,
-  PRIORITY_LEVELS,
+  PRIORITIES,
   strayLetters,
-  TASK_PRIORITIES,
-  type TaskPriority,
 } from './content-health-view.js';
 import { type Child, e } from './html-tree.js';
 import { starlightIcon as icon } from './starlight-icons.js';
@@ -66,24 +65,25 @@ export interface ContentHealthInput {
 /** A group this long starts folded, even under "Fix now". */
 const OPEN_UP_TO = 20;
 
+/**
+ * The owner filter's value for a document whose header names no one. It is
+ * no one's name: the sync takes a header that says it for one without.
+ */
+const NO_OWNER = 'none';
+
 const ICONS = {
   'fix-now': 'error',
   'fix-next': 'warning',
   improve: 'information',
   'tidy-up': 'pencil',
-  proposal: 'comment-alt',
   good: 'approve-check-circle',
 } as const satisfies Record<Priority | 'good', string>;
-
-const LABELS = Object.fromEntries(
-  PRIORITY_LEVELS.map((level) => [level.id, level.label]),
-) as Record<Priority, string>;
 
 /**
  * A file's state by its most urgent task. These name files, not priorities,
  * so the overview's counts never sit under a priority's own label.
  */
-const FILE_STATES: Record<TaskPriority | 'good', string> = {
+const FILE_STATES: Record<Priority | 'good', string> = {
   'fix-now': 'Need a fix now',
   'fix-next': 'Need a fix next',
   improve: 'Only improvements',
@@ -91,7 +91,7 @@ const FILE_STATES: Record<TaskPriority | 'good', string> = {
   good: 'All good',
 };
 
-const HEADLINES: Record<TaskPriority, string> = {
+const HEADLINES: Record<Priority, string> = {
   'fix-now': 'to fix now',
   'fix-next': 'to fix next',
   improve: 'to improve',
@@ -100,8 +100,6 @@ const HEADLINES: Record<TaskPriority, string> = {
 
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${String(count)} ${count === 1 ? one : many}`;
-const percent = (part: number, whole: number) =>
-  whole > 0 ? Math.round((part / whole) * 100) : 0;
 
 /**
  * A folder access finding as one line: what it is, and what to do (ADR-039).
@@ -145,82 +143,6 @@ function describeAccess(
   }
 }
 
-/**
- * Where the work is: a row per section or per editor, with a bar of its
- * tasks by priority. Bars share one scale, the largest row's total, so rows
- * compare by length; the numbers stand beside the bar, under column labels.
- * Choosing a row narrows the page to it, through the filter of the same
- * name.
- */
-function breakdown(
-  heading: string,
-  filter: 'section' | 'editor',
-  rows: readonly BreakdownRow[],
-): Element {
-  const scale = Math.max(1, ...rows.map((row) => row.total));
-  const describe = (row: BreakdownRow) =>
-    TASK_PRIORITIES.filter((priority) => row.counts[priority] > 0)
-      .map((priority) => `${String(row.counts[priority])} ${LABELS[priority]}`)
-      .join(', ');
-  return e('div.health-breakdown', [
-    e('div.health-breakdown-columns', { ariaHidden: 'true' }, [
-      e('span', heading),
-      e('span', 'Fix now'),
-      e('span', 'Tasks'),
-    ]),
-    e(
-      'ul',
-      { ariaLabel: `Tasks ${heading.toLowerCase()}` },
-      rows.map((row) =>
-        e('li', [
-          e(
-            'button',
-            {
-              type: 'button',
-              ariaPressed: 'false',
-              dataFilterName: filter,
-              dataFilterValue: row.name,
-              ariaLabel: `${row.name}: ${String(row.total)} tasks, ${describe(row)}`,
-            },
-            [
-              e('span.health-breakdown-name', row.name),
-              e(
-                'span.health-breakdown-bar',
-                { ariaHidden: 'true' },
-                TASK_PRIORITIES.filter(
-                  (priority) => row.counts[priority] > 0,
-                ).map((priority) =>
-                  e('span', {
-                    dataPriority: priority,
-                    style: `--share: ${String((row.counts[priority] / scale) * 100)}%`,
-                    title: `${String(row.counts[priority])} ${LABELS[priority]}`,
-                  }),
-                ),
-              ),
-              e(
-                'span.health-breakdown-urgent',
-                { ariaHidden: 'true' },
-                row.counts['fix-now'] > 0
-                  ? e('span', { dataPriority: 'fix-now' }, [
-                      icon('error', '0.875rem'),
-                      String(row.counts['fix-now']),
-                    ])
-                  : '—',
-              ),
-              e(
-                'span.health-breakdown-total',
-                { ariaHidden: 'true' },
-                String(row.total),
-              ),
-              icon('right-caret', '1rem', 'health-breakdown-go'),
-            ],
-          ),
-        ]),
-      ),
-    ),
-  ]);
-}
-
 const unpublishedStatus = (item: UnpublishedItem) =>
   item.status === 'incomplete'
     ? 'On the site, incomplete.'
@@ -228,10 +150,21 @@ const unpublishedStatus = (item: UnpublishedItem) =>
       ? `The site shows the version edited on ${item.publishedVersion.slice(0, 10)}.`
       : undefined;
 
+const trail = (item: { folderPath: readonly string[] }) =>
+  folderTrailText(item.folderPath);
+
+/** What a file's line shows, whatever found it. */
+interface FileRow {
+  readonly name: string;
+  readonly slug?: string | undefined;
+  readonly source: string;
+  readonly sourceLabel: string;
+  readonly meta: readonly string[];
+  readonly details: readonly string[];
+}
+
 /** What every kind of entry shows, read once so the markup is one shape. */
-function entryRow(group: HealthGroup, entry: HealthEntry) {
-  const trail = (item: { folderPath: readonly string[] }) =>
-    folderTrailText(item.folderPath);
+function entryRow(group: HealthGroup, entry: HealthEntry): FileRow {
   switch (entry.kind) {
     case 'issue':
       return {
@@ -323,6 +256,45 @@ function issueLines(entry: HealthEntry): Element[] {
     });
 }
 
+/** What the page's filter matches a file by. */
+const filterData = (file: HealthFile) => ({
+  dataSection: file.section,
+  dataOwner: file.owner === null ? NO_OWNER : (file.owner ?? ''),
+});
+
+/** A file's name, its links, where it is and who answers for it. */
+function fileLines(row: FileRow, owner: string | null | undefined): Child[] {
+  return [
+    e('div.health-item-head', [
+      e('span.health-item-name', row.name),
+      e('span.health-item-actions', [
+        row.slug
+          ? e('a.health-item-page', { href: `/${row.slug}/` }, 'View page')
+          : null,
+        e(
+          'a.health-source',
+          {
+            href: row.source,
+            rel: ['noopener', 'noreferrer'],
+            target: '_blank',
+          },
+          [row.sourceLabel, icon('external', '0.875rem')],
+        ),
+      ]),
+    ]),
+    e(
+      'p.health-meta',
+      [
+        ...row.meta,
+        ...(owner === undefined
+          ? []
+          : [owner === null ? 'No owner' : `Owner: ${owner}`]),
+      ].join(' · '),
+    ),
+    row.details.map((detail) => e('p.health-detail', detail)),
+  ];
+}
+
 /**
  * One group: what it is, what to do, how many files and where, and,
  * unfolded, the instruction and each file. The folded summary is the
@@ -332,7 +304,11 @@ function issueLines(entry: HealthEntry): Element[] {
  * names one; its page on the site is a quieter link.
  */
 function healthGroup(group: HealthGroup, open: boolean): Element {
-  const unit = group.source === 'check' ? 'document' : 'file';
+  const unit = group.entries.some((entry) => entry.others)
+    ? 'group'
+    : group.source === 'check'
+      ? 'document'
+      : 'file';
   return e(
     'details.health-group',
     {
@@ -373,46 +349,35 @@ function healthGroup(group: HealthGroup, open: boolean): Element {
         ]),
         e(
           'ul',
-          group.entries.map((entry) => {
-            const row = entryRow(group, entry);
-            return e(
+          group.entries.map((entry) =>
+            e(
               'li',
-              {
-                dataKind: entry.kind,
-                dataSection: entry.section,
-                dataEditor: entry.editor ?? '',
-              },
+              { dataKind: entry.kind, dataFile: true, ...filterData(entry) },
               [
-                e('div.health-item-head', [
-                  e('span.health-item-name', row.name),
-                  e('span.health-item-actions', [
-                    row.slug
-                      ? e(
-                          'a.health-item-page',
-                          { href: `/${row.slug}/` },
-                          'View page',
-                        )
-                      : null,
-                    e(
-                      'a.health-source',
-                      {
-                        href: row.source,
-                        rel: ['noopener', 'noreferrer'],
-                        target: '_blank',
-                      },
-                      [row.sourceLabel, icon('external', '0.875rem')],
-                    ),
-                  ]),
-                ]),
-                e('p.health-meta', [
-                  row.meta.join(' · '),
-                  entry.editor ? ` · last edited by ${entry.editor}` : null,
-                ]),
-                row.details.map((detail) => e('p.health-detail', detail)),
+                fileLines(entryRow(group, entry), entry.owner),
                 issueLines(entry),
+                entry.others?.map((other) =>
+                  e(
+                    'div.health-other',
+                    { dataFile: true, ...filterData(other) },
+                    fileLines(
+                      {
+                        name: other.document.name,
+                        slug: other.document.slug,
+                        source: other.document.sourceUrl,
+                        sourceLabel: 'Open in Google Drive',
+                        meta: [trail(other.document)],
+                        details: other.document.detail
+                          ? [other.document.detail]
+                          : [],
+                      },
+                      other.owner,
+                    ),
+                  ),
+                ),
               ],
-            );
-          }),
+            ),
+          ),
         ),
       ]),
     ],
@@ -447,6 +412,58 @@ function insightsReport(): Element {
   ]);
 }
 
+/**
+ * What waits in the project's drafts folder, the longest first (ADR-061).
+ * The page's script adds how long ago each file was created.
+ */
+function draftsList(drafts: Drafts): Element {
+  const { label, found, files } = drafts;
+  return e('section.health-tier#drafts', { dataTier: true, dataWhole: true }, [
+    e('h2', [
+      e('span', label),
+      found ? e('span.health-tier-count', plural(files.length, 'file')) : null,
+    ]),
+    e(
+      'p.health-lede',
+      !found
+        ? 'Drive no longer lists the folder this site is told to look for drafts in. Ask whoever maintains the site to name it again.'
+        : files.length === 0
+          ? 'Nothing waits in this folder.'
+          : 'Files in this folder are not on the site. Finish each one and move it to the folder it belongs in, or archive it. The ones created first are on top.',
+    ),
+    files.length > 0
+      ? e(
+          'ul.health-folders',
+          files.map((file) =>
+            e('li', [
+              e(
+                'span.health-folder-name',
+                e(
+                  'a',
+                  {
+                    href: file.sourceUrl,
+                    rel: ['noopener', 'noreferrer'],
+                    target: '_blank',
+                  },
+                  file.name,
+                ),
+              ),
+              e('span.health-folder-meta', [
+                [label, ...file.folderPath].join(' › '),
+                ` · ${file.type} · created `,
+                e(
+                  'time',
+                  { dateTime: file.createdTime, dataAgo: true },
+                  file.createdTime.slice(0, 10),
+                ),
+              ]),
+            ]),
+          ),
+        )
+      : null,
+  ]);
+}
+
 /** The page's body, `<content-health>` and all, as HTML. */
 export function contentHealthBody(input: ContentHealthInput): string {
   return toHtml(contentHealthTree(input));
@@ -470,23 +487,20 @@ function contentHealthTree(input: ContentHealthInput): Element {
   const files = view.files;
   /** The most urgent state any file is in, which the figure leads with. */
   const lead = files
-    ? TASK_PRIORITIES.find((priority) => files.byPriority[priority] > 0)
+    ? PRIORITIES.find((priority) => files.byPriority[priority] > 0)
     : undefined;
   const segments = files
     ? [
-        ...TASK_PRIORITIES.map((priority) => ({
-          id: priority as TaskPriority | 'good',
+        ...PRIORITIES.map((priority) => ({
+          id: priority as Priority | 'good',
           count: files.byPriority[priority],
         })),
         { id: 'good' as const, count: files.good },
       ]
     : [];
   const shown = segments.filter((segment) => segment.count > 0);
-  const tasks = view.tiers
-    .filter((tier) => tier.level.id !== 'proposal')
-    .reduce((sum, tier) => sum + tier.tasks, 0);
+  const tasks = view.tiers.reduce((sum, tier) => sum + tier.tasks, 0);
   const notOnSite = view.onSite ? view.onSite.total - view.onSite.published : 0;
-  const hasBreakdown = view.bySection.length + view.byEditor.length > 0;
 
   /**
    * A priority's groups, with the files the site does not show apart from
@@ -555,13 +569,21 @@ function contentHealthTree(input: ContentHealthInput): Element {
             state
               ? [
                   'As of the sync on ',
-                  e('time', { dateTime: state.generatedAt, dataSynced: true }, [
+                  e('time', { dateTime: state.generatedAt, dataAgo: true }, [
                     `${state.generatedAt.slice(0, 16).replace('T', ' ')} UTC`,
                   ]),
                   '.',
                 ]
               : null,
           ]),
+          view.owned
+            ? e(
+                'p.health-hero-context',
+                view.owned.withoutOwner === 0
+                  ? 'Every Google Doc names its owner.'
+                  : `${String(view.owned.withoutOwner)} of ${plural(view.owned.documents, 'Google Doc')} ${view.owned.withoutOwner === 1 ? 'names' : 'name'} no owner.`,
+              )
+            : null,
           e(
             'p.health-stack-caption',
             `${plural(files.total, 'file')} in the published folders, each counted once by its most urgent task:`,
@@ -611,14 +633,15 @@ function contentHealthTree(input: ContentHealthInput): Element {
           ),
         ]),
       ]),
-      view.editors.length > 0
+      view.owned
         ? e('div.health-filter', [
-            e('label', { htmlFor: 'health-filter-editor' }, 'Last edited by'),
-            e('select#health-filter-editor', { name: 'editor' }, [
+            e('label', { htmlFor: 'health-filter-owner' }, 'Owner'),
+            e('select#health-filter-owner', { name: 'owner' }, [
               e('option', { value: '' }, 'Anyone'),
-              view.editors.map((editor) =>
-                e('option', { value: editor }, editor),
-              ),
+              view.owned.withoutOwner > 0
+                ? e('option', { value: NO_OWNER }, 'No owner')
+                : null,
+              view.owners.map((owner) => e('option', { value: owner }, owner)),
             ]),
           ])
         : null,
@@ -638,13 +661,12 @@ function contentHealthTree(input: ContentHealthInput): Element {
     ]),
     e('nav.health-jump', { ariaLabel: 'Priorities' }, [
       e('span.health-jump-label', 'Jump to:'),
-      e(
-        'ul',
+      e('ul', [
         view.tiers.map((tier) =>
           e('li', { dataPriority: tier.level.id }, [
             e('a', { href: `#${tier.level.id}` }, [
               icon(ICONS[tier.level.id], '1rem'),
-              tier.level.id === 'proposal' ? 'Proposal' : tier.level.label,
+              tier.level.label,
               e(
                 'span.health-chip-count',
                 { dataTierCount: tier.level.id },
@@ -653,7 +675,15 @@ function contentHealthTree(input: ContentHealthInput): Element {
             ]),
           ]),
         ),
-      ),
+        view.drafts?.found
+          ? e('li.health-jump-drafts', { dataWhole: true }, [
+              e('a', { href: '#drafts' }, [
+                view.drafts.label,
+                e('span.health-chip-count', String(view.drafts.files.length)),
+              ]),
+            ])
+          : null,
+      ]),
     ]),
     e(
       'p.health-filter-status',
@@ -675,24 +705,14 @@ function contentHealthTree(input: ContentHealthInput): Element {
           e('span.health-tier-count', [
             e('span', { dataTierCount: tier.level.id }, String(tier.tasks)),
             ' ',
-            tier.tasks === 1 ? 'task' : 'tasks',
+            e(
+              'span',
+              { dataTierUnit: true },
+              tier.tasks === 1 ? 'task' : 'tasks',
+            ),
           ]),
         ]),
         e('p.health-lede', tier.level.lede),
-        tier.level.id === 'proposal' && view.convention
-          ? e('div.health-progress', [
-              e('div.health-meter', { ariaHidden: 'true' }, [
-                e('span', {
-                  style: `--share: ${String(percent(view.convention.conforming, view.convention.inspected))}%`,
-                }),
-              ]),
-              e('p', [
-                `${String(view.convention.conforming)} of `,
-                plural(view.convention.inspected, 'document'),
-                ' follow it already.',
-              ]),
-            ])
-          : null,
         tier.tasks === 0
           ? e('p.health-all-clear', { dataPriority: 'good' }, [
               icon(ICONS.good, '1.25rem'),
@@ -755,7 +775,6 @@ function contentHealthTree(input: ContentHealthInput): Element {
                     'trail' in finding && finding.folder !== rootFolderId
                       ? (finding.trail[0] ?? finding.name)
                       : ROOT_FOLDER_LABEL,
-                  dataEditor: '',
                 },
                 [
                   e(
@@ -798,7 +817,7 @@ function contentHealthTree(input: ContentHealthInput): Element {
           e(
             'ul.health-folders',
             view.ignoredFolders.map((folder) =>
-              e('li', { dataSection: sectionOf(folder), dataEditor: '' }, [
+              e('li', { dataSection: sectionOf(folder) }, [
                 e('span.health-folder-name', folder.name),
                 e(
                   'span.health-folder-meta',
@@ -822,23 +841,6 @@ function contentHealthTree(input: ContentHealthInput): Element {
           `${String(report.summary.documents - report.summary.inspected)} documents have not been inspected yet. A full sync inspects every document.`,
         )
       : null,
-    hasBreakdown
-      ? e('details.health-where', { open: true, dataWhereBlock: true }, [
-          e('summary', 'Where the work is'),
-          e(
-            'p.health-where-lede',
-            'Tasks in the whole knowledge base, by section and by who last edited the file, the most urgent first. Choose a row to see only its tasks.',
-          ),
-          e('div.health-where-lists', [
-            view.bySection.length > 0
-              ? breakdown('By section', 'section', view.bySection)
-              : null,
-            view.byEditor.length > 0
-              ? breakdown('By last editor', 'editor', view.byEditor)
-              : null,
-          ]),
-        ])
-      : null,
     toolbar,
     e(
       'p.health-all-clear.health-filter-clear',
@@ -846,6 +848,7 @@ function contentHealthTree(input: ContentHealthInput): Element {
       [icon(ICONS.good, '1.25rem'), 'Nothing to do for this filter.'],
     ),
     tiers,
+    view.drafts ? draftsList(view.drafts) : null,
     insights ? insightsReport() : null,
     folderAccess,
     leftOut,

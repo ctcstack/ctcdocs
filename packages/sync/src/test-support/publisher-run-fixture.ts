@@ -40,6 +40,10 @@ export const SETTINGS: PublisherSettings = {
     staleAfterMonths: 12,
     staleFolders: [],
   },
+  contentHealth: {
+    rules: { bankAccounts: false },
+    landingTitles: ['Overview'],
+  },
 };
 
 /**

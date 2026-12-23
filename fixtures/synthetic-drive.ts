@@ -60,12 +60,6 @@ function folder(id: string, name: string, parent: string): DriveItem {
   };
 }
 
-/*
- * Two synthetic editors, so the content health page has someone to filter
- * by. The names are invented.
- */
-const EDITORS = ['Avery Example', 'Robin Sample'] as const;
-
 function document(id: string, name: string, parent: string): DriveItem {
   return {
     id,
@@ -75,7 +69,6 @@ function document(id: string, name: string, parent: string): DriveItem {
     createdTime: CREATED_AT,
     modifiedTime: MODIFIED_AT.get(id) ?? CREATED_AT,
     trashed: false,
-    lastModifyingUser: { displayName: EDITORS[id.length % EDITORS.length] },
   };
 }
 
@@ -105,6 +98,9 @@ export const items: DriveItem[] = [
    */
   document('doc-release-process', 'Release process', 'folder-reference'),
   document('doc-decision-log', 'Decision log', 'folder-reference'),
+  // The handbook has a page of this name too, which readers cannot tell from
+  // this one (ADR-061).
+  document('doc-reference-contacts', 'Contacts', 'folder-reference'),
   folder('folder-reference-guides', 'Guides', 'folder-reference'),
   folder('folder-reference-archive', 'Archive', 'folder-reference'),
   document('doc-style-guide', 'Style guide', 'folder-reference-guides'),
@@ -167,7 +163,13 @@ export const items: DriveItem[] = [
     description: 'Notes read aloud from the weekly standup.',
   },
   folder(IGNORED_FOLDER_ID, 'Drafts', ROOT_ID),
+  // Drafts, which the content health page lists by how long they wait.
   document('doc-draft', 'Unfinished draft', IGNORED_FOLDER_ID),
+  folder('folder-drafts-robin', 'Robin', IGNORED_FOLDER_ID),
+  {
+    ...document('doc-draft-robin', 'Notes to sort', 'folder-drafts-robin'),
+    createdTime: '2026-01-20T09:00:00.000Z',
+  },
 ];
 
 /** Documents Google refuses to export, as it does anything over 10 MB. */
@@ -384,6 +386,16 @@ const markdownExports = new Map<string, string>([
       '',
     ].join('\n'),
   ],
+  [
+    'doc-reference-contacts',
+    [
+      '# Contacts',
+      '',
+      'Write to reference@example.com about a page in this section. The',
+      'address is synthetic.',
+      '',
+    ].join('\n'),
+  ],
   /*
    * Longer than the lines the fixture project sets, which are low so the
    * corpus stays small: one document worth splitting, and one AI agents read
@@ -393,6 +405,15 @@ const markdownExports = new Map<string, string>([
     'doc-release-process',
     [
       '# Release process',
+      '',
+      /*
+       * The header this project's documents open with (ADR-061), whole here;
+       * the decision log's says it is a draft, and the rest have none. The
+       * owners are invented.
+       */
+      '**Type:** Guide  ',
+      '**Status:** Active  ',
+      '**Owner:** Avery Example',
       '',
       'A release moves what is merged on main to the production site. None of',
       'it is real: the steps are here so the reference has a document long',
@@ -439,6 +460,12 @@ const markdownExports = new Map<string, string>([
     'doc-decision-log',
     [
       '# Decision log',
+      '',
+      '**Type:** Record',
+      '',
+      '**Status:** Draft',
+      '',
+      '**Owner:** Robin Sample',
       '',
       'Every decision the platform team made this year, one section each, the',
       'oldest first. None of them is real.',
