@@ -41,11 +41,12 @@ All three packages share a version and are released together.
 - **`pnpm audit` reports three new high advisories** in packages a project
   installs through the platform and Astro, and the project gate stops a
   deploy until each is settled in the project's `pnpm-workspace.yaml`.
-  `es-toolkit` (GHSA-mc5p-3gj7-h877) needs an override, `'es-toolkit@<1.53.1':
-1.53.2`. `domutils` (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr) has no fix
-  that Cheerio 1.2.0 and svgo 4.1.0 can take: until they do, name both under
-  `auditConfig.ignoreGhsas`. The first costs time on a document with tens of
-  thousands of tables, and nothing calls the function of the second.
+  `es-toolkit` (GHSA-mc5p-3gj7-h877) needs an override that takes any
+  version before 1.53.1 to 1.53.2. `domutils` (GHSA-42h4-gpjh-8xhf,
+  GHSA-67qx-9g9r-35qr) has no fix that Cheerio 1.2.0 and svgo 4.1.0 can take:
+  until they do, name both under `auditConfig.ignoreGhsas`. The first costs
+  time on a document with tens of thousands of tables, and nothing calls the
+  function of the second.
 
 ## 0.37.1
 
