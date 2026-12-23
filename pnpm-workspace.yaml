@@ -60,3 +60,13 @@ overrides:
   # and `>` in an attribute become entities, which read the same. Drop this
   # once Cheerio takes 8.1.1 or later.
   'parse5@>=7.0.0 <8.1.1': 8.1.1
+  # es-toolkit before 1.53.1 runs options of its `template` as code,
+  # GHSA-mc5p-3gj7-h877 (high). It reaches Mermaid, which draws a document's
+  # diagrams in the browser and calls no `template`; 1.53.2 is the fix on the
+  # same line. Drop this once Mermaid asks for 1.53.1 or later.
+  'es-toolkit@<1.53.1': 1.53.2
+  # domutils 4 before 4.1.0 takes quadratic time in `removeSubsets` and
+  # `getFeed`, GHSA-42h4-gpjh-8xhf and GHSA-67qx-9g9r-35qr (high). It reaches
+  # only linkedom, which this repository's tests use. Drop this once linkedom
+  # asks for 4.1.0 or later.
+  'domutils@>=4.0.0 <4.1.0': 4.1.2
