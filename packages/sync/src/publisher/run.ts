@@ -31,6 +31,7 @@ import { readCompanyFacts } from '../company-facts/read-company-facts.js';
 import type { DocumentSources } from '../conversion/convert-document.js';
 import { documentFailure } from '../conversion/convert-document.js';
 import { type Drafts, listDrafts } from '../generation/drafts.js';
+import { withHeldOwners } from '../generation/held-owners.js';
 import type { HeldDocument } from '../generation/unpublished.js';
 import {
   documentName,
@@ -1148,7 +1149,15 @@ export async function runPublish(
     written.committed,
   );
   const reported = await steps.do('report', () =>
-    reportPublish({ bucket, settings, runId, holds, pages: input.pages }),
+    reportPublish({
+      bucket,
+      drive,
+      settings,
+      runId,
+      holds,
+      scan,
+      pages: input.pages,
+    }),
   );
   const finished = await steps.do('finish', () =>
     finishPublish({ bucket, runId, now: now() }),
@@ -1181,9 +1190,11 @@ export type ReportOutcome = 'written' | 'dropped' | 'empty';
  */
 async function reportPublish(input: {
   readonly bucket: StoreBucket;
+  readonly drive: PublisherDrive;
   readonly settings: PublisherSettings;
   readonly runId: string;
   readonly holds: Holds;
+  readonly scan: PublisherScan;
   readonly pages?: ReportPages | undefined;
 }): Promise<ReportOutcome> {
   const { bucket, settings, runId } = input;
@@ -1237,7 +1248,20 @@ async function reportPublish(input: {
     });
     const encoder = new TextEncoder();
     const titleJson = serializeTitleReport(titleReport);
-    const syncJson = serializeSyncReport(syncReport);
+    const syncJson = serializeSyncReport({
+      ...syncReport,
+      unpublished: await withHeldOwners({
+        items: syncReport.unpublished,
+        rule: settings.contentHealth.rules.header,
+        inspector: input.drive.sources.inspector,
+        hasSecret: (fileId, line) =>
+          input.scan.scanDocument({
+            fileId,
+            text: encoder.encode(`${line}\n`),
+            files: [],
+          }) !== undefined,
+      }),
+    });
     /*
      * The sync report dates both on the page, so it goes last: if a write
      * fails between them, the date shown is never newer than what either

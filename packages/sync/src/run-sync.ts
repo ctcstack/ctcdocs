@@ -45,6 +45,7 @@ import {
   type SyncReport,
 } from './generation/sync-report.js';
 import { archiveLinks } from './generation/archive-links.js';
+import { withHeldOwners } from './generation/held-owners.js';
 import {
   contentRuleNotes,
   documentOwners,
@@ -669,6 +670,7 @@ export async function runBasicMarkdownSync(
   }
   const exportHtmlZip = exporter.exportHtmlZip?.bind(exporter);
   const exportXlsx = exporter.exportXlsx?.bind(exporter);
+  const readOpening = inspector.readOpening?.bind(inspector);
   const downloadFile = remember((fileId) =>
     downloader.downloadFile(fileId, MAX_READ_BYTES),
   );
@@ -690,6 +692,7 @@ export async function runBasicMarkdownSync(
         inspectDocument: remember((fileId) =>
           inspector.inspectDocument(fileId),
         ),
+        ...(readOpening ? { readOpening } : {}),
       },
       downloader: { downloadFile: (fileId) => downloadFile(fileId) },
       ...(dependencies.secretScan
@@ -1363,7 +1366,7 @@ async function synchronize(
     new Set(linkTargets.shortIds.keys()),
     linkTargets.siteOrigins,
   );
-  const unpublished = createUnpublishedItems(
+  const listed = createUnpublishedItems(
     inventory.selection,
     new Map([...carriedForward, ...held]),
     new Map([
@@ -1376,6 +1379,25 @@ async function synchronize(
     incomplete,
     archives.linked,
   );
+  const { secretScan } = run;
+  const unpublished = await withHeldOwners({
+    items: listed,
+    // Without access rules every reader opens the page, and the document's
+    // text is not theirs to read.
+    rule: site.access ? site.contentHealth.header : undefined,
+    inspector: run.inspector,
+    hasSecret: async (fileId, line) =>
+      secretScan !== undefined &&
+      (
+        await secretScan([
+          {
+            path: `${PROJECT_LAYOUT.generatedDocumentsDirectory}/${fileId}.md`,
+            content: () =>
+              Promise.resolve(new TextEncoder().encode(`${line}\n`)),
+          },
+        ])
+      ).length > 0,
+  });
   /*
    * The image files each page publishes, from the output itself, so a change
    * of the limit reads as soon as the next run; a PDF's file sits in the same

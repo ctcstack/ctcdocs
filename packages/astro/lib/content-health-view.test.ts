@@ -357,6 +357,24 @@ describe('content health view', () => {
     ]);
   });
 
+  it('files a document the site does not show under the owner its list names', () => {
+    const listed = state.unpublished.map((item, index) => ({
+      ...item,
+      owner: index === 0 ? 'Sam' : null,
+    }));
+    const owned = buildHealthView(undefined, {
+      ...state,
+      owners: { a: 'Kim' },
+      unpublished: listed,
+      notes: [],
+    });
+
+    expect(owned.owners).toContain('Sam');
+    expect(owned.unowned).toBe(true);
+    // They are not on the site, so they are not counted among its documents.
+    expect(owned.owned).toEqual({ documents: 1, withoutOwner: 0 });
+  });
+
   it('counts a group of duplicates as one task, and each of its files', () => {
     const duplicates = buildHealthView(undefined, {
       ...state,

@@ -128,6 +128,63 @@ describe('Google Docs structural client', () => {
     );
   });
 
+  it('reads how the first tab opens, chips included, for a header', async () => {
+    const capturedRequests: CapturedRequest[] = [];
+    const content = [
+      {
+        paragraph: {
+          paragraphStyle: { namedStyleType: 'NORMAL_TEXT' },
+          elements: [
+            { textRun: { content: 'Owner: ' } },
+            { person: { personProperties: { name: 'Kim' } } },
+            { dropdown: { dropdownProperties: { displayValue: 'Active' } } },
+          ],
+        },
+      },
+    ];
+    const client = createClient(
+      jsonResponse({
+        tabs: [
+          {
+            tabProperties: { tabId: 'first' },
+            documentTab: { body: { content } },
+            // A nested tab stops a conversion, not this.
+            childTabs: [{ tabProperties: { tabId: 'nested' } }],
+          },
+          { tabProperties: { tabId: 'second' } },
+        ],
+      }),
+      capturedRequests,
+    );
+
+    await expect(client.readOpening('doc-id')).resolves.toEqual(content);
+    const { searchParams } = capturedRequests[0]?.url ?? new URL('about:blank');
+    expect(searchParams.get('includeTabsContent')).toBe('true');
+    expect(searchParams.get('fields')).toContain(
+      'person(personProperties(name,email))',
+    );
+  });
+
+  it('tries an opening twice at most, whatever a document is allowed', async () => {
+    let requests = 0;
+    const client = new GoogleDocsClient({
+      accessTokenProvider: new StaticGoogleAccessTokenProvider('secret-token'),
+      maxRetries: 5,
+      timeoutMilliseconds: 1_000,
+      fetchImplementation: () => {
+        requests += 1;
+        return Promise.resolve(jsonResponse({}, 503));
+      },
+      sleep: () => Promise.resolve(),
+      baseUrl: 'https://example.invalid/docs/v1',
+    });
+
+    await expect(client.readOpening('doc-id')).rejects.toBeInstanceOf(
+      GoogleApiError,
+    );
+    expect(requests).toBe(2);
+  });
+
   it('reads how the first tab opens for the title report', async () => {
     const paragraph = (
       namedStyleType: string,

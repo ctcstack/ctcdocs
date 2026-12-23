@@ -283,6 +283,82 @@ describe('documents held back', () => {
     },
   );
 
+  it('names the owner of a held document, only for admins and once scanned', async () => {
+    const header = { fields: [{ name: 'Owner' }], owner: 'Owner' };
+    const openings: Record<string, string> = {
+      'doc-beta': 'Owner: Kim\n',
+      'doc-gamma': `Owner: ${MARKER}\n`,
+    };
+    const ownersWith = async (access: boolean) => {
+      const root = await repository();
+      const read: string[] = [];
+      const { report } = await sync(
+        createSyncContext(root, {
+          ...testSiteConfiguration,
+          contentHealth: { ...testSiteConfiguration.contentHealth, header },
+          ...(access
+            ? {
+                access: {
+                  source: 'folders',
+                  admins: 'admins@example.com',
+                  rules: [],
+                },
+              }
+            : {}),
+        } as typeof testSiteConfiguration),
+        {
+          inventoryResult: inventoryOf([
+            document('doc-beta', 'Beta'),
+            document('doc-gamma', 'Gamma'),
+          ]),
+          markdownExporter: exporterOf({
+            'doc-beta': tooLarge('doc-beta'),
+            'doc-gamma': tooLarge('doc-gamma'),
+          }),
+          documentInspector: {
+            inspectDocument: () =>
+              Promise.resolve({
+                hasEmbeddedDrawings: false,
+                hasImages: false,
+                inlineObjectCount: 0,
+                positionedObjectCount: 0,
+                tabCount: 1,
+              }),
+            readOpening: (fileId) => {
+              read.push(fileId);
+              const content = openings[fileId] ?? '';
+              return Promise.resolve([
+                { paragraph: { elements: [{ textRun: { content } }] } },
+              ]);
+            },
+          },
+          now: () => new Date(firstTimestamp),
+          secretScan: scannerOf(),
+        },
+      );
+      return {
+        read,
+        owners: report.unpublished.map(({ id, owner }) => [id, owner]),
+      };
+    };
+
+    await expect(ownersWith(true)).resolves.toEqual({
+      read: ['doc-beta', 'doc-gamma'],
+      owners: [
+        ['doc-beta', 'Kim'],
+        ['doc-gamma', undefined],
+      ],
+    });
+    // Without access rules every reader opens the page.
+    await expect(ownersWith(false)).resolves.toEqual({
+      read: [],
+      owners: [
+        ['doc-beta', undefined],
+        ['doc-gamma', undefined],
+      ],
+    });
+  });
+
   it('keeps the address of a held document whose name changed', async () => {
     const root = await repository();
     const context = createSyncContext(root, {

@@ -258,6 +258,8 @@ export interface HealthView {
   sections: string[];
   /** Everyone a task's document names as its owner. */
   owners: string[];
+  /** Whether a Google Doc on the site, or a task's document, names no one. */
+  unowned: boolean;
   ignoredFolders: IgnoredFolder[];
   drafts?: Drafts;
 }
@@ -303,8 +305,10 @@ export function buildHealthView(
   const fileOf = (item: {
     id: string;
     folderPath: readonly string[];
+    owner?: string | null;
   }): HealthFile => {
-    const owner = state?.owners?.[item.id];
+    const owner =
+      item.owner === undefined ? state?.owners?.[item.id] : item.owner;
     return {
       fileId: item.id,
       section: sectionOf(item),
@@ -496,6 +500,7 @@ export function buildHealthView(
     owners: [...new Set(files.flatMap((file) => file.owner ?? []))].sort(
       byName,
     ),
+    unowned: owners.includes(null) || files.some((file) => file.owner === null),
     ignoredFolders,
     ...(state?.drafts ? { drafts: state.drafts } : {}),
   };

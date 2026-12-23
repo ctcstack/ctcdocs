@@ -662,6 +662,55 @@ describe('the reports of a publish run', () => {
     ]);
   });
 
+  it('names the owner of a document the site has no version of', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const settings = {
+      ...SETTINGS,
+      contentHealth: {
+        ...SETTINGS.contentHealth,
+        rules: {
+          ...SETTINGS.contentHealth.rules,
+          header: { fields: [{ name: 'Owner' }], owner: 'Owner' },
+        },
+      },
+    };
+    const drive = caseDrive({
+      ...BASE_CASE,
+      tooLarge: ['doc-a', 'doc-b', 'doc-c'],
+      openings: {
+        'doc-a': ['Owner: Kim\n'],
+        // What nothing scanned before goes through the scan here.
+        'doc-b': ['Owner: zebra-abcd1234\n'],
+      },
+    });
+    // One document publishes, so there is a state to report on.
+    const extra = item('doc-d', 'Delta', 'guides');
+    const { sync } = await reported(
+      bucket,
+      {
+        ...drive,
+        listItems: async () => [...(await drive.listItems()), extra],
+        sources: {
+          ...drive.sources,
+          exporter: {
+            exportMarkdown: (fileId: string) =>
+              fileId === 'doc-d'
+                ? Promise.resolve(new TextEncoder().encode('Owner: Alex\n'))
+                : drive.sources.exporter.exportMarkdown(fileId),
+          },
+        },
+      },
+      'run-1',
+      settings,
+    );
+
+    expect(
+      Object.fromEntries(sync.unpublished.map(({ id, owner }) => [id, owner])),
+    ).toEqual({ 'doc-a': 'Kim', 'doc-b': undefined, 'doc-c': undefined });
+    // The count of owners stays that of the documents on the site.
+    expect(sync.owners).toEqual({ 'doc-d': 'Alex' });
+  });
+
   it('notes what the published pages show, read from the bucket', async () => {
     const bucket = memoryStoreBucket(() => NOW);
     const shared = Array.from(

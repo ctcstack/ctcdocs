@@ -915,6 +915,17 @@ export const syntheticSources = {
           markdownExports.get(fileId) ?? '',
         ),
       }),
+    // The header of the document too large to export (ADR-061).
+    readOpening: (fileId: string) =>
+      oversized.has(fileId)
+        ? Promise.resolve(
+            ['Brand assets\n', 'Type: Record\vOwner: Brand team\n'].map(
+              (content) => ({
+                paragraph: { elements: [{ textRun: { content } }] },
+              }),
+            ),
+          )
+        : Promise.reject(new Error(`Nobody should open ${fileId}.`)),
   },
 };
 

@@ -39,7 +39,7 @@ export interface RuleNote {
  * How far into a document its header may be: past a title, a subtitle and a
  * logo, and before the text proper, whose sentences may use the same words.
  */
-const HEADER_BLOCKS = 12;
+export const HEADER_BLOCKS = 12;
 
 const folded = (value: string) =>
   value.normalize('NFC').toLocaleLowerCase('en');
@@ -81,6 +81,10 @@ function inlineText(node: Nodes): string {
   return 'value' in node ? node.value : '';
 }
 
+/** A row of a table of names and values, as the line it stands for. */
+export const rowLine = (name: string, value: string) =>
+  `${name.replace(/\s*:$/u, '')}: ${value}`;
+
 /**
  * The lines of a block a header may be written in: a paragraph, or several
  * lines in one, a list, or a table of names and values.
@@ -100,9 +104,7 @@ function blockLines(block: Root['children'][number]): string[] {
         const [name, value] = row.children.map((cell) =>
           inlineText(cell).replaceAll(EDGE, '').trim(),
         );
-        return name && value !== undefined
-          ? [`${name.replace(/\s*:$/u, '')}: ${value}`]
-          : [];
+        return name && value !== undefined ? [rowLine(name, value)] : [];
       });
     default:
       return [];
@@ -121,6 +123,17 @@ export function readHeader(
 ): DocumentHeader {
   const tree =
     typeof markdown === 'string' ? parseMarkdown(markdown) : markdown;
+  return headerOf(
+    tree.children.slice(0, HEADER_BLOCKS).map(blockLines),
+    fields,
+  );
+}
+
+/** The header in a document's opening, given as the lines of each block. */
+export function headerOf(
+  blocks: readonly (readonly string[])[],
+  fields: readonly { readonly name: string }[],
+): DocumentHeader {
   const names = new Map(fields.map(({ name }) => [folded(name), name]));
   const field = new RegExp(
     `(?<![\\p{L}\\p{N}])(${[...names.values()]
@@ -130,8 +143,8 @@ export function readHeader(
     'giu',
   );
   const header = new Map<string, string>();
-  for (const block of tree.children.slice(0, HEADER_BLOCKS)) {
-    for (const line of blockLines(block)) {
+  for (const lines of blocks) {
+    for (const line of lines) {
       const found = [...line.matchAll(field)];
       if (/[\p{L}\p{N}]/u.test(line.slice(0, found[0]?.index))) {
         continue;
@@ -197,7 +210,7 @@ const NOBODY: ReadonlySet<string> = new Set([
 ]);
 
 /** Who answers for a document, from its header; `null` when it names no one. */
-function documentOwner(
+export function documentOwner(
   header: DocumentHeader | undefined,
   rule: HeaderRule,
 ): string | null {

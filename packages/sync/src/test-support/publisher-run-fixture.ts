@@ -18,6 +18,8 @@ export interface PublishCase {
   readonly texts: Readonly<Record<string, string>>;
   /** Documents whose export Google refuses as too large. */
   readonly tooLarge?: readonly string[];
+  /** The lines a document opens with in Google Docs, by file ID. */
+  readonly openings?: Readonly<Record<string, readonly string[]>>;
   /** Each Google Sheet's workbook, by file ID. */
   readonly sheets?: Readonly<Record<string, XlsxFixture>>;
 }
@@ -124,6 +126,16 @@ export function caseDrive(input: PublishCase): PublisherDrive & {
             positionedObjectCount: 0,
             tabCount: 1,
           }),
+        readOpening: (fileId) => {
+          const lines = input.openings?.[fileId];
+          return lines === undefined
+            ? Promise.reject(new Error(`No opening for ${fileId}.`))
+            : Promise.resolve(
+                lines.map((content) => ({
+                  paragraph: { elements: [{ textRun: { content } }] },
+                })),
+              );
+        },
       },
       downloader: {
         downloadFile: (fileId) =>

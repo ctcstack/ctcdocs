@@ -350,14 +350,16 @@ Google Docs name none. Then every group of findings, under its priority:
 A group is folded to one line — what it is, what to do, how many files, where
 — except under Fix now. Opened, it gives the instruction, and each file opens
 in Google Docs or Drive, straight to the line concerned when there is one,
-with its section, its owner and a link to its page. Each priority
-also lists the checks that were all clear. A document held back keeps
-its published version if it had one, and the page says when that version was
-edited. The manifest records why it was held and the Drive version it failed
-at; it is tried again once that file changes in Drive, on a full sync, or
-after a platform upgrade that changes the converter (ADR-053). After the
-priorities come the files that wait in the project's drafts folder, the oldest
-first, as of the last sync, and folders the site is configured to leave out.
+with its section, its owner and a link to its page. On a site with access
+rules, a Google Doc that could not be published has its owner read from Google
+Docs; a Word file or a PDF names none. Each priority also lists the checks that
+were all clear. A document held back keeps its published version if it had one,
+and the page says when that version was edited. The manifest records why it was
+held and the Drive version it failed at; it is tried again once that file
+changes in Drive, on a full sync, or after a platform upgrade that changes the
+converter (ADR-053). After the priorities come the files that wait in the
+project's drafts folder, the oldest first, as of the last sync, and folders the
+site is configured to leave out.
 
 The checks of headers, titles, statuses, bank accounts and drafts are the
 project's own: it states them in

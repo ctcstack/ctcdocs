@@ -110,6 +110,24 @@ export interface SourceStructuralElement {
               textRun?: { content?: string | undefined } | undefined;
               inlineObjectElement?:
                 { inlineObjectId?: string | undefined } | undefined;
+              /** A chip that names a person, read only for a header. */
+              person?:
+                | {
+                    personProperties?:
+                      | {
+                          name?: string | undefined;
+                          email?: string | undefined;
+                        }
+                      | undefined;
+                  }
+                | undefined;
+              /** A chip with a chosen value, read only for a header. */
+              dropdown?:
+                | {
+                    dropdownProperties?:
+                      { displayValue?: string | undefined } | undefined;
+                  }
+                | undefined;
             }>
           | undefined;
       }
