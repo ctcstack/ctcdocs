@@ -695,9 +695,10 @@ Every part is optional, and a rule that is not stated is not checked:
   value that is not among the field's `values`, where it has them. Case does
   not matter, and a remark may follow the value: "Draft (checked in May)" is a
   draft. `owner` names the line that says who answers for the document; the
-  page then filters by owner and counts the documents without one. A document
-  whose `status` is in `offSite` is listed under Fix now, and one in `review`
-  under Fix next. Neither takes a document off the site.
+  page then filters by owner and counts the documents without one. On a site
+  with `access`, a Google Doc that could not be published is filed under its
+  owner too. A document whose `status` is in `offSite` is listed under Fix now,
+  and one in `review` under Fix next. Neither takes a document off the site.
 - **`titles`**: every title starts with one of the `labels`, then the
   `separator` with a space on each side (an em dash unless set), then its
   subject. `dates: false` lists a title that holds a year or a date, and

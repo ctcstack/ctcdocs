@@ -160,7 +160,8 @@
       "mimeType": "application/vnd.google-apps.document",
       "status": "not-published",
       "reason": "export-too-large",
-      "sourceUrl": "https://drive.google.com/open?id=doc-brand-assets"
+      "sourceUrl": "https://drive.google.com/open?id=doc-brand-assets",
+      "owner": "Brand team"
     },
     {
       "id": "archive-logo-pack",

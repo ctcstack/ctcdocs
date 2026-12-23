@@ -2,6 +2,15 @@
 
 All three packages share a version and are released together.
 
+## 0.38.1
+
+### Added
+
+- **A Google Doc the site could not publish names its owner on the content
+  health page**, such as one over 10 MB, on a site with access rules. The
+  owner's line is read from Google Docs and goes through the secret scan
+  first (ADR-061).
+
 ## 0.38.0
 
 ### Added

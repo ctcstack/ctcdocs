@@ -102,6 +102,8 @@ export interface UnpublishedItem {
   sourceUrl: string;
   slug?: string;
   publishedVersion?: string;
+  /** Of a Google Doc the site shows no version of; `null` for no one. */
+  owner?: string | null;
 }
 
 export interface ReportNote {

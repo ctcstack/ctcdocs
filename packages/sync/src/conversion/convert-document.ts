@@ -53,6 +53,7 @@ import type {
   GeneratedPdfFacts,
   GeneratedSheetFacts,
 } from '../store/page-facts.js';
+import type { SourceStructuralElement } from '../titles/source-title.js';
 import { PLATFORM_ROUTES, PROJECT_LAYOUT } from '@ctcstack/ctcdocs-core';
 import {
   convertHtmlArchive,
@@ -72,6 +73,8 @@ export interface DocumentExporter {
 
 export interface DocumentInspector {
   inspectDocument(fileId: string): Promise<GoogleDocumentStructure>;
+  /** How a document opens, for the header of one the site does not show. */
+  readOpening?(fileId: string): Promise<readonly SourceStructuralElement[]>;
 }
 
 /** What a conversion reads Drive with. */

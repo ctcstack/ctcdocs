@@ -1,6 +1,7 @@
 # ADR-061: Content health checks a project's own rules for its documents
 
-- Status: Accepted
+- Status: Accepted; revised 2026-12-23: a document the site does not show is
+  filed under its owner too
 - Date: 2026-12-23
 - Owners: CTCStack
 - Supersedes: none. Amends ADR-024 and ADR-037: who a task belongs to, the
@@ -42,7 +43,8 @@ not know, a status its line may not have, and an owner line the header does
 not list, so a misspelled rule fails the build instead of checking nothing.
 
 **The checks read the published text and the Drive name.** They need no
-export and no other request. A header is looked for in the first twelve
+export and no other request, but one: the owner of a document the site does
+not show, below. A header is looked for in the first twelve
 blocks of a document, in the forms editors give it: a paragraph for each
 line, one paragraph with breaks, a list, a two-column table, or several lines
 in one. A line has to start with a field's name, so a sentence that mentions
@@ -65,6 +67,17 @@ owner of each Google Doc, or that it has none, and the page filters by them
 and counts the documents without one. Only Google Docs have a header, so a
 PDF, a sheet or a recording has no owner and no such task. Who last edited a
 file is no longer asked of Drive, stored or shown.
+
+**A document the site does not show has an owner too.** One too large to
+export, or held back for a secret, is the task most in need of a name, and
+the site has no text of it. When the report is written, the opening of each
+such Google Doc is read from Google Docs, and the owner's name alone is kept,
+beside the document in the unpublished list. Nothing else scanned that text,
+so the secret scan reads the owner's line first, and a line with a finding is
+dropped. A document Google does not open is listed without an owner; it never
+stops a run. Without access rules nothing is read: every reader would see a
+line of a document that is not on the site. The count of documents without an
+owner stays that of the site's.
 
 **Copies are one task.** Documents that share their text, directly or through
 another, are one entry under Fix now that names every file, under the one the
@@ -91,8 +104,8 @@ admins' pages open for them, and the link stays hidden until it does. On a
 phone the link is in the account's menu. Hiding it protects nothing; the
 Worker still decides who opens the page.
 
-The sync report gains `owners`, `drafts` and a note's `others`, all optional,
-and its schema version stays. The title report loses `conforming` and the
+The sync report gains `owners`, `drafts`, a note's `others` and an
+unpublished document's `owner`, all optional, and its schema version stays. The title report loses `conforming` and the
 convention checks. A report written before is still read.
 
 ## Consequences
@@ -112,6 +125,10 @@ convention checks. A report written before is still read.
   at once: most documents have no header yet. It is one folded group under
   Fix next.
 - An owner is text an editor typed. Two spellings of a name are two owners.
+- Each run asks Google Docs once for every document the site has no version
+  of. There are few, and it stops asking after a minute, so a slow answer
+  leaves an owner out rather than hold the report.
+- A Word file, a PDF or a sheet that is not on the site names no owner.
 - A header that begins after the twelfth block, or in a drawing or an image,
   is not found, and the document is listed as having none.
 - Bank accounts without an IBAN, such as those of the United States, are not

@@ -9,6 +9,7 @@ import {
 } from './google-api-error.js';
 import {
   readSourceTitle,
+  type SourceStructuralElement,
   type SourceTitleFacts,
 } from '../titles/source-title.js';
 
@@ -29,6 +30,13 @@ const PARAGRAPH_FIELDS =
 const CELL_FIELDS = `tableRows(tableCells(content(${PARAGRAPH_FIELDS},table(tableRows(tableCells(content(${PARAGRAPH_FIELDS})))))))`;
 const BODY_FIELDS = `body(content(${PARAGRAPH_FIELDS},table(columns,${CELL_FIELDS}),tableOfContents(content(startIndex))))`;
 const DOCUMENT_FIELDS = `tabs(tabProperties(tabId),documentTab(inlineObjects,positionedObjects,${BODY_FIELDS}),childTabs(tabProperties(tabId)))`;
+/*
+ * What a document's header is read from (ADR-061): the text a reader sees,
+ * a chip's included, of the first tab's paragraphs and of its tables.
+ */
+const OPENING_PARAGRAPH_FIELDS =
+  'paragraph(paragraphStyle(namedStyleType),elements(textRun(content),inlineObjectElement(inlineObjectId),person(personProperties(name,email)),dropdown(dropdownProperties(displayValue))))';
+const OPENING_FIELDS = `tabs(tabProperties(tabId),documentTab(body(content(${OPENING_PARAGRAPH_FIELDS},table(tableRows(tableCells(content(${OPENING_PARAGRAPH_FIELDS}))))))))`;
 
 type Sleep = (milliseconds: number) => Promise<void>;
 
@@ -79,6 +87,23 @@ const paragraphSchema = z
             inlineObjectElement: z
               .object({ inlineObjectId: z.string().optional() })
               .passthrough()
+              .optional(),
+            person: z
+              .object({
+                personProperties: z
+                  .object({
+                    name: z.string().optional(),
+                    email: z.string().optional(),
+                  })
+                  .optional(),
+              })
+              .optional(),
+            dropdown: z
+              .object({
+                dropdownProperties: z
+                  .object({ displayValue: z.string().optional() })
+                  .optional(),
+              })
               .optional(),
           })
           .passthrough(),
@@ -201,26 +226,28 @@ export class GoogleDocsClient {
     this.baseUrl = options.baseUrl ?? DOCS_API_BASE_URL;
   }
 
-  async inspectDocument(fileId: string): Promise<GoogleDocumentStructure> {
-    const url = new URL(
-      `${this.baseUrl}/documents/${encodeURIComponent(fileId)}`,
+  /**
+   * The first tab's blocks, for a header the site has no text to read it
+   * from. A request of its own: it reads chips, which nothing published
+   * needs, so a change in how Google names them cannot stop a document. It is
+   * tried twice at most, since a report waits for it.
+   */
+  async readOpening(
+    fileId: string,
+  ): Promise<readonly SourceStructuralElement[]> {
+    const { parsed } = await this.readDocument(
+      fileId,
+      OPENING_FIELDS,
+      Math.min(this.options.maxRetries, 1),
     );
-    url.searchParams.set('includeTabsContent', 'true');
-    url.searchParams.set('fields', DOCUMENT_FIELDS);
-    const response = await this.request(url, fileId);
+    return parsed.tabs[0]?.documentTab?.body?.content ?? [];
+  }
 
-    let parsed: z.infer<typeof documentResponseSchema>;
-    try {
-      parsed = documentResponseSchema.parse(await response.json());
-    } catch (error: unknown) {
-      throw new GoogleApiError(
-        'Google Docs API returned an invalid structural response.',
-        'invalid_response',
-        response.status,
-        this.safeRequestId(response),
-        { cause: error, fileId },
-      );
-    }
+  async inspectDocument(fileId: string): Promise<GoogleDocumentStructure> {
+    const { parsed, response } = await this.readDocument(
+      fileId,
+      DOCUMENT_FIELDS,
+    );
 
     if (parsed.tabs.some((tab) => (tab.childTabs?.length ?? 0) > 0)) {
       throw new GoogleApiError(
@@ -274,8 +301,42 @@ export class GoogleDocsClient {
     };
   }
 
-  private async request(url: URL, fileId: string): Promise<Response> {
-    for (let attempt = 0; attempt <= this.options.maxRetries; attempt += 1) {
+  private async readDocument(
+    fileId: string,
+    fields: string,
+    maxRetries = this.options.maxRetries,
+  ): Promise<{
+    parsed: z.infer<typeof documentResponseSchema>;
+    response: Response;
+  }> {
+    const url = new URL(
+      `${this.baseUrl}/documents/${encodeURIComponent(fileId)}`,
+    );
+    url.searchParams.set('includeTabsContent', 'true');
+    url.searchParams.set('fields', fields);
+    const response = await this.request(url, fileId, maxRetries);
+    try {
+      return {
+        parsed: documentResponseSchema.parse(await response.json()),
+        response,
+      };
+    } catch (error: unknown) {
+      throw new GoogleApiError(
+        'Google Docs API returned an invalid structural response.',
+        'invalid_response',
+        response.status,
+        this.safeRequestId(response),
+        { cause: error, fileId },
+      );
+    }
+  }
+
+  private async request(
+    url: URL,
+    fileId: string,
+    maxRetries: number,
+  ): Promise<Response> {
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       let response: Response;
       try {
         const accessToken =
@@ -288,7 +349,7 @@ export class GoogleDocsClient {
           signal: AbortSignal.timeout(this.options.timeoutMilliseconds),
         });
       } catch (error: unknown) {
-        if (attempt < this.options.maxRetries) {
+        if (attempt < maxRetries) {
           await this.sleep(this.retryDelayMilliseconds(attempt));
           continue;
         }
@@ -305,7 +366,7 @@ export class GoogleDocsClient {
         const reasons = await readGoogleApiErrorReasons(response);
         if (
           isRetryableGoogleApiFailure(response.status, reasons) &&
-          attempt < this.options.maxRetries
+          attempt < maxRetries
         ) {
           await this.sleep(
             this.retryDelayMilliseconds(

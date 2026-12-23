@@ -86,6 +86,8 @@ export const syncReportSchema = z.object({
       sourceUrl: z.url(),
       slug: z.string().min(1).optional(),
       publishedVersion: z.iso.datetime().optional(),
+      /** Of a Google Doc the site shows no version of (ADR-061). */
+      owner: z.string().min(1).nullable().optional(),
     }),
   ),
   ignoredFolders: z.array(

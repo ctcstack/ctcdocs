@@ -638,7 +638,7 @@ function contentHealthTree(input: ContentHealthInput): Element {
             e('label', { htmlFor: 'health-filter-owner' }, 'Owner'),
             e('select#health-filter-owner', { name: 'owner' }, [
               e('option', { value: '' }, 'Anyone'),
-              view.owned.withoutOwner > 0
+              view.unowned
                 ? e('option', { value: NO_OWNER }, 'No owner')
                 : null,
               view.owners.map((owner) => e('option', { value: owner }, owner)),

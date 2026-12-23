@@ -319,6 +319,11 @@ export interface UnpublishedItem {
   slug?: string;
   /** For a document out of date: when the version on the site was edited. */
   publishedVersion?: string;
+  /**
+   * For a Google Doc the site shows no version of: who its header says
+   * answers for it, `null` when it names no one (ADR-061).
+   */
+  owner?: string | null;
 }
 
 /** A folder the configuration keeps off the site, with what is in it. */
