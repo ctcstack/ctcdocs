@@ -7,7 +7,7 @@
  * scan has read the line it stands on: nothing else scanned the document.
  * What cannot be read is left out, and never stops a run.
  */
-import type { HeaderRule } from '@ctcstack/ctcdocs-core';
+import type { AccessConfiguration, HeaderRule } from '@ctcstack/ctcdocs-core';
 
 import type { DocumentInspector } from '../conversion/convert-document.js';
 import { GOOGLE_DRIVE_DOCUMENT_MIME_TYPE } from '../google/drive-types.js';
@@ -103,6 +103,11 @@ export async function withHeldOwners<
 >(input: {
   readonly items: readonly TItem[];
   readonly rule: HeaderRule | undefined;
+  /**
+   * The site's access rules. Without them every reader opens the page, and
+   * the text of a document that is not on the site is not theirs to read.
+   */
+  readonly access: AccessConfiguration | undefined;
   readonly inspector: DocumentInspector;
   /** Whether the secret scan finds anything in a line of a document. */
   readonly hasSecret: (
@@ -111,7 +116,8 @@ export async function withHeldOwners<
   ) => boolean | Promise<boolean>;
   readonly now?: () => number;
 }): Promise<(TItem & { owner?: string | null })[]> {
-  const { rule, inspector, hasSecret, now = Date.now } = input;
+  const { inspector, hasSecret, now = Date.now } = input;
+  const rule = input.access ? input.rule : undefined;
   const started = now();
   const field = rule?.owner;
   const items: (TItem & { owner?: string | null })[] = [];

@@ -1382,9 +1382,8 @@ async function synchronize(
   const { secretScan } = run;
   const unpublished = await withHeldOwners({
     items: listed,
-    // Without access rules every reader opens the page, and the document's
-    // text is not theirs to read.
-    rule: site.access ? site.contentHealth.header : undefined,
+    rule: site.contentHealth.header,
+    access: site.access,
     inspector: run.inspector,
     hasSecret: async (fileId, line) =>
       secretScan !== undefined &&

@@ -1253,6 +1253,7 @@ async function reportPublish(input: {
       unpublished: await withHeldOwners({
         items: syncReport.unpublished,
         rule: settings.contentHealth.rules.header,
+        access: settings.access,
         inspector: input.drive.sources.inspector,
         hasSecret: (fileId, line) =>
           input.scan.scanDocument({

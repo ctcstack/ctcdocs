@@ -1,9 +1,10 @@
-import type { HeaderRule } from '@ctcstack/ctcdocs-core';
+import type { AccessConfiguration, HeaderRule } from '@ctcstack/ctcdocs-core';
 import { describe, expect, it } from 'vitest';
 
 import type { DocumentInspector } from '../conversion/convert-document.js';
 import { GOOGLE_DRIVE_DOCUMENT_MIME_TYPE } from '../google/drive-types.js';
 import type { SourceStructuralElement } from '../titles/source-title.js';
+import { ACCESS } from '../test-support/assemble-fixture.js';
 import { withHeldOwners } from './held-owners.js';
 
 const RULE: HeaderRule = {
@@ -54,6 +55,7 @@ async function ownerOf(
   const [item] = await withHeldOwners({
     items: [held()],
     rule: RULE,
+    access: ACCESS,
     inspector: inspectorOf({ doc: opening }),
     hasSecret,
   });
@@ -151,6 +153,7 @@ describe('the owner of a document the site does not show', () => {
       withHeldOwners({
         items,
         rule: RULE,
+        access: ACCESS,
         inspector: inspectorOf(openings, read),
         hasSecret: () => false,
         now: () => read.length * 60_000,
@@ -171,7 +174,13 @@ describe('the owner of a document the site does not show', () => {
     const hasSecret = () => false;
 
     await expect(
-      withHeldOwners({ items, rule: RULE, inspector, hasSecret }),
+      withHeldOwners({
+        items,
+        rule: RULE,
+        access: ACCESS,
+        inspector,
+        hasSecret,
+      }),
     ).resolves.toEqual([
       items[0],
       { ...held('doc'), owner: 'Kim' },
@@ -180,11 +189,16 @@ describe('the owner of a document the site does not show', () => {
     ]);
     expect(read).toEqual(['unreadable', 'doc']);
 
-    // A project that names no owner line has none to read.
+    // A project that names no owner line has none to read, and one without
+    // access rules would show it to every reader.
     read.length = 0;
-    for (const rule of [undefined, { fields: RULE.fields }]) {
+    for (const [rule, access] of [
+      [undefined, ACCESS],
+      [{ fields: RULE.fields }, ACCESS],
+      [RULE, undefined],
+    ] satisfies [HeaderRule | undefined, AccessConfiguration | undefined][]) {
       await expect(
-        withHeldOwners({ items, rule, inspector, hasSecret }),
+        withHeldOwners({ items, rule, access, inspector, hasSecret }),
       ).resolves.toEqual(items);
     }
     expect(read).toEqual([]);
