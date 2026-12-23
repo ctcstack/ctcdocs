@@ -70,3 +70,15 @@ overrides:
   # only linkedom, which this repository's tests use. Drop this once linkedom
   # asks for 4.1.0 or later.
   'domutils@>=4.0.0 <4.1.0': 4.1.2
+
+# Advisories the audit passes over for now, each named alone; it still fails
+# on any other. domutils is fixed in 4.1.0 only, and cheerio 1.2.0 and svgo
+# 4.1.0 need 3.x: 4.x has no `isTag`, which their selectors call.
+# GHSA-42h4-gpjh-8xhf: `removeSubsets` takes quadratic time on many nodes. It
+# reads documents the organization's own editors wrote; 20,000 tables in one
+# take under a second. GHSA-67qx-9g9r-35qr: `getFeed`, which nothing here
+# calls. Drop both once cheerio and svgo take domutils 4.1.0 or later.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
