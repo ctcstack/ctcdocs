@@ -17,7 +17,10 @@
 const FILTERS = ['section', 'type', 'status', 'owner'] as const;
 export type Filter = (typeof FILTERS)[number];
 
-/** What a row can be filtered by: its values; `''` where it says nothing. */
+/**
+ * What a row can be filtered by: its values; `''` where the document says
+ * nothing, and none where the page does not tell what it says.
+ */
 export type RowValues = Readonly<Record<Filter, readonly string[]>>;
 
 /** The values chosen in each filter; none in a filter that is not used. */
@@ -45,12 +48,14 @@ export function rowValues(
   group: string,
   data: Readonly<Record<string, string | undefined>>,
 ): RowValues {
-  const { subfolder, type = '', status = '', owner = '' } = data;
+  const { subfolder, type, status, owner } = data;
+  const told = (value: string | undefined) =>
+    value === undefined ? [] : [value];
   return {
     section: subfolder ? [group, nestedSection(group, subfolder)] : [group],
-    type: [type],
-    status: [status],
-    owner: [owner],
+    type: told(type),
+    status: told(status),
+    owner: told(owner),
   };
 }
 
@@ -124,22 +129,38 @@ function countsOf(
   return counts;
 }
 
-/** The choice an address names, of the values the page offers. */
-export function choiceOf(
-  search: string,
-  options: Readonly<Record<Filter, readonly Option[]>>,
-): Choice {
+/** The choice an address names, whether or not the page offers it. */
+export function choiceOf(search: string): Choice {
   const params = new URLSearchParams(search);
-  const chosen = (filter: Filter) => {
-    const offered = new Set(options[filter].map(({ value }) => value));
-    return new Set(params.getAll(filter).filter((value) => offered.has(value)));
-  };
+  const chosen = (filter: Filter) => new Set(params.getAll(filter));
   return {
     section: chosen('section'),
     type: chosen('type'),
     status: chosen('status'),
     owner: chosen('owner'),
   };
+}
+
+/**
+ * The options with those chosen that no document has any longer, or none the
+ * reader may open: a saved view then says that nothing matches, rather than
+ * show every document.
+ */
+export function withChosen(
+  options: readonly Option[],
+  chosen: ReadonlySet<string>,
+): readonly Option[] {
+  const offered = new Set(options.map(({ value }) => value));
+  return [
+    ...options,
+    ...[...chosen]
+      .filter((value) => !offered.has(value))
+      .map((value) => ({
+        value,
+        label: value.replace('\n', ' / ') || NOT_SET,
+        nested: false,
+      })),
+  ];
 }
 
 /**
@@ -181,6 +202,7 @@ export function mountCorpusFilters(host: HTMLElement): void {
   const status = host.querySelector<HTMLElement>('[data-shown]');
   const clear = host.querySelector<HTMLElement>('[data-clear]');
   const copy = host.querySelector<HTMLElement>('[data-copy]');
+  const copied = host.querySelector<HTMLElement>('[data-copied]');
   const groups = [...doc.querySelectorAll<HTMLElement>('.corpus-group')];
   const rows: Row[] = groups.flatMap((group) => {
     const label =
@@ -189,7 +211,7 @@ export function mountCorpusFilters(host: HTMLElement): void {
       (element) => ({ element, values: rowValues(label, element.dataset) }),
     );
   });
-  if (!page || !form || !status || !clear || !copy || rows.length === 0) {
+  if (!page || !form || !status || !clear || !copy || !copied || !rows.length) {
     return;
   }
   const values = rows.map((row) => row.values);
@@ -198,14 +220,15 @@ export function mountCorpusFilters(host: HTMLElement): void {
     menus.set(menu.dataset.filter as Filter, menu);
   }
 
-  const options = Object.fromEntries(
-    FILTERS.map((filter) => [filter, optionsOf(filter, values)]),
-  ) as Record<Filter, readonly Option[]>;
-  const chosenAtStart = choiceOf(page.location.search, options);
+  const chosenAtStart = choiceOf(page.location.search);
   for (const [filter, menu] of menus) {
     const list = menu.querySelector('ul');
-    menu.hidden = options[filter].length === 0;
-    for (const { value, label, nested } of options[filter]) {
+    const options = withChosen(
+      optionsOf(filter, values),
+      chosenAtStart[filter],
+    );
+    menu.hidden = options.length === 0;
+    for (const { value, label, nested } of options) {
       const item = doc.createElement('li');
       item.toggleAttribute('data-nested', nested);
       const field = doc.createElement('label');
@@ -287,6 +310,14 @@ export function mountCorpusFilters(host: HTMLElement): void {
 
   form.addEventListener('submit', (event) => event.preventDefault());
   form.addEventListener('change', apply);
+  // Going back to a view the address named before.
+  page.addEventListener('popstate', () => {
+    const named = choiceOf(page.location.search);
+    for (const box of boxes) {
+      box.checked = named[box.name as Filter].has(box.value);
+    }
+    apply();
+  });
   clear.addEventListener('click', () => {
     for (const box of boxes) {
       box.checked = false;
@@ -302,7 +333,11 @@ export function mountCorpusFilters(host: HTMLElement): void {
     } catch {
       copy.textContent = 'Copy the address bar';
     }
-    setTimeout(() => (copy.textContent = 'Copy link'), 2000);
+    copied.textContent = copy.textContent;
+    setTimeout(() => {
+      copy.textContent = 'Copy link';
+      copied.textContent = '';
+    }, 2000);
   });
 
   // One menu at a time, closed by Escape or by going elsewhere.
@@ -326,17 +361,14 @@ export function mountCorpusFilters(host: HTMLElement): void {
       }
     });
   }
-  doc.addEventListener('click', (event) => {
-    const inside = [...menus.values()].find((menu) =>
-      menu.contains(event.target as Node),
+  // An open one would cover whatever takes the focus next.
+  for (const gone of ['click', 'focusin']) {
+    doc.addEventListener(gone, (event) =>
+      closeOthers(
+        [...menus.values()].find((menu) => menu.contains(event.target as Node)),
+      ),
     );
-    closeOthers(inside);
-  });
-  form.addEventListener('focusout', (event) => {
-    if (event.relatedTarget && !form.contains(event.relatedTarget as Node)) {
-      closeOthers();
-    }
-  });
+  }
 
   apply();
   host.hidden = false;

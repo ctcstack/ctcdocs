@@ -61,6 +61,19 @@ describe('what a document says of itself', () => {
     },
   );
 
+  it('is found however an accent is written', () => {
+    const rules = {
+      titles: { labels: ['Política'], separator: '—', dates: true, avoid: [] },
+      bankAccounts: false,
+    };
+    const title = 'Política — Vacaciones';
+    for (const form of ['NFC', 'NFD']) {
+      expect(labels(title.normalize(form), '', rules)).toEqual({
+        type: 'Política',
+      });
+    }
+  });
+
   it('gives one owner one name, however a header writes it', () => {
     for (const written of ['K. Lee', 'team lead (kim)', 'KIM LEE']) {
       expect(labels('A', `Owner: ${written}\n`)).toEqual({ owner: 'Kim Lee' });
@@ -71,15 +84,13 @@ describe('what a document says of itself', () => {
     });
   });
 
-  it('takes a status as written where the project lists no values for it', () => {
+  it('takes no status the project lists nowhere, since assistants are told of each', () => {
     const header = {
       fields: [{ name: 'Status' }],
       status: { field: 'Status', offSite: [], review: [], retired: ['Old'] },
     };
     const rules = { header, bankAccounts: false };
-    expect(labels('Guide — A', 'Status: In use\n', rules)).toEqual({
-      status: 'In use',
-    });
+    expect(labels('Guide — A', 'Status: In use\n', rules)).toBeUndefined();
     expect(labels('Guide — A', 'Status: old\n', rules)).toEqual({
       status: 'Old',
       mark: 'retired',

@@ -256,8 +256,8 @@ export function describeMarkdown(
   if (!around) {
     return firstParagraph(tree.children);
   }
-  if (around.under.length > 0) {
-    return truncateDescription(around.under.join(' ').replace(/\s+/gu, ' '));
+  if (around.under !== '') {
+    return truncateDescription(around.under.replace(/\s+/gu, ' '));
   }
   return firstParagraph(around.after) ?? firstParagraph(around.before);
 }

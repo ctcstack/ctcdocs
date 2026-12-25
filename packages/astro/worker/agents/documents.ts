@@ -340,7 +340,7 @@ function folderReadings(folder: FolderName | undefined): string[][] {
 }
 
 /** Labels compare without case or surrounding space. */
-const fold = (label: string) => label.trim().toLowerCase();
+const fold = (label: string) => label.normalize('NFC').trim().toLowerCase();
 
 function isUnder(
   path: readonly string[],

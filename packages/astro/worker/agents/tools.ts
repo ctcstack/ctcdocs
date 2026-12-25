@@ -214,26 +214,40 @@ const LABEL_VALUE = z.union([z.string(), z.array(z.string()).min(1)]);
 /** Values one text for an assistant names at most. */
 const NAMED_VALUES = 40;
 
+/** The values there are, as far as one text names them. */
+function listedValues(values: readonly string[]): string {
+  const more = values.length - NAMED_VALUES;
+  return `${values.slice(0, NAMED_VALUES).join('; ')}${more > 0 ? `; and ${more} more, which a folder of its own narrows down` : ''}`;
+}
+
 /**
  * A browse's fields for what documents say of themselves, naming the values
- * there are; a label none of the documents has is not offered.
+ * there are. They are offered together or not at all: a field left out is
+ * dropped from a call that gives it, and the answer would be everything.
  */
 function labelFields(values: ReturnType<typeof labelValues>) {
-  const listed = (name: LabelName) =>
-    values[name].slice(0, NAMED_VALUES).join('; ');
+  const listed = (name: LabelName) => listedValues(values[name]);
   const descriptions: Readonly<Record<LabelName, string>> = {
     type: `Only documents of this type, or of any in a list: ${listed('type')}`,
     status: `Only documents that give this status, or any in a list: ${listed('status')}. Many documents may give none`,
     owner:
       'Only documents that name this owner, or any in a list, by the whole name; when none does, the answer lists the names there are. Many documents may name none',
   };
-  // One left out is never given, which its type allows: each is optional.
-  return Object.fromEntries(
-    LABEL_NAMES.filter((name) => values[name].length > 0).map((name) => [
-      name,
-      LABEL_VALUE.optional().describe(descriptions[name]),
-    ]),
-  ) as Record<LabelName, z.ZodOptional<typeof LABEL_VALUE>>;
+  const field = (name: LabelName) =>
+    LABEL_VALUE.optional().describe(
+      values[name].length > 0
+        ? descriptions[name]
+        : `No document this person may open names its ${name}`,
+    );
+  const fields = {
+    type: field('type'),
+    status: field('status'),
+    owner: field('owner'),
+  };
+  // One not offered is never given, which its type allows: each is optional.
+  return LABEL_NAMES.some((name) => values[name].length > 0)
+    ? fields
+    : ({} as typeof fields);
 }
 
 const LABEL_WORDS: Readonly<Record<LabelName, string>> = {
@@ -254,7 +268,7 @@ function nothingOfKind(
     (name) =>
       values[name].length === 0
         ? ` They name no ${LABEL_WORDS[name]}.`
-        : ` Their ${LABEL_WORDS[name]}: ${values[name].slice(0, NAMED_VALUES).join('; ')}.`,
+        : ` Their ${LABEL_WORDS[name]}: ${listedValues(values[name])}.`,
   );
   return `None of the documents this person may open here is of that kind: the counts are zero.${named.join('')}`;
 }

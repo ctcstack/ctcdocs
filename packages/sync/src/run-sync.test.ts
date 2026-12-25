@@ -467,6 +467,46 @@ describe('basic Markdown sync', () => {
     ).toBe(false);
   });
 
+  it('writes a description again when a full export finds a new header rule', async () => {
+    const repository = await temporaryRepository();
+    const sync = (
+      contentHealth: typeof testSiteConfiguration.contentHealth,
+      timestamp: string,
+    ) =>
+      runSync(
+        createSyncContext(repository, {
+          ...testSiteConfiguration,
+          contentHealth,
+        }),
+        {
+          inventoryResult: inventory(),
+          markdownExporter: {
+            exportMarkdown: () =>
+              Promise.resolve(
+                new TextEncoder().encode('Type: Guide\n\nHow to ask.\n'),
+              ),
+          },
+          now: () => new Date(timestamp),
+        },
+        { full: true },
+      );
+    const description = async () =>
+      /^"?description"?: (.*)$/mu.exec(
+        await readFile(
+          resolve(repository, 'src/content/docs/_generated/doc-one.md'),
+          'utf8',
+        ),
+      )?.[1];
+    const none = { bankAccounts: false };
+    const ruled = { ...none, header: { fields: [{ name: 'Type' }] } };
+
+    await sync(none, firstTimestamp);
+    expect(await description()).toBe('"Type: Guide"');
+    expect((await sync(ruled, secondTimestamp)).outputChanged).toBe(true);
+    expect(await description()).toBe('"How to ask."');
+    expect((await sync(ruled, secondTimestamp)).outputChanged).toBe(false);
+  });
+
   it('uses HTML ZIP fallback and atomically writes deduplicated local assets', async () => {
     const repository = await temporaryRepository('kb-sync-hybrid-');
     const pixel = Buffer.from(

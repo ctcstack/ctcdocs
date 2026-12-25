@@ -46,9 +46,15 @@ const LONGEST_RETURN_PATH = 1024;
 /**
  * Where a reader is sent back after signing in: a path on this site only.
  * Anything else — another origin, a protocol-relative address, a path the
- * canonical form refuses — returns them to the home page.
+ * canonical form refuses — returns them to the home page. One too long for
+ * the cookie loses what it asks of the page, such as the filters of the full
+ * index, and keeps the page.
  */
-export function returnPath(value: string | null | undefined): string {
+export function returnPath(address: string | null | undefined): string {
+  const value =
+    address && address.length > LONGEST_RETURN_PATH
+      ? address.replace(/[?#].*$/su, '')
+      : address;
   if (
     !value ||
     value.length > LONGEST_RETURN_PATH ||

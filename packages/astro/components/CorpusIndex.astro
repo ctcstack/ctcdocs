@@ -92,8 +92,12 @@ const GroupHeading = heading ? 'h3' : 'h2';
           >
             {group.documents.map((entry) => (
               <li
-                data-owner={entry.labels?.owner ?? ''}
-                data-status={entry.labels?.status ?? ''}
+                data-owner={
+                  entry.openToMembers ? (entry.labels?.owner ?? '') : undefined
+                }
+                data-status={
+                  entry.openToMembers ? (entry.labels?.status ?? '') : undefined
+                }
                 data-subfolder={entry.subfolder ?? ''}
                 data-type={entry.labels?.type ?? ''}
               >
@@ -163,11 +167,11 @@ const GroupHeading = heading ? 'h3' : 'h2';
      * are not drawn without script.
      */
     .corpus:first-child,
-    :global(corpus-filters) + .corpus {
+    :global(corpus-filters) ~ .corpus {
       margin-top: 0;
     }
 
-    :is(.corpus:first-child, :global(corpus-filters) + .corpus)
+    :is(.corpus:first-child, :global(corpus-filters) ~ .corpus)
       .corpus-group:first-of-type {
       margin-top: 0;
     }

@@ -645,6 +645,30 @@ describe('what documents say of themselves', () => {
       }),
     },
   };
+  /** The map with an owner for each document, and nothing else said. */
+  const withOwners = (owner: (n: number) => string, map = MAP) => ({
+    ...map,
+    agents: {
+      ...(map.agents as NonNullable<AccessMapFile['agents']>),
+      documents: (map.agents?.documents ?? []).map((document, n) => ({
+        ...document,
+        labels: { owner: owner(n) },
+      })),
+    },
+  });
+  /** One who may open documents that say a type, and none an owner. */
+  const kinds = access(readers.member, {
+    map: {
+      ...MAP,
+      agents: {
+        ...(MAP.agents as NonNullable<AccessMapFile['agents']>),
+        documents: (MAP.agents?.documents ?? []).map((document) => ({
+          ...document,
+          labels: { type: 'Guide' },
+        })),
+      },
+    },
+  });
   const member = access(readers.member, { map: labelled });
   const team = access(readers.team, { map: labelled });
 
@@ -708,9 +732,73 @@ describe('what documents say of themselves', () => {
   it('offers a reader the values there are, and a project without them no field', async () => {
     const offered = await call(member, 'tools/list', {});
     expect(offered).toContain('any in a list: Active. Many');
+    expect(await call(kinds, 'tools/list', {})).toContain(
+      'No document this person may open names its owner',
+    );
     expect(offered).not.toMatch(/Plan|Old|Team Lead|Ann Example/u);
     const without = await call(access(readers.member), 'tools/list', {});
     expect(without).not.toContain('this owner');
+  });
+
+  it('answers for a label no document has, rather than leave it out', async () => {
+    const answer = await call(kinds, 'tools/call', browse({ owner: 'Ann' }));
+    expect(answer).toContain('They name no owners.');
+    expect(answer).not.toContain('aaaaaa');
+  });
+
+  it('finds an owner however an accent is written', () => {
+    const map = withOwners(() => 'Rene\u0301');
+    expect(
+      browseFolder(access(readers.member, { map }), undefined, undefined, {
+        owner: 'Ren\u00e9',
+      })?.count,
+    ).toBeGreaterThan(0);
+  });
+
+  it('says how many values it leaves out of a long list', async () => {
+    const many: Row[] = Array.from({ length: 45 }, (_, n) => [
+      `${n}`.padStart(6, 'a'),
+      `Page ${n}`,
+      [],
+      'members',
+      null,
+    ]);
+    const map = withOwners((n) => `Owner ${n}`, catalogMap(many));
+    expect(
+      await call(
+        access(readers.member, { map }),
+        'tools/call',
+        browse({ owner: 'Nobody' }),
+      ),
+    ).toContain('; and 5 more');
+  });
+
+  it('publishes a schema with every field an answer has', async () => {
+    const message = (text: string) =>
+      JSON.parse(text.replace(/^[\s\S]*?data: /u, '')) as {
+        result: {
+          tools: { name: string; outputSchema: Schema }[];
+          structuredContent: Record<string, object[]>;
+        };
+      };
+    type Schema = { properties: Record<string, { items: Schema }> };
+    const { tools } = message(await call(team, 'tools/list', {})).result;
+    for (const [name, list, args] of [
+      ['browse', 'documents', { folder: 'Team' }],
+      ['search', 'results', { query: 'x' }],
+      ['recent', 'results', {}],
+    ] as const) {
+      const answer = message(
+        await call(team, 'tools/call', { name, arguments: args }),
+      ).result.structuredContent[list];
+      const schema = tools.find((tool) => tool.name === name)?.outputSchema;
+      const known = Object.keys(
+        schema?.properties[list]?.items.properties ?? {},
+      );
+      const given = new Set(answer?.flatMap((entry) => Object.keys(entry)));
+      expect(given, name).toContain('status');
+      expect(known, name).toEqual(expect.arrayContaining([...given]));
+    }
   });
 
   it('says which values there are when none matches, and records the narrowing', async () => {
@@ -932,6 +1020,52 @@ describe('a narrowed search', () => {
     expect(everyone.queries.map(({ restriction }) => restriction)).toEqual([
       undefined,
     ]);
+  });
+
+  it('puts the answers of every part together, asked all at once', async () => {
+    const corpus = Array.from(
+      { length: 2 * (FILTER_VALUES + 1) },
+      (_, n): Row => [
+        `${n}`.padStart(6, 'a'),
+        `Page ${n}`,
+        n <= FILTER_VALUES ? ['In'] : ['Out'],
+        'members',
+        null,
+      ],
+    );
+    const parts: (readonly string[])[] = [];
+    let answer: () => void = () => undefined;
+    const allAsked = new Promise<void>((resolve) => (answer = resolve));
+    const index = {
+      search: async (
+        ...[, , , restriction]: Parameters<FixedIndex['search']>
+      ): Promise<IndexedChunk[]> => {
+        const part = restriction && 'in' in restriction ? restriction.in : [];
+        parts.push(part);
+        if (parts.length === 2) {
+          answer();
+        }
+        // Never settles for parts asked one after another.
+        await allAsked;
+        return part.slice(0, 2).map((id, n) => ({
+          key: `docs/${id}.md`,
+          text: `A passage of ${id}.`,
+          class: 'members',
+          score: part.length === 1 ? 0.9 : 0.5 - n / 10,
+        }));
+      },
+    };
+    const results = await searchDocuments(
+      access(readers.member, {
+        map: catalogMap(corpus),
+        index: index as unknown as FixedIndex,
+      }),
+      'x',
+      { folder: 'In' },
+    );
+    // The second part is the one document past forty, and the best match.
+    expect(parts.map((part) => part.length)).toEqual([FILTER_VALUES, 1]);
+    expect(ids(results)).toEqual([parts[1]?.[0], parts[0]?.[0], parts[0]?.[1]]);
   });
 
   it('refuses a date it cannot read before asking the index', async () => {

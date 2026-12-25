@@ -10,13 +10,17 @@ import {
   rowValues,
   searchOf,
   shownLabel,
+  withChosen,
 } from './corpus-filters';
 
+/** A row of the page, which names each label it has nothing for too. */
+const row = (group: string, data: Record<string, string>) =>
+  rowValues(group, { type: '', status: '', owner: '', ...data });
 const ROWS = [
-  rowValues('Teams', { subfolder: 'Sales', type: 'Guide', status: 'Active' }),
-  rowValues('Teams', { subfolder: 'Ads', type: 'Policy', owner: 'Kim' }),
-  rowValues('Teams', { type: 'Guide', status: 'Old', owner: 'Ann' }),
-  rowValues('Tools', { type: '', status: 'Active' }),
+  row('Teams', { subfolder: 'Sales', type: 'Guide', status: 'Active' }),
+  row('Teams', { subfolder: 'Ads', type: 'Policy', owner: 'Kim' }),
+  row('Teams', { type: 'Guide', status: 'Old', owner: 'Ann' }),
+  row('Tools', { type: '', status: 'Active' }),
 ];
 
 describe('what the filters offer', () => {
@@ -38,34 +42,38 @@ describe('what the filters offer', () => {
   });
 
   it('is nothing for a filter no document says anything for', () => {
-    expect(optionsOf('owner', [rowValues('Tools', {})])).toEqual([]);
+    expect(optionsOf('owner', [row('Tools', {})])).toEqual([]);
+  });
+
+  it('counts no document as saying nothing where the page does not tell', () => {
+    const closed = rowValues('Tools', { type: 'Guide' });
+    expect(closed).toMatchObject({ type: ['Guide'], status: [], owner: [] });
+    expect(
+      optionsOf('status', [row('Tools', { status: 'Active' }), closed]),
+    ).toEqual([{ value: 'Active', label: 'Active', nested: false }]);
+  });
+
+  it('is also what was chosen and no document has', () => {
+    const offered = optionsOf('type', [row('Tools', { type: 'Guide' })]);
+    expect(withChosen(offered, new Set(['Guide']))).toEqual(offered);
+    expect(
+      withChosen(offered, new Set(['Memo', 'Teams\nAds', ''])).slice(1),
+    ).toEqual([
+      { value: 'Memo', label: 'Memo', nested: false },
+      { value: 'Teams\nAds', label: 'Teams / Ads', nested: false },
+      { value: '', label: NOT_SET, nested: false },
+    ]);
   });
 });
 
 describe('the address', () => {
-  const options = {
-    section: optionsOf('section', ROWS),
-    type: optionsOf('type', ROWS),
-    status: optionsOf('status', ROWS),
-    owner: optionsOf('owner', ROWS),
-  };
-
   it('names several values, one that says nothing, and what else it said', () => {
     const search = '?ref=mail&section=Teams%0AAds&status=Active&status=';
-    const choice = choiceOf(search, options);
+    const choice = choiceOf(search);
     expect([...choice.status]).toEqual(['Active', '']);
     expect(searchOf(choice, search)).toBe(search);
-    expect(searchOf(choiceOf('', options), search)).toBe('?ref=mail');
-    expect(searchOf(choiceOf('', options), '')).toBe('');
-  });
-
-  it('chooses nothing the page does not offer', () => {
-    expect(choiceOf('?type=Memo&owner=Kim', options)).toEqual({
-      section: new Set(),
-      type: new Set(),
-      status: new Set(),
-      owner: new Set(['Kim']),
-    });
+    expect(searchOf(choiceOf(''), search)).toBe('?ref=mail');
+    expect(searchOf(choiceOf(''), '')).toBe('');
   });
 });
 
@@ -92,7 +100,7 @@ function mounted(search: string, index = INDEX) {
       )
       .join(
         '',
-      )}<button data-clear hidden type="button"></button><button data-copy hidden type="button"></button></div><p data-shown></p></form></corpus-filters>${index}</body></html>`,
+      )}<button data-clear hidden type="button"></button><button data-copy hidden type="button"></button></div><span data-copied></span><p data-shown></p></form></corpus-filters>${index}</body></html>`,
   );
   const addresses: string[] = [];
   const location = { pathname: '/documents/', search, hash: '#teams' };
@@ -153,6 +161,13 @@ function mounted(search: string, index = INDEX) {
         .filter((group) => !group.hidden)
         .map((group) => group.querySelector('h2')?.textContent),
     says: () => host.querySelector('[data-shown]')?.textContent,
+    /** The browser's Back, to the address with `search`. */
+    back: (to: string) => {
+      location.search = to;
+      view.dispatchEvent(new view.Event('popstate'));
+    },
+    focus: (element: Element | null) =>
+      element?.dispatchEvent(new view.Event('focusin', { bubbles: true })),
   };
 }
 
@@ -203,10 +218,49 @@ describe('mountCorpusFilters', () => {
   });
 
   it('opens on the view an address names', () => {
-    const page = mounted('?section=Teams%0AAds&type=Nothing');
+    const page = mounted('?section=Teams%0AAds');
     expect(page.shown()).toEqual(['b']);
     expect(page.box('section', 'Teams\nAds').checked).toBe(true);
-    expect(page.addresses).toEqual(['/documents/?section=Teams%0AAds#teams']);
+    expect(page.addresses).toEqual([]);
+  });
+
+  it('shows nothing, and says so, for a view no document is in any longer', () => {
+    const page = mounted('?status=Active&owner=Kim');
+    expect(page.shown()).toEqual([]);
+    expect(page.says()).toBe('None of 4 documents match these filters');
+    expect(page.box('owner', 'Kim').checked).toBe(true);
+    expect(page.count('owner', 'Kim')).toBe('0');
+    expect(page.addresses).toEqual([]);
+
+    page.choose('owner', 'Kim', false);
+    expect(page.shown()).toEqual(['a', 'd']);
+  });
+
+  it('follows the address back to the view before', () => {
+    const page = mounted('?status=Old');
+    page.choose('status', 'Old', false);
+    page.choose('status', 'Active');
+    expect(page.shown()).toEqual(['a', 'd']);
+    page.back('');
+    expect(page.shown()).toHaveLength(4);
+    expect(page.box('status', 'Active').checked).toBe(false);
+    page.back('?status=Old');
+    expect(page.shown()).toEqual(['c']);
+  });
+
+  it('closes an open menu once the focus is elsewhere', () => {
+    const page = mounted('');
+    const menu = page.host.querySelector<HTMLDetailsElement>(
+      '[data-filter="status"]',
+    );
+    if (!menu) {
+      throw new Error('No status menu.');
+    }
+    menu.open = true;
+    page.focus(page.box('status', 'Active'));
+    expect(menu.open).toBe(true);
+    page.focus(page.host.querySelector('[data-filter="type"] summary'));
+    expect(menu.open).toBe(false);
   });
 
   it('stays out of a page without documents', () => {

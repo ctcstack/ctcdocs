@@ -706,7 +706,8 @@ Every part is optional, and a rule that is not stated is not checked:
   owner too. `owners` is optional: where one person or team is written in
   several ways, it gives the `name` to use and the other `spellings`, each as
   the whole line has it. The letter case does not matter, and a `name` alone,
-  without `spellings`, makes one owner of those that differ in it only. A document whose `status` is in `offSite` is listed
+  without `spellings`, makes one owner of those that differ in it only. A document
+  whose `status` is in `offSite` is listed
   under Fix now, and one in `review` under Fix next. One in `retired` is no
   longer in use, and is not listed. None takes a document off the site.
 - **`titles`**: every title starts with one of the `labels`, then the
@@ -727,7 +728,8 @@ Readers see what documents say of themselves, too
 ([ADR-017](ADR/017-full-index-page.md)). The All documents page
 is filtered by section, by type, which is the label a title starts with, and
 by the header's status and owner; a filter no document has a value for is not
-shown. A status in `review` or `retired` is marked beside the title: on the
+shown. A status counts where the project lists it, among its field's `values`
+or in one of the three lists: another one is as if there were none. A status in `review` or `retired` is marked beside the title: on the
 document's page, on All documents, in search and in what assistants are told.
 Assistants list documents by type, status and owner with `browse`.
 

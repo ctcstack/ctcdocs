@@ -304,14 +304,44 @@ test('the full index is filtered by its folders, and its address keeps the view'
   // shows the title, and nothing the document's own text says (ADR-039).
   for (const { slug } of closedDocuments()) {
     const row = rows.filter({ has: page.locator(`a[href="/${slug}/"]`) });
-    await expect(row).toHaveAttribute('data-status', '');
-    await expect(row).toHaveAttribute('data-owner', '');
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveAttribute('data-status');
+    await expect(row).not.toHaveAttribute('data-owner');
   }
 
-  // On a phone the open list keeps within the page.
+  // A view whose value no document has any longer says so (ADR-017).
+  await page.goto('/documents/?owner=No+such+owner');
+  await expect(shown).toHaveText(
+    `None of ${all} documents match these filters`,
+  );
+  await clear.click();
+  await expect(rows.filter({ visible: true })).toHaveCount(all);
+
+  // Every open list keeps within the page, beside the sidebar or without it,
+  // and gives way to the control that takes the focus next.
+  for (const width of [390, 820, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const menu of await filters.locator('details:visible').all()) {
+      await menu.locator('summary').click();
+      await expect(menu.locator('fieldset')).toBeInViewport({ ratio: 0.9 });
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+        `overflow at ${width}`,
+      ).toBeLessThanOrEqual(0);
+    }
+  }
+  await section.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(section.locator('fieldset')).toBeVisible();
+  await filters.locator('details:visible summary').last().focus();
+  await expect(section.locator('fieldset')).toBeHidden();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await section.locator('summary').click();
-  await expect(section.locator('fieldset')).toBeInViewport({ ratio: 0.9 });
   await expectNoAccessibilityViolations(page);
 });
 

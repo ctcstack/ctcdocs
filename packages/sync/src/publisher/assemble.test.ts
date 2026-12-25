@@ -687,7 +687,7 @@ describe('assemblePublish with a renderer of parts', () => {
 describe('assemblePublish with rules for headers and titles', () => {
   const rules = (retired: readonly string[]): ContentHealthConfiguration => ({
     header: {
-      fields: [{ name: 'Status' }, { name: 'Owner' }],
+      fields: [{ name: 'Status', values: ['Draft', 'Old'] }, { name: 'Owner' }],
       owner: 'Owner',
       status: { field: 'Status', offSite: ['Draft'], review: [], retired },
     },

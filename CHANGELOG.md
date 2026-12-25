@@ -43,10 +43,13 @@ All three packages share a version and are released together.
   document is next edited, or when a release exports every document again.
 - **With `contentHealth.header` or `contentHealth.titles` set, a store project
   is not rolled back past this release as it is.** An older site refuses a map
-  that says what documents say of themselves, and admits no one once its five
-  minutes of grace pass; an older publisher cannot read the manifest and stops
-  publishing. Remove both settings and let a publish write a map without them
-  first. Until the new publisher has published, a rollback is safe.
+  that says what documents say of themselves and turns readers away, and an
+  older publisher cannot read the manifest and stops publishing. Remove both
+  settings and let a publish write a map without them first; Operations gives
+  the steps. The deployment itself sends out the publisher just before the
+  site: when it stops between the two, choose **Re-run failed jobs** at once.
+- **An assistant's search kept to a folder of more than 40 documents asks AI
+  Search up to five times**, and each counts as a query in Cloudflare's bill.
 
 ## 0.38.2
 

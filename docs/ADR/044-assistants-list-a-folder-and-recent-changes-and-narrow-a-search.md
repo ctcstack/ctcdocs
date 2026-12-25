@@ -192,7 +192,11 @@ itself (ADR-061), each one value or a list of which any will do. The first two
 name in the tool's description the values the reader's documents have; when
 nothing matches, the answer names the values there are, the owners among them,
 so the next call can use one. A value no document of the reader's has is never
-named, and a label none of them has is no parameter. `search` does not take
+named, and says how many it leaves out past forty. The three are parameters
+together or, where no document says any of them, not at all: a parameter left
+out is dropped from a call that gives it, and the answer would be every
+document. A status is one the project lists, so no text of a document stands
+in the tool's description. `search` does not take
 them: it returns the best passages, and a list by type or owner is a list.
 Every tool that lists a document says its status when the project marks it.
 

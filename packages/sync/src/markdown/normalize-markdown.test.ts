@@ -112,6 +112,11 @@ describe('Markdown normalization', () => {
       'Purpose: how to ask for time off.',
     ],
     [
+      'what a document is for, without a full stop',
+      'Type: Guide\n\nPurpose: how we refund customers\n\nMore.\n',
+      'Purpose: how we refund customers',
+    ],
+    [
       'a sentence that tells a time',
       'Type: Guide\n\nWe meet daily at 10:30 in room 5\n\nMore.\n',
       'We meet daily at 10:30 in room 5',

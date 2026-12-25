@@ -75,8 +75,10 @@ export and no other request, but one: the owner of a document the site does
 not show, below. A header is looked for in the first twelve
 blocks of a document's text, before a heading that follows any, in the forms
 editors give it: a paragraph for each line, one paragraph with breaks, a list,
-a two-column table, or several lines in one. It ends at the first text that is
-not a short line of a name and a value. A line has to start with a field's name, so a sentence that mentions
+a two-column table, or several lines in one. It ends at a heading, a table or code
+after it, and at the first line that reads as text: one without a name and a
+colon that is long or ends as a sentence does. Lines the project does not list
+may stand among its own, with or without a value. A line has to start with a field's name, so a sentence that mentions
 an owner is not a header. A value fits a listed one whatever its case and
 whatever follows it: "Draft (checked in May)" is a draft.
 

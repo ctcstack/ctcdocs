@@ -205,6 +205,9 @@ describe('canonicalPath and returnPath', () => {
     ['https://evil.example/', '/'],
     ['/a%2f..%2fb', '/'],
     [`/${'a'.repeat(1100)}`, '/'],
+    // Too long for its query alone: the page is kept, without the query.
+    [`/documents/?owner=${'a'.repeat(1100)}#x`, '/documents/'],
+    [`//evil.example/?${'a'.repeat(1100)}`, '/'],
     [null, '/'],
   ])('return %s → %s', (value, expected) => {
     expect(returnPath(value)).toBe(expected);

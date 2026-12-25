@@ -27,7 +27,7 @@ const longestFirst = (values: readonly string[]) =>
 /** The label a title starts with, as the project lists it. */
 export function titleLabel(title: string, rule: TitleRule): string | undefined {
   return longestFirst(rule.labels).find(
-    (label) => word(escaped(label)).exec(title)?.index === 0,
+    (label) => word(escaped(label)).exec(title.normalize('NFC'))?.index === 0,
   );
 }
 
@@ -51,16 +51,17 @@ export function listedValue(
 }
 
 export interface DocumentStatus {
-  /**
-   * As the project lists it, or as written where the project lists no
-   * values for the line.
-   */
+  /** As the project lists it. */
   readonly value: string;
   /** Which of the project's lists it is in. */
   readonly among?: 'offSite' | 'review' | 'retired';
 }
 
-/** A document's status, from its header; none for a value not listed. */
+/**
+ * A document's status, from its header; none for a value the project lists
+ * nowhere. Assistants are told which statuses there are, so none of them may
+ * be whatever an editor typed.
+ */
 export function documentStatus(
   header: DocumentHeader | undefined,
   rule: HeaderRule,
@@ -78,7 +79,7 @@ export function documentStatus(
     ...status.retired,
   ]);
   if (listed === undefined) {
-    return values ? undefined : { value: shortened(given) };
+    return undefined;
   }
   const among = (['offSite', 'review', 'retired'] as const).find((list) =>
     status[list].some((entry) => folded(entry) === folded(listed)),

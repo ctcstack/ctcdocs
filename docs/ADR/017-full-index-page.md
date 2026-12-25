@@ -59,7 +59,10 @@ open. A filter no document has a value for is not drawn, and a document that
 says nothing is found under "Not set", never guessed at. Without script the
 whole list stays and no filter shows. A Git project's page is one file every
 member reads, so a row of a document closed to some of them carries its type
-alone, which its title already says.
+alone, which its title already says. It is found by no status or owner, "Not
+set" included, since the page does not tell. An address can name a value no
+document has any longer: the page then says that nothing matches, rather than
+show every document as if it did.
 
 The filters are here and not in the search window, which links to this page.
 A reader who filters wants the list of what there is; a search shows the ten

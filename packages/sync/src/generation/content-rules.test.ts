@@ -4,7 +4,7 @@ import type {
 } from '@ctcstack/ctcdocs-core';
 import { describe, expect, it } from 'vitest';
 
-import { readHeader } from '../markdown/document-header.js';
+import { headerOf, readHeader } from '../markdown/document-header.js';
 import { parseMarkdown } from '../markdown/parse-markdown.js';
 import {
   contentRuleNotes,
@@ -103,6 +103,53 @@ describe('the header a document opens with', () => {
       header('Type: Guide\n\nHow to ask.\n\nStatus: say where it is.\n'),
     ).toEqual({ Type: 'Guide' });
   });
+
+  it.each([
+    ['a name left without a value', '**Next review:**'],
+    ['a value that ends with a full stop', '**Approved by:** J. Smith Jr.'],
+    [
+      'a long value',
+      '**Applies to:** all teams in Operations, Sales, Support and Finance',
+    ],
+    ['a few words', 'Internal use only'],
+    ['a rule', '---'],
+  ])('goes on after %s', (_case, line) => {
+    expect(
+      header(`**Type:** Guide\n\n${line}\n\n**Owner:** Kim Lee\n\nText.\n`),
+    ).toEqual({ Type: 'Guide', Owner: 'Kim Lee' });
+  });
+
+  it('is found under a banner above the title', () => {
+    expect(
+      header('Internal use only\n\n# Refunds\n\nType: Guide\n\nText.\n'),
+    ).toEqual({ Type: 'Guide' });
+  });
+
+  it('gives a value without the next name on its line', () => {
+    for (const line of [
+      '**Type:** Guide**Owner:** Kim Lee**Last edits:** 2 May 2026',
+      'Type: Guide · Owner: Kim Lee · Updated: May 2026',
+      'Type: Guide | Owner: Kim Lee | Backup: Ann',
+    ]) {
+      expect(header(`${line}\n`)).toEqual({ Type: 'Guide', Owner: 'Kim Lee' });
+    }
+    expect(header('Owner: Kim Lee, Ann; Bo (team: Ads)\n')).toEqual({
+      Owner: 'Kim Lee, Ann',
+    });
+  });
+
+  it('is read at once from a line of any length', () => {
+    // Milliseconds in all; most of a minute for one of them where a pattern
+    // tries the rest of the run from each of its characters.
+    const started = performance.now();
+    for (const mark of ['|', ' ', '· ', '\u200b', 'a:', 'Owner:']) {
+      const line = `Type: a${mark.repeat(300_000)}b`;
+      expect(headerOf([{ kind: 'text', lines: [line] }], FIELDS).size).toBe(
+        mark === 'Owner:' ? 2 : 1,
+      );
+    }
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 120_000);
 
   it('is not the row that names a table’s columns', () => {
     expect(header('| Owner | Task |\n| --- | --- |\n| Kim | Mail |\n')).toEqual(
