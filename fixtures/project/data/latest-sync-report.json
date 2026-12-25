@@ -568,7 +568,7 @@
       "sourceUrl": "https://drive.google.com/open?id=doc-overview",
       "slug": "handbook/overview",
       "note": "header-incomplete",
-      "detail": "No header"
+      "detail": "Missing: Type"
     },
     {
       "id": "doc-reference-contacts",
@@ -908,7 +908,7 @@
     "doc-decision-log": "Robin Sample",
     "doc-diagrams": null,
     "doc-getting-started": null,
-    "doc-overview": null,
+    "doc-overview": "Robin Sample",
     "doc-reference-contacts": null,
     "doc-release-process": "Avery Example",
     "doc-screenshots": null,
