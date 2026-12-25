@@ -69,6 +69,8 @@ const mark = shell
             title: entry.data.title,
             googleDoc: format === 'google-doc',
             body: entry.body,
+            // Whoever is served the page may read it.
+            open: true,
           },
           siteConfiguration.contentHealth,
         ),

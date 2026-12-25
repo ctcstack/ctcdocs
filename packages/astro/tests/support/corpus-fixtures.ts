@@ -25,6 +25,8 @@ import {
 } from '@ctcstack/ctcdocs-core';
 import type { DocumentFormat } from '@ctcstack/ctcdocs-core/document-format';
 
+import { pageLabels } from '../../lib/page-labels.js';
+
 export interface CorpusFixture {
   /** Google file identifier, which is also the generated asset directory. */
   id: string;
@@ -179,6 +181,43 @@ export function documentWithMostHeadings(): CorpusFixture {
     }
   }
   return best;
+}
+
+/**
+ * A document whose status asks for a review or retires it (ADR-061), by the
+ * project's own rules, and that status.
+ */
+export function documentWithMark():
+  { document: CorpusFixture; status: string } | undefined {
+  const rules = loadSiteConfiguration(repositoryRoot).contentHealth;
+  for (const document of documents) {
+    let markdown: string;
+    try {
+      markdown = readFileSync(
+        resolve(
+          repositoryRoot,
+          PROJECT_LAYOUT.generatedDocumentsDirectory,
+          `${document.id}.md`,
+        ),
+        'utf8',
+      );
+    } catch {
+      continue;
+    }
+    const labels = pageLabels(
+      {
+        title: document.title,
+        googleDoc: true,
+        body: parseFrontmatter(markdown).content,
+        open: true,
+      },
+      rules,
+    );
+    if (labels?.mark !== undefined && labels.status !== undefined) {
+      return { document, status: labels.status };
+    }
+  }
+  return undefined;
 }
 
 /**

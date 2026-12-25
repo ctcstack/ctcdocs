@@ -30,6 +30,7 @@ import {
   documentInFolder,
   documentLinkingAnother,
   documentWithAsset,
+  documentWithMark,
   documentWithMostHeadings,
   documentWithPermanentLink,
   documentWithTable,
@@ -312,6 +313,35 @@ test('the full index is filtered by its folders, and its address keeps the view'
   await section.locator('summary').click();
   await expect(section.locator('fieldset')).toBeInViewport({ ratio: 0.9 });
   await expectNoAccessibilityViolations(page);
+});
+
+test('a document to review or out of use says so on its page and in search', async ({
+  page,
+}) => {
+  const marked = documentWithMark();
+  test.skip(!marked, 'The corpus has no document with such a status.');
+  if (!marked) return;
+  const { document, status } = marked;
+
+  await page.goto(`/${document.slug}/`);
+  await expect(page.locator('.doc-status')).toHaveText(status);
+
+  // Beside its title, once however often it is searched for, and in no tag.
+  await page
+    .locator('header')
+    .getByRole('button', { name: 'Search', exact: true })
+    .click();
+  const found = page
+    .locator('.pagefind-ui__result')
+    .filter({ has: page.locator(`a[href="/${document.slug}/"]`) });
+  for (const words of [document.title, `${document.title} ${status}`]) {
+    await page.getByPlaceholder('Search').fill(words);
+    // The first is the document's; its sections follow.
+    await expect(
+      found.locator('.pagefind-ui__result-title').first(),
+    ).toHaveText(`${document.title} · ${status}`);
+    await expect(found.locator('.pagefind-ui__result-tag')).toHaveCount(0);
+  }
 });
 
 test('documentation page is accessible and responsive on mobile', async ({
