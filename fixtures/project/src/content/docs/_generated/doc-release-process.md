@@ -1,6 +1,6 @@
 ---
 "title": "Release process"
-"description": "Type: Guide Status: Active Owner: Avery Example"
+"description": "A release moves what is merged on main to the production site. None of it is real: the steps are here so the reference has a document long enough to be worth splitting."
 "slug": "reference/release-process"
 "shortId": "7020ef"
 "editUrl": "https://docs.google.com/document/d/doc-release-process/edit"

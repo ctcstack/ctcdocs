@@ -93,10 +93,6 @@ export const generatedSidebar = [
         "slug": "reference/contacts"
       },
       {
-        "label": "Decision log",
-        "slug": "reference/decision-log"
-      },
-      {
         "label": "Diagrams",
         "slug": "reference/diagrams"
       },
@@ -104,6 +100,10 @@ export const generatedSidebar = [
         "label": "Glossary",
         "slug": "reference/glossary",
         "badge": "Sheet"
+      },
+      {
+        "label": "Record — Decision log",
+        "slug": "reference/record-decision-log"
       },
       {
         "label": "Release checklist",

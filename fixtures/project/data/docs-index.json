@@ -138,21 +138,6 @@
       "format": "google-doc"
     },
     {
-      "id": "doc-decision-log",
-      "title": "Decision log",
-      "slug": "reference/decision-log",
-      "markdownPath": "src/content/docs/_generated/doc-decision-log.md",
-      "sourceUrl": "https://docs.google.com/document/d/doc-decision-log/edit",
-      "googleModifiedTime": "2026-01-05T09:00:00.000Z",
-      "syncedAt": "2026-02-10T06:00:00.000Z",
-      "contentHash": "sha256:a406d5fb8539ef79b2b30ea81c593205f1c9921eef7d2f15260d71c7a6fefd16",
-      "folderPath": [
-        "Reference"
-      ],
-      "language": "en",
-      "format": "google-doc"
-    },
-    {
       "id": "doc-diagrams",
       "title": "Diagrams",
       "slug": "reference/diagrams",
@@ -160,7 +145,7 @@
       "sourceUrl": "https://docs.google.com/document/d/doc-diagrams/edit",
       "googleModifiedTime": "2026-02-07T10:05:00.000Z",
       "syncedAt": "2026-02-10T06:00:00.000Z",
-      "contentHash": "sha256:837d123de2af4978d0cbef2f80dad7769a7ee8a0bf25ebb19747c20e290d366e",
+      "contentHash": "sha256:aa4f320f116ee5459375b5cdb961f0530320117091d9b248ca74e11c818cf3b0",
       "folderPath": [
         "Reference"
       ],
@@ -190,7 +175,7 @@
       "sourceUrl": "https://docs.google.com/document/d/doc-style-guide/edit",
       "googleModifiedTime": "2026-02-01T14:10:00.000Z",
       "syncedAt": "2026-02-10T06:00:00.000Z",
-      "contentHash": "sha256:ace8ddb30893fb7f938499fb2e46d9c60b826540c372a8f174ae3e8a4e4f8054",
+      "contentHash": "sha256:7a8cbcff3bcc22511377500f370e8225bb020a6c32589d8d8857f13c05b00577",
       "folderPath": [
         "Reference",
         "Guides"
@@ -213,6 +198,21 @@
       ],
       "language": "en",
       "format": "pdf"
+    },
+    {
+      "id": "doc-decision-log",
+      "title": "Record — Decision log",
+      "slug": "reference/record-decision-log",
+      "markdownPath": "src/content/docs/_generated/doc-decision-log.md",
+      "sourceUrl": "https://docs.google.com/document/d/doc-decision-log/edit",
+      "googleModifiedTime": "2026-01-05T09:00:00.000Z",
+      "syncedAt": "2026-02-10T06:00:00.000Z",
+      "contentHash": "sha256:a406d5fb8539ef79b2b30ea81c593205f1c9921eef7d2f15260d71c7a6fefd16",
+      "folderPath": [
+        "Reference"
+      ],
+      "language": "en",
+      "format": "google-doc"
     },
     {
       "id": "pdf-release-checklist",
