@@ -2,6 +2,16 @@
 
 All three packages share a version and are released together.
 
+## 0.38.2
+
+### Added
+
+- **The check after a deploy asks whether search works.** On a store site it
+  fails the run when search does not find a document the site holds, or when
+  the database refuses a record of use (ADR-053). It asks once per deploy, at
+  the new `/_kb/status/search`, which answers an admin or a machine key and
+  names no document.
+
 ## 0.38.1
 
 ### Added

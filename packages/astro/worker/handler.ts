@@ -23,6 +23,7 @@ import {
   READER_ROUTE,
   SITE_SEARCH_ROUTE,
   PUBLISHER_STATUS_ROUTE,
+  SEARCH_STATUS_ROUTE,
   STATUS_ROUTE,
   type AccessMapFile,
 } from './access-map.js';
@@ -39,6 +40,7 @@ import type { DocumentCatalog, DocumentIndex } from './agents/documents.js';
 import { serveMcp } from './agents/tools.js';
 import { insightsAnswer } from './insights/route.js';
 import { siteSearchAnswer } from './insights/search-route.js';
+import { checkSearch } from './search/check.js';
 import {
   storeSearchAnswer,
   type SiteSearchContext,
@@ -1151,6 +1153,26 @@ async function route(
       return noStore(new Response('Forbidden', { status: 403 }));
     }
     return noStore(Response.json(await context.publisherStatus()));
+  }
+  if (url.pathname === SEARCH_STATUS_ROUTE && context.store && map.siteSearch) {
+    // Two words, never a document: an admin, or the key a deploy checks with.
+    if (!(reader.kind === 'machine' || isAdmin(map, reader))) {
+      return noStore(new Response('Forbidden', { status: 403 }));
+    }
+    const { store } = context;
+    return noStore(
+      Response.json(
+        await checkSearch({
+          map,
+          origin: gate.origin,
+          search: context.siteSearch,
+          documents: () => store.agentDocuments(),
+          database: context.state?.database,
+          now,
+          log: context.log,
+        }),
+      ),
+    );
   }
   if (url.pathname === STATUS_ROUTE) {
     if (!isAdmin(map, reader)) {

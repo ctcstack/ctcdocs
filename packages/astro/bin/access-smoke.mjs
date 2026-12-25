@@ -470,6 +470,45 @@ export async function verifyMcpChallenge({
   console.log('MCP boundary holds: /mcp asks for a token.');
 }
 
+/**
+ * Whether search and the records of use work on a store site (ADR-053). A
+ * reader sees neither fail: a search that refuses every passage answers
+ * "nothing found". The Worker looks for a document of its own and answers in
+ * two words, so this names none. A version that predates the check, after a
+ * rollback, has no such route.
+ */
+async function verifySearch({
+  origin,
+  headers,
+  fetchImplementation,
+  rollback,
+}) {
+  const response = await request(
+    fetchImplementation,
+    new URL('/_kb/status/search', origin),
+    headers,
+  );
+  if (rollback && response.status === 404) {
+    console.log('The version serving has no search check; nothing to check.');
+    return;
+  }
+  const { search, records } =
+    response.status === 200 ? await response.json().catch(() => ({})) : {};
+  if (!['found', 'none'].includes(search)) {
+    throw new AccessSmokeError(
+      `Search did not find a document the site holds (${search ?? response.status}).`,
+      { retryable: true },
+    );
+  }
+  if (!['taken', 'off'].includes(records)) {
+    throw new AccessSmokeError(
+      `The database did not take a record of use (${records}).`,
+      { retryable: true },
+    );
+  }
+  console.log(`Search check passed: search ${search}, records ${records}.`);
+}
+
 function isPropagationFailure(error) {
   if (error instanceof AccessSmokeError) {
     return error.retryable;
@@ -658,6 +697,15 @@ export async function verifyPostDeploy({
       },
     });
     console.log(`Post-deploy check passed: ${check.path} (${status}).`);
+  }
+
+  if (store) {
+    await pollUntilPropagated({
+      deadline,
+      pollIntervalMs: propagationPollIntervalMs,
+      attempt: () =>
+        verifySearch({ origin, headers, fetchImplementation, rollback }),
+    });
   }
 
   /*

@@ -52,7 +52,7 @@ export function limitKey(reader: Reader): string {
 const INDEX_SUFFIX = 'index.md';
 
 /** A document's page: its Markdown address without `index.md`. */
-function pageOf(markdown: string, fallback: string): string {
+export function pageOf(markdown: string, fallback: string): string {
   return markdown.endsWith(`/${INDEX_SUFFIX}`)
     ? sitePath(markdown.slice(0, -INDEX_SUFFIX.length))
     : fallback;

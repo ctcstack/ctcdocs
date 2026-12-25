@@ -1,5 +1,6 @@
 import {
   ACCESS_CLASSES_ROUTE,
+  MCP_DEFAULTS,
   ACCESS_READER_ROUTE,
   ADMINS_CLASS as CORE_ADMINS,
   agentDocumentFormat,
@@ -16,6 +17,7 @@ import {
   MEMBERS_CLASS,
   PERMANENT_LINK_PREFIX,
   PUBLISHER_STATUS_ROUTE,
+  SEARCH_STATUS_ROUTE,
   READER_ROUTE,
   type AccessMapFile,
 } from './access-map.js';
@@ -863,6 +865,26 @@ describe('the gate', () => {
     ).not.toBe(200);
     const plain = await handle(get('/_kb/status', { Cookie: admin }), git);
     expect(await plain.json()).not.toHaveProperty('publisher');
+
+    // The check after a deploy answers the same two, and no one else.
+    const store = context({
+      map: { ...map, siteSearch: MCP_DEFAULTS.search },
+      machineKeys: async () => records,
+      store: {
+        serve: async () => new Response('store', { status: 404 }),
+        agentDocuments: async () => undefined,
+        driveFiles: async () => new Map(),
+        driveDocumentAt: async () => undefined,
+      },
+    });
+    const checked = (headers: Record<string, string>) =>
+      handle(get(SEARCH_STATUS_ROUTE, headers), store);
+    const byKey = await checked({ Authorization: `Bearer ${key}` });
+    expect(byKey.status).toBe(200);
+    expect(await byKey.json()).toMatchObject({ search: 'unavailable' });
+    expect((await checked({ Cookie: admin })).status).toBe(200);
+    expect((await checked({ Cookie: member })).status).toBe(403);
+    expect((await checked({})).status).not.toBe(200);
   });
 
   it('refuses spellings that could slip past the map', async () => {

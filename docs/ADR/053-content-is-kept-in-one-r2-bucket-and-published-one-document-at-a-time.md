@@ -607,6 +607,17 @@ reader, so a key that reads nothing else may watch it. A publisher that
 does not answer within five seconds, or answers what is not a status, is
 reported unavailable, and the route still answers.
 
+**One check after each deploy asks whether search and the records of use
+work** (added 2026-12-25). Both can fail without a sign: a search whose
+passages are all refused answers "nothing found", and a record the schema
+refuses is dropped. At `/_kb/status/search`, for an admin or a machine key,
+the site Worker searches for the title of its least recently changed Google
+Doc as a reader of that document alone, and writes one record of each kind
+and deletes it in the same transaction. The answer is two words and names no
+document. The post-deploy check asks once and fails the run; nothing asks on
+a schedule, since both broke with a change of code or configuration, which a
+deploy brings.
+
 ### Serving
 
 **CI builds the shell once per code release.** Astro builds a page template

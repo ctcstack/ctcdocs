@@ -8,7 +8,7 @@
  * the background and never fails or slows the answer: one that fails is
  * dropped and logged.
  */
-import type { StateDatabase } from './database.js';
+import type { StateDatabase, StateStatement } from './database.js';
 import { backgroundWriter, recordedQuery, type StateLog } from './record.js';
 
 type McpTool = 'search' | 'fetch' | 'browse' | 'recent';
@@ -38,11 +38,12 @@ export type McpCallRecorder = (call: McpCall) => void;
 
 const DOCUMENTS = 5;
 
-export async function insertMcpCall(
+/** The statement that writes a call's record. */
+export function mcpCallStatement(
   database: StateDatabase,
   call: McpCall,
-): Promise<void> {
-  await database
+): StateStatement {
+  return database
     .prepare(
       `INSERT INTO mcp_calls
         (at, tool, query, narrowed, classes, client, results, top_score,
@@ -65,8 +66,14 @@ export async function insertMcpCall(
       call.characters,
       Math.max(0, Math.round(call.latencyMs)),
       call.stale ? 1 : 0,
-    )
-    .run();
+    );
+}
+
+export async function insertMcpCall(
+  database: StateDatabase,
+  call: McpCall,
+): Promise<void> {
+  await mcpCallStatement(database, call).run();
 }
 
 /** Records calls in `database`, in the background (see `backgroundWriter`). */

@@ -761,7 +761,9 @@ member with no group.
    node --env-file-if-exists=.env node_modules/.bin/ctcdocs-access-smoke --post-deploy
    ```
 
-   It needs the first publish to have ended (D.4).
+   It needs the first publish to have ended (D.4). When it says that search
+   did not find a document, the index is still being filled: run it again in
+   a few minutes.
 
 The key expires after 90 days; renewing it is in
 [Operations](OPERATIONS.md#machine-keys).
@@ -956,6 +958,7 @@ means the site was checked, deployed and checked again.
 | A document answers 503                                       | The first publish has not ended yet (D.4)                                                                                         |
 | No publish starts                                            | `wrangler tail` of the publisher: `probe-failed` means `PUBLISHER_DRIVE_KEY`, or A.3.2 (the account is not a Viewer of the Drive) |
 | The site's search answers 503                                | The AI Search instance or `SEARCH_LIMIT` is missing, or the instance does not index `md/**`: B.5                                  |
+| A deployment fails at the end: search found no document      | Read `/_kb/status/search` as an admin: `unavailable` is the row above; `missed` means the index lacks the document or its class   |
 | Google says `redirect_uri_mismatch`                          | The redirect URI in A.4.4 is not exactly `https://` + row 1 + `/auth/callback`                                                    |
 | Sign-in failed its checks: Workspace domain                  | The address's domain is missing from row 3                                                                                        |
 | Signed in, but told your account is not in the directory     | The account is new or was suspended: wait five minutes, then read the publisher's logs                                            |

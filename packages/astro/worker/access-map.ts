@@ -34,6 +34,11 @@ export const STATUS_ROUTE = '/_kb/status';
  * monitor can watch it.
  */
 export const PUBLISHER_STATUS_ROUTE = '/_kb/status/publisher';
+/**
+ * Whether a store project's search and records of use work, asked once after
+ * a deploy (ADR-053), by an admin or a machine key.
+ */
+export const SEARCH_STATUS_ROUTE = '/_kb/status/search';
 /** Where an admin reads the latest weekly insights report (ADR-051). */
 export const INSIGHTS_ROUTE = '/_kb/insights.json';
 /** Where the page reports a settled site search (ADR-051). */
