@@ -470,6 +470,51 @@ export async function verifyMcpChallenge({
   console.log('MCP boundary holds: /mcp asks for a token.');
 }
 
+/**
+ * Whether search and the records of use work on a store site (ADR-053). A
+ * reader sees neither fail: a search that refuses every passage answers
+ * "nothing found". The Worker looks for a document of its own and answers in
+ * two words, so this names none. A version that predates the check, after a
+ * rollback, has no such route.
+ */
+async function verifySearch({
+  origin,
+  headers,
+  fetchImplementation,
+  rollback,
+  again,
+}) {
+  const response = await request(
+    fetchImplementation,
+    new URL('/_kb/status/search', origin),
+    headers,
+  );
+  if (rollback && response.status === 404) {
+    console.log('The version serving has no search check; nothing to check.');
+    return;
+  }
+  if (response.status !== 200) {
+    throw new AccessSmokeError(
+      `The search check did not answer (${response.status}).`,
+      { retryable: true },
+    );
+  }
+  const { search, records } = await response.json().catch(() => ({}));
+  if (!['found', 'none'].includes(search)) {
+    throw new AccessSmokeError(
+      `Search did not find a document the site holds (${search}).`,
+      { retryable: again() },
+    );
+  }
+  if (!['taken', 'off'].includes(records)) {
+    throw new AccessSmokeError(
+      `The database did not take a record of use (${records}).`,
+      { retryable: again() },
+    );
+  }
+  console.log(`Search check passed: search ${search}, records ${records}.`);
+}
+
 function isPropagationFailure(error) {
   if (error instanceof AccessSmokeError) {
     return error.retryable;
@@ -661,7 +706,7 @@ export async function verifyPostDeploy({
   }
 
   /*
-   * The boundary is asserted last, on purpose.
+   * The boundary is asserted after them, on purpose.
    *
    * Binding a hostname to a Worker and protecting it with Access are separate
    * acts, and a hostname that is not serving this deployment yet can deny
@@ -689,6 +734,24 @@ export async function verifyPostDeploy({
         serverRequired: !rollback,
       }),
   });
+
+  // After the boundary, so that a search that is down never leaves it unproven.
+  if (store) {
+    let answers = 0;
+    await pollUntilPropagated({
+      deadline,
+      pollIntervalMs: propagationPollIntervalMs,
+      attempt: () =>
+        verifySearch({
+          origin,
+          headers,
+          fetchImplementation,
+          rollback,
+          // Each answer costs a search: a second one is asked for, no more.
+          again: () => (answers += 1) < 2,
+        }),
+    });
+  }
 }
 
 /**

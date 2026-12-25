@@ -16,6 +16,7 @@ import {
 } from '../agents/test-support.js';
 import type { Reader } from '../decide.js';
 import type { AgentDocuments } from '../handler.js';
+import { MemoryDatabase, rowsOf } from '../state/test-support.js';
 import { storeContent } from '../store/serve.js';
 import {
   ACCESS,
@@ -35,6 +36,7 @@ import {
   storeSearchAnswer,
   type SiteSearchHit,
 } from './site-search.js';
+import { checkSearch } from './check.js';
 
 /** A store build's map with MCP off: the site's search has its own settings. */
 const withoutAgents: AccessMapFile = { ...agentMap };
@@ -254,5 +256,166 @@ describe("a store project's site search", () => {
     const without: AccessMapFile = { ...map };
     delete (without as { siteSearch?: unknown }).siteSearch;
     expect((await ask({ siteMap: without })).response.status).toBe(404);
+  });
+});
+
+describe('the check after a deploy', () => {
+  const recording: AccessMapFile = {
+    ...map,
+    site: { ...map.site, insights: { enabled: true, retentionDays: 90 } },
+  };
+  const check = (
+    overrides: Partial<Parameters<typeof checkSearch>[0]> & {
+      readonly index?: FixedIndex;
+    } = {},
+  ) => {
+    const { index = new FixedIndex(EVERY_CHUNK), ...rest } = overrides;
+    return checkSearch({
+      map: recording,
+      origin: ORIGIN,
+      search: { index, allow: () => Promise.resolve(true) },
+      documents,
+      database: new MemoryDatabase(),
+      now: Date.parse('2026-12-25T10:00:00.000Z'),
+      log: () => undefined,
+      ...rest,
+    });
+  };
+
+  /** The store's documents where Drive decides, each a class of its own. */
+  async function fromDrive(): Promise<AgentDocuments | undefined> {
+    const found = await documents();
+    if (!found) {
+      return undefined;
+    }
+    const held = [...found.catalog.documents.values()].map((document) => ({
+      ...document,
+      class: `store-${document.id}`,
+      indexClass: document.id,
+    }));
+    return {
+      map: {
+        ...found.map,
+        fromDrive: true,
+        classes: Object.fromEntries(
+          held.map((document) => [
+            document.class,
+            { id: document.class, readers: [`drive:${document.id}`] },
+          ]),
+        ),
+      },
+      catalog: {
+        ...found.catalog,
+        idOf: (key) => found.catalog.idOf(key),
+        text: (document) => found.catalog.text(document),
+        documents: new Map(held.map((document) => [document.id, document])),
+      },
+    };
+  }
+
+  it('looks for a document by its title, and leaves no record behind', async () => {
+    const index = new FixedIndex(EVERY_CHUNK);
+    const database = new MemoryDatabase();
+    expect(await check({ index, database })).toEqual({
+      search: 'found',
+      records: 'taken',
+    });
+    expect(index.queries.map(({ query }) => query)).toEqual(['Alpha']);
+    expect(rowsOf(database, 'mcp_calls')).toEqual([]);
+    expect(rowsOf(database, 'site_searches')).toEqual([]);
+  });
+
+  it('takes any document of its class for an answer where folder rules decide', async () => {
+    const index = new FixedIndex([chunk(SHORT_ID.notes, CLASS.guides)]);
+    expect((await check({ index })).search).toBe('found');
+  });
+
+  it('asks as a reader of that document alone where Drive decides', async () => {
+    const index = new FixedIndex(EVERY_CHUNK);
+    expect((await check({ index, documents: fromDrive })).search).toBe('found');
+    expect(index.queries[0]?.by).toBe('short_id');
+    expect(index.queries[0]?.readable).toEqual([SHORT_ID.alpha]);
+  });
+
+  it('says so when every passage is refused, as after a change of classes', async () => {
+    const index = new FixedIndex([chunk(SHORT_ID.alpha, 'a-class-it-left')]);
+    expect((await check({ index })).search).toBe('missed');
+  });
+
+  it('says so when search cannot answer, or is not bound', async () => {
+    expect((await check({ search: undefined })).search).toBe('unavailable');
+    expect(
+      (await check({ documents: () => Promise.reject(new Error('down')) }))
+        .search,
+    ).toBe('unavailable');
+    expect(
+      (
+        await check({
+          search: {
+            index: new FixedIndex(EVERY_CHUNK),
+            allow: () => Promise.resolve(false),
+          },
+        })
+      ).search,
+    ).toBe('unavailable');
+  });
+
+  it('passes over a site that holds no document', async () => {
+    const empty = async () => {
+      const found = await documents();
+      return (
+        found && {
+          ...found,
+          catalog: { ...found.catalog, documents: new Map() },
+        }
+      );
+    };
+    expect((await check({ documents: empty })).search).toBe('none');
+  });
+
+  it('names what an assistant’s record would where Drive decides, which the schema takes', async () => {
+    // Up to 0.37.0 such a record named no class, and the schema refused it.
+    const database = new MemoryDatabase();
+    expect((await check({ documents: fromDrive, database })).records).toBe(
+      'taken',
+    );
+  });
+
+  it('names a closed class of the store as the schema takes it', async () => {
+    const team = async () => {
+      const found = await documents();
+      const beta = found?.catalog.documents.get(SHORT_ID.beta);
+      return (
+        found &&
+        beta && {
+          ...found,
+          catalog: {
+            ...found.catalog,
+            idOf: (key: string) => found.catalog.idOf(key),
+            documents: new Map([[beta.id, beta]]),
+          },
+        }
+      );
+    };
+    expect(await check({ documents: team })).toEqual({
+      search: 'found',
+      records: 'taken',
+    });
+  });
+
+  it('says so when the database refuses a record, and when none is bound', async () => {
+    const database = new MemoryDatabase();
+    // As when a migration was not applied.
+    database.sqlite.exec('DROP TABLE site_searches');
+    const events: unknown[] = [];
+    expect(
+      (await check({ database, log: (event) => events.push(event) })).records,
+    ).toBe('refused');
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: 'state-check-failed' }),
+    );
+    expect(rowsOf(database, 'mcp_calls')).toEqual([]);
+    expect((await check({ database: undefined })).records).toBe('refused');
+    expect((await check({ map })).records).toBe('off');
   });
 });

@@ -59,7 +59,9 @@ bound as `KB_STATE_DB`. Operational state means:
   the admin or editor who set it, because that is the state itself.
 - **Never in the request's path.** A write that fails is dropped and logged as
   an event; it never fails or slows the response to a reader or an assistant.
-  Writes happen in `waitUntil`.
+  Writes happen in `waitUntil`. The one exception answers no reader: the
+  check after a deploy writes a record and deletes it, to say whether the
+  database takes one (ADR-053).
 
 **The platform owns the schema.** It ships SQL migrations in
 `packages/astro/worker/state/migrations/`, numbered and append-only. A

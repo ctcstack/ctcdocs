@@ -195,6 +195,9 @@ const deployedProduction = ({ missingPaths = () => false } = {}) => {
         { headers: { 'content-type': 'text/plain; charset=utf-8' } },
       );
     }
+    if (path === '/_kb/status/search') {
+      return Response.json({ search: 'found', records: 'taken' });
+    }
     if (path === '/favicon.svg') {
       return new Response('<svg/>', {
         headers: { 'content-type': 'image/svg+xml' },
@@ -556,6 +559,59 @@ test('post-deploy, when Drive decides, proves the machine key is served no docum
     ),
     /lists a document the machine key may not read/u,
   );
+});
+
+test('post-deploy on a store site fails when search or the records of use do not work', async () => {
+  const run = (answer, overrides = {}) => {
+    const { fetchImplementation } = driveDeployment('# Example\n');
+    return verifyPostDeploy(
+      postDeployOptions(
+        async (url, init) =>
+          init.headers && new URL(url).pathname === '/_kb/status/search'
+            ? answer()
+            : fetchImplementation(url, init),
+        {
+          site: driveSite(),
+          markdownPath: undefined,
+          propagationTimeoutMs: 0,
+          ...overrides,
+        },
+      ),
+    );
+  };
+  const says = (search, records) => () => Response.json({ search, records });
+  await run(says('none', 'off'));
+  await assert.rejects(run(says('missed', 'taken')), /did not find.*missed/u);
+  await assert.rejects(run(says('found', 'refused')), /did not take a record/u);
+  await assert.rejects(run(notFound), /did not answer \(404\)/u);
+  // The version a rollback serves may predate the check.
+  await run(notFound, { rollback: true });
+});
+
+test('post-deploy proves the boundary before it asks about search, and asks again once', async () => {
+  const { fetchImplementation } = driveDeployment('# Example\n');
+  const asked = [];
+  await assert.rejects(
+    verifyPostDeploy(
+      postDeployOptions(
+        async (url, init) => {
+          const path = new URL(url).pathname;
+          asked.push(init.headers ? path : 'anonymous');
+          return init.headers && path === '/_kb/status/search'
+            ? Response.json({ search: 'missed', records: 'taken' })
+            : fetchImplementation(url, init);
+        },
+        { site: driveSite(), markdownPath: undefined },
+      ),
+    ),
+    /did not find/u,
+  );
+  assert.deepEqual(asked.slice(-2), [
+    '/_kb/status/search',
+    '/_kb/status/search',
+  ]);
+  assert.equal(asked.filter((path) => path === '/_kb/status/search').length, 2);
+  assert.ok(asked.includes('anonymous'));
 });
 
 test('post-deploy, when Drive decides, refuses a home page that lists a document or may be cached', async () => {

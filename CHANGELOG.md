@@ -2,6 +2,23 @@
 
 All three packages share a version and are released together.
 
+## 0.38.2
+
+### Added
+
+- **The check after a deploy asks whether search works.** On a store site it
+  fails the run when search does not find a document the site holds, or when
+  the database refuses a record of use (ADR-053). It asks once per deploy, at
+  the new `/_kb/status/search`, which answers an admin or a machine key and
+  names no document.
+
+### Fixed
+
+- **Use by readers of a closed folder is recorded on a store site with folder
+  rules.** The database refused the name of such a folder's class, so those
+  readers' assistant calls were missing from the weekly report. Sites where
+  Drive decides who reads were not affected.
+
 ## 0.38.1
 
 ### Added

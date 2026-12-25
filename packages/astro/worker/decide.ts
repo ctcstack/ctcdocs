@@ -115,7 +115,8 @@ const DRIVE_READERS = 'drive';
  * The classes a record of use names (ADR-051): those the reader may read,
  * never none, which the schema refuses. An admin reads every class, and is
  * named by the admins class alone; while the snapshot is stale an admin reads
- * what every member reads, and is named as one.
+ * what every member reads, and is named as one. The schema takes lowercase
+ * letters and digits alone, so a store's class loses its hyphen.
  */
 export function recordedClasses(
   map: AccessMapFile,
@@ -127,7 +128,7 @@ export function recordedClasses(
   }
   return !stale && isAdmin(map, reader)
     ? [ADMINS_CLASS]
-    : readableClasses(map, reader, stale);
+    : readableClasses(map, reader, stale).map((cls) => cls.replaceAll('-', ''));
 }
 
 /** The search bundles beyond the members bundle that a reader may open. */

@@ -7,7 +7,7 @@
  * characters. `opened` is the page the reader opened from the results: a
  * page of this build the reader may read, or nothing.
  */
-import type { StateDatabase } from './database.js';
+import type { StateDatabase, StateStatement } from './database.js';
 import { backgroundWriter, recordedQuery, type StateLog } from './record.js';
 
 export interface SiteSearch {
@@ -19,11 +19,12 @@ export interface SiteSearch {
   readonly opened: string | null;
 }
 
-async function insertSiteSearch(
+/** The statement that writes a search's record. */
+export function siteSearchStatement(
   database: StateDatabase,
   search: SiteSearch,
-): Promise<void> {
-  await database
+): StateStatement {
+  return database
     .prepare(
       `INSERT INTO site_searches (at, query, classes, results, opened)
        VALUES (?, ?, ?, ?, ?)`,
@@ -34,8 +35,7 @@ async function insertSiteSearch(
       JSON.stringify([...search.classes].sort()),
       search.results,
       search.opened,
-    )
-    .run();
+    );
 }
 
 /** Records site searches in `database`, in the background. */
@@ -50,7 +50,9 @@ export function siteSearchRecorder({
 }): (search: SiteSearch) => void {
   return backgroundWriter({
     table: 'site_searches',
-    write: (search: SiteSearch) => insertSiteSearch(database, search),
+    write: async (search: SiteSearch) => {
+      await siteSearchStatement(database, search).run();
+    },
     schedule,
     log,
   });
