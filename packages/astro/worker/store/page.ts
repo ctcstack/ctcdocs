@@ -10,6 +10,8 @@
  * written escaped, as text, and the parts as they are: the renderer made
  * them inert. Web-standard only.
  */
+import type { DocumentLabels } from '@ctcstack/ctcdocs-sync/store';
+
 import {
   editedDateLabel,
   PAGE_SHELL_KIND_VALUES,
@@ -25,6 +27,8 @@ import {
   type SiteShellKind,
   type SiteShellMarker,
 } from '../../lib/page-shell.js';
+import { pageStatusMark } from '../../lib/status-mark.js';
+import { escaped } from '../../lib/text.js';
 import { PERMANENT_LINK_PREFIX } from '../access-map.js';
 import type { DrawnNavigation } from './navigation.js';
 
@@ -220,6 +224,8 @@ export interface PageFacts {
   readonly modified: string;
   readonly address: string;
   readonly shortId: string;
+  /** What it says of itself, whose status may ask for a mark (ADR-061). */
+  readonly labels?: DocumentLabels;
   /** Its folders, from the top. */
   readonly trail: readonly TrailFolder[];
   /** Where it is in Drive, and the words of the link there. */
@@ -240,16 +246,6 @@ export interface FolderFacts {
   readonly shortId: string;
   /** The folders above it, from the top. */
   readonly trail: readonly TrailFolder[];
-}
-
-/** `text`, safe in an element and in a quoted attribute alike. */
-export function escaped(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 }
 
 /**
@@ -291,6 +287,7 @@ export function documentPage(
     {
       head: parts.head,
       trail: trailItems(facts.trail),
+      mark: pageStatusMark(facts.labels),
       main: parts.main,
       contents: parts.contents,
       navigation: navigation.tree,
@@ -335,6 +332,7 @@ export function folderPage(
     {
       head: `<meta property="og:title" content="${escaped(facts.title)}">`,
       trail: trailItems(facts.trail),
+      mark: '',
       main: listing,
       contents: '',
       navigation: navigation.tree,

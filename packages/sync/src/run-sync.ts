@@ -964,6 +964,7 @@ async function synchronize(
         linkTargets,
         publishedPermanentLinks,
         previous: previousPage(planned),
+        headerFields: site.contentHealth.header?.fields,
       },
       run,
     );
@@ -983,6 +984,7 @@ async function synchronize(
       planned.existingRecord.stableSlug === planned.stableSlug &&
       planned.existingRecord.shortId === planned.shortId &&
       planned.existingRecord.contentHash === contentHash &&
+      planned.existingRecord.description === converted.description &&
       planned.existingRecord.sourceChecksum === converted.sourceChecksum &&
       planned.existingRecord.pdfTextVersion === converted.pdfTextVersion &&
       planned.existingRecord.sheetVersion === converted.sheetVersion

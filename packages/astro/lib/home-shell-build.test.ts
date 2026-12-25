@@ -124,7 +124,7 @@ describe('withDocumentsSlots', () => {
       `<section aria-labelledby="${T('id')}" class="corpus-group c"><h2 class="corpus-group-title c" id="${T('id')}" data-pagefind-ignore="">${T('label')}</h2><ul class="corpus-list c" data-pagefind-ignore="">${T('entries')}</ul></section>`,
     );
     expect(corpus.entry).toBe(
-      `<li class="c"><a href="${T('href')}" class="c"><span class="corpus-entry-title c">${T('icon')}${T('label')}</span>${T('qualifier')}<relative-date class="corpus-entry-date c"><time datetime="${T('modified')}" class="c">${T('date')}</time></relative-date></a></li>`,
+      `<li data-owner="${T('owner')}" data-status="${T('status')}" data-subfolder="${T('subfolder')}" data-type="${T('type')}" class="c"><a href="${T('href')}" class="c"><span class="corpus-entry-title c">${T('icon')}${T('label')}${T('mark')}</span>${T('qualifier')}<relative-date class="corpus-entry-date c"><time datetime="${T('modified')}" class="c">${T('date')}</time></relative-date></a></li>`,
     );
     expect(corpus.qualifier).toBe(
       `<span class="corpus-entry-qualifier c">${T('text')}</span>`,
@@ -133,6 +133,16 @@ describe('withDocumentsSlots', () => {
       '<section class="corpus c" aria-label="All documents"><p class="corpus-empty c">No documents have been synchronized yet.</p></section>',
     );
     expect(html).toBe(framed(`<main>${siteShellMarker('main')}</main>`));
+  });
+
+  it('refuses rows with nothing to filter them by', () => {
+    expect(() =>
+      withDocumentsSlots(
+        framed(
+          `<main>${corpusMarkup(false).replaceAll(' data-owner=""', '')}${emptyMarkup(false)}</main>`,
+        ),
+      ),
+    ).toThrow(/no owner to filter by/u);
   });
 
   it('refuses a full index without its sample of an empty one', () => {

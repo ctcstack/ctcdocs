@@ -19,7 +19,7 @@ import {
   type NavigationToken,
   type ShellNavigation,
 } from '../../lib/page-shell.js';
-import { escaped } from './page.js';
+import { escaped } from '../../lib/text.js';
 import type { NavigationNode, StoreView } from './view.js';
 
 /** A group or a link of a reader's navigation. */

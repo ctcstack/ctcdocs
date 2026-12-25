@@ -115,7 +115,7 @@ export function testShell(kind: PageShellKind | SiteShellKind): string {
       `<html><head><title>${pageShellValue('title')} | Site</title>`,
       `${pageShellMarker('head')}</head><body>`,
       `<nav data-hash="${pageShellValue('navigation-hash')}"><ul class="top-level"><li>Documentation</li>${pageShellMarker('navigation')}</ul></nav>`,
-      `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>`,
+      `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>${pageShellMarker('mark')}`,
       `<h1 id="_top">${pageShellValue('title')}</h1>`,
       `<copy-link data-path="${pageShellValue('permanent-link')}"></copy-link>`,
       `<a href="https://forms.example.com/?page=${pageShellValue('feedback-page')}">Report a problem</a>`,
@@ -131,7 +131,7 @@ export function testShell(kind: PageShellKind | SiteShellKind): string {
     pageShellMarker('head'),
     `<link rel="alternate" type="text/markdown" href="${pageShellValue('markdown')}"></head><body>`,
     `<nav data-hash="${pageShellValue('navigation-hash')}"><ul class="top-level"><li>Documentation</li>${pageShellMarker('navigation')}</ul></nav>`,
-    `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>`,
+    `<ol><li><a href="/">Home</a></li>${pageShellMarker('trail')}</ol>${pageShellMarker('mark')}`,
     `<h1 id="_top">${pageShellValue('title')}</h1>`,
     `<time datetime="${pageShellValue('modified')}">${pageShellValue('modified-label')}</time>`,
     `<copy-link data-path="${pageShellValue('permanent-link')}"></copy-link>`,
@@ -206,7 +206,7 @@ const TEST_ICONS = (list: string) => ({
 export const TEST_CORPUS: ShellCorpus = {
   section: `<section class="corpus">${token('entries')}</section>`,
   group: `<section aria-labelledby="${token('id')}"><h2 id="${token('id')}">${token('label')}</h2><ul>${token('entries')}</ul></section>`,
-  entry: `<li><a href="${token('href')}"><span>${token('icon')}${token('label')}</span>${token('qualifier')}<time datetime="${token('modified')}">${token('date')}</time></a></li>`,
+  entry: `<li data-owner="${token('owner')}" data-status="${token('status')}" data-subfolder="${token('subfolder')}" data-type="${token('type')}"><a href="${token('href')}"><span>${token('icon')}${token('label')}${token('mark')}</span>${token('qualifier')}<time datetime="${token('modified')}">${token('date')}</time></a></li>`,
   qualifier: `<span class="qualifier">${token('text')}</span>`,
   icons: TEST_ICONS('corpus'),
   empty:

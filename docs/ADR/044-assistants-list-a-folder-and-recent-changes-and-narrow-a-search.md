@@ -3,6 +3,8 @@
 - Status: Accepted
 - Amended by [ADR-060](060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md): a fifth tool, `facts`, reads the
   project's facts
+- Revised 2026-12-25: `browse` takes a type, a status and an owner, and a
+  search kept to a large folder is asked in parts
 - Date: 2026-10-04
 - Owners: CTCDocs maintainers
 - Supersedes: ADR-042 in part: the MCP server serves four
@@ -185,6 +187,15 @@ next month. A document without a Drive time does not match `changedSince`.
 documents of that format; a folder holding none of them is listed empty, not
 as one that does not exist, since the folder is there whatever the format.
 
+`browse` also takes `type`, `status` and `owner`, what a document says of
+itself (ADR-061), each one value or a list of which any will do. The first two
+name in the tool's description the values the reader's documents have; when
+nothing matches, the answer names the values there are, the owners among them,
+so the next call can use one. A value no document of the reader's has is never
+named, and a label none of them has is no parameter. `search` does not take
+them: it returns the best passages, and a list by type or owner is a list.
+Every tool that lists a document says its status when the project marks it.
+
 The Worker turns them into a filter AI Search applies before retrieval,
 without a new metadata field and without reindexing: the format, like the
 folder, comes from the build's catalog. From the catalog it
@@ -192,7 +203,10 @@ takes the documents the reader may open that match. When none do, the search
 returns nothing. When few do, it asks only for them, by `short_id` with
 `$in`; when few do not, it excludes those, with `$nin`; at most 40 short IDs
 either way, so that keyword search still runs. When neither is few, it asks
-without them.
+for those that match in parts of 40, at the same time, up to five parts, and
+puts the parts' chunks in one order by the reranker's score, which depends on
+the query and the chunk alone. Without a reranker the parts take turns. With
+more than five parts it asks without them.
 
 One function builds every search's filter within AI Search's limits. Where
 Drive decides who reads, it names documents by short ID wherever this section
@@ -369,8 +383,12 @@ that counting them needs no document read.
 - Four tools instead of two, each described in every session's context.
 - A renamed folder changes its path: an assistant that kept the old path finds
   nothing until it browses again.
-- When a narrowed search matches neither few nor nearly all documents, AI
-  Search ranks the whole readable corpus and the Worker discards what does
+- A search kept to a folder of more than 40 documents is up to five searches
+  of AI Search at once. Measured on a corpus of about 320 documents, it took
+  as long as one, and found ten results where asking without the folder found
+  from one to seven in seven of ten questions.
+- When a narrowed search matches more than 200 documents and not nearly all,
+  AI Search ranks the whole readable corpus and the Worker discards what does
   not match, so fewer than ten results may come back.
 - `changedSince` and `recent` know Drive's time, which a typo fix moves as
   much as a rewrite.

@@ -28,13 +28,17 @@ import {
   fetchDocument,
   linkPattern,
   keepsToFolder,
+  LABEL_NAMES,
+  labelValues,
   NarrowingError,
   recentDocuments,
   scoredSearch,
   type BrowsedFolder,
   type DocumentAccess,
+  type DocumentKind,
   type FolderName,
   type FolderTree,
+  type LabelName,
 } from './documents.js';
 
 export interface ToolContext extends DocumentAccess {
@@ -62,6 +66,7 @@ const SEARCH_OUTPUT = z.object({
       morePassages: z.number().int().optional(),
       path: z.array(z.string()),
       format: FORMAT_VALUE,
+      status: z.string().optional(),
       modified: z.string().optional(),
       characters: z.number().int(),
     }),
@@ -75,6 +80,7 @@ const LISTED_DOCUMENT = z.object({
   url: z.string(),
   path: z.array(z.string()),
   format: FORMAT_VALUE,
+  status: z.string().optional(),
   modified: z.string().optional(),
   characters: z.number().int(),
 });
@@ -83,6 +89,7 @@ const BROWSED_DOCUMENT = z.object({
   id: z.string(),
   title: z.string(),
   format: FORMAT_VALUE.exclude(['doc']).optional(),
+  status: z.string().optional(),
   modified: z.string().optional(),
   characters: z.number().int(),
 });
@@ -201,9 +208,56 @@ async function guarded<T>(
 const NOTHING_RECENT =
   'No document this person may open changed since that date, or under that folder, or of that format.';
 
-/** What a tree with nothing of the format asked for says. */
-const NO_FORMAT =
-  'No document this person may open here is of that format: the counts are zero.';
+/** How a call names one value of a label, or several. */
+const LABEL_VALUE = z.union([z.string(), z.array(z.string()).min(1)]);
+
+/** Values one text for an assistant names at most. */
+const NAMED_VALUES = 40;
+
+/**
+ * A browse's fields for what documents say of themselves, naming the values
+ * there are; a label none of the documents has is not offered.
+ */
+function labelFields(values: ReturnType<typeof labelValues>) {
+  const listed = (name: LabelName) =>
+    values[name].slice(0, NAMED_VALUES).join('; ');
+  const descriptions: Readonly<Record<LabelName, string>> = {
+    type: `Only documents of this type, or of any in a list: ${listed('type')}`,
+    status: `Only documents that give this status, or any in a list: ${listed('status')}. Many documents may give none`,
+    owner:
+      'Only documents that name this owner, or any in a list, by the whole name; when none does, the answer lists the names there are. Many documents may name none',
+  };
+  // One left out is never given, which its type allows: each is optional.
+  return Object.fromEntries(
+    LABEL_NAMES.filter((name) => values[name].length > 0).map((name) => [
+      name,
+      LABEL_VALUE.optional().describe(descriptions[name]),
+    ]),
+  ) as Record<LabelName, z.ZodOptional<typeof LABEL_VALUE>>;
+}
+
+const LABEL_WORDS: Readonly<Record<LabelName, string>> = {
+  type: 'types',
+  status: 'statuses',
+  owner: 'owners',
+};
+
+/**
+ * What a tree with nothing of the kind asked for says: which values the
+ * documents there do have, so the next call can name one of them.
+ */
+function nothingOfKind(
+  kind: DocumentKind,
+  values: ReturnType<typeof labelValues>,
+): string {
+  const named = LABEL_NAMES.filter((name) => kind[name] !== undefined).map(
+    (name) =>
+      values[name].length === 0
+        ? ` They name no ${LABEL_WORDS[name]}.`
+        : ` Their ${LABEL_WORDS[name]}: ${values[name].slice(0, NAMED_VALUES).join('; ')}.`,
+  );
+  return `None of the documents this person may open here is of that kind: the counts are zero.${named.join('')}`;
+}
 
 /** What a tree with collapsed folders says (ADR-044). */
 const collapsedNote = (count: number) =>
@@ -250,8 +304,7 @@ const narrowedBy = (
   }: {
     readonly folder?: FolderName | undefined;
     readonly changedSince?: string | undefined;
-    readonly format?: string | undefined;
-  },
+  } & DocumentKind,
 ) =>
   keepsToFolder(access, folder) ||
   Object.values(rest).some((value) => value !== undefined);
@@ -317,7 +370,8 @@ function listedDocuments(tree: FolderTree): string[] {
 function browsed(
   origin: string,
   tree: FolderTree | undefined,
-  format: string | undefined,
+  /** What a tree that lists nothing says. */
+  empty: () => string | undefined,
 ): Answer {
   if (!tree) {
     return result(
@@ -335,8 +389,8 @@ function browsed(
   const collapsed = collapsedFolders(tree.folders);
   return result(
     { ...tree },
-    tree.count === 0 && format !== undefined
-      ? NO_FORMAT
+    tree.count === 0
+      ? empty()
       : tree.omitted
         ? omittedNote(tree.omitted)
         : collapsed > 0
@@ -349,6 +403,9 @@ function server(context: ToolContext): McpServer {
   const { map, log } = context;
   // Only a reader of the facts sheet is offered the facts (ADR-060).
   const facts = mayReadFacts(context);
+  // Only what the reader's documents say of themselves is asked by (ADR-061).
+  const byLabel = labelFields(labelValues(context));
+  const labelNames = Object.keys(byLabel);
   const mostResults = map.agents?.search.results ?? 1;
   const recent = map.agents?.recent ?? { defaultResults: 1, results: 1 };
   const site = map.site.title;
@@ -402,7 +459,7 @@ function server(context: ToolContext): McpServer {
     'search',
     {
       title: `Search ${site}`,
-      description: `Search ${site}, the organization's knowledge base, for documents the signed-in person may read.${about} Returns up to ${mostResults} documents, best first, each with its id, title, link, the folders it sits in, its format, the day it last changed and its length in characters, which tells what reading it whole with fetch costs. The best matching passages are shown whole, as many as one answer holds; the other documents are listed without text, as candidates to read with fetch, and morePassages counts a document's matching passages not shown. Optionally kept to a folder, to documents changed since a date, to one format, or to fewer documents; compact, it shows no passages.${inLanguage}`,
+      description: `Search ${site}, the organization's knowledge base, for documents the signed-in person may read.${about} Returns up to ${mostResults} documents, best first, each with its id, title, link, the folders it sits in, its format, the day it last changed and its length in characters, which tells what reading it whole with fetch costs. A document its own header marks as waiting for a review or out of use has its status as well: say so when you rely on it. The best matching passages are shown whole, as many as one answer holds; the other documents are listed without text, as candidates to read with fetch, and morePassages counts a document's matching passages not shown. Optionally kept to a folder, to documents changed since a date, to one format, or to fewer documents; compact, it shows no passages.${inLanguage}`,
       inputSchema: z.object({
         query: z
           .string()
@@ -508,7 +565,7 @@ function server(context: ToolContext): McpServer {
     'browse',
     {
       title: `Browse ${site}`,
-      description: `List a folder of ${site} as a tree: its documents and its folders, each folder with how many documents under it the signed-in person may read, \`count\`, and how many of each format, \`formats\`, and the folders in those as deep as one answer allows. The answer's own \`count\` and \`formats\` count every document under the folder, collapsed folders included, so one call says how many documents of each format there are, without reading any. A folder that does not fit is collapsed, with its name and counts; browse it to list it. Each document has its id, title, its format unless it is a Google Doc, the day it last changed and its length in characters; its link is \`links\` with its id in place of {id}. Optionally only documents of one format, listed and counted. Without a folder, lists the whole knowledge base from the top.`,
+      description: `List a folder of ${site} as a tree: its documents and its folders, each folder with how many documents under it the signed-in person may read, \`count\`, and how many of each format, \`formats\`, and the folders in those as deep as one answer allows. The answer's own \`count\` and \`formats\` count every document under the folder, collapsed folders included, so one call says how many documents of each format there are, without reading any. A folder that does not fit is collapsed, with its name and counts; browse it to list it. Each document has its id, title, its format unless it is a Google Doc, the day it last changed and its length in characters; its link is \`links\` with its id in place of {id}. Optionally only documents of one format${labelNames.length > 0 ? `, or by ${labelNames.join(', ')}` : ''}, listed and counted. Without a folder, lists the whole knowledge base from the top.`,
       inputSchema: z.object({
         folder: FOLDER.optional(),
         depth: z
@@ -520,13 +577,14 @@ function server(context: ToolContext): McpServer {
             'Levels to list at most: 1 lists only what is directly in the folder. Without it, as deep as fits.',
           ),
         format: FORMAT.optional(),
+        ...byLabel,
       }),
       outputSchema: BROWSE_OUTPUT,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ folder, depth, format }) => {
+    ({ folder, depth, ...kind }) => {
       const started = context.now();
-      const tree = browseFolder(context, folder, depth, format);
+      const tree = browseFolder(context, folder, depth, kind);
       log({ event: 'tool', tool: 'browse', found: tree !== undefined });
       // A tree counts what it collapses, so a browse that lists nothing
       // directly may still have answered with every count.
@@ -535,11 +593,15 @@ function server(context: ToolContext): McpServer {
         started,
         {
           tool: 'browse',
-          narrowed: narrowedBy(context, { folder, format }),
+          narrowed: narrowedBy(context, { folder, ...kind }),
           results: tree?.count ?? 0,
           documents: tree ? listedDocuments(tree) : [],
         },
-        browsed(context.origin, tree, format),
+        browsed(context.origin, tree, () =>
+          Object.values(kind).every((value) => value === undefined)
+            ? undefined
+            : nothingOfKind(kind, labelValues(context, folder)),
+        ),
       );
     },
   );

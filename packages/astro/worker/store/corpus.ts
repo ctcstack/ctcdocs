@@ -13,7 +13,11 @@
  */
 import { keep, recall } from './bounded.js';
 import { ROOT_FOLDER_LABEL } from '@ctcstack/ctcdocs-core/navigation';
-import type { MapDocument, StoreMap } from '@ctcstack/ctcdocs-sync/store';
+import type {
+  DocumentLabels,
+  MapDocument,
+  StoreMap,
+} from '@ctcstack/ctcdocs-sync/store';
 
 import { folderAnchorHref, folderAnchorId } from '../../lib/folder-anchor.js';
 import { oneLine } from '../../lib/text.js';
@@ -33,6 +37,10 @@ export interface CorpusRow {
   readonly folder: string;
   /** Its folders below its group's, as the full index names them. */
   readonly qualifier?: string;
+  /** The first of those folders, which the full index is filtered by. */
+  readonly subfolder?: string;
+  /** What it says of itself (ADR-061), which the index is filtered by too. */
+  readonly labels?: DocumentLabels;
   /** Whether it speaks for its group: it has a landing title or its name. */
   readonly landing: boolean;
   /** Where the navigation lists it, which orders the groups. */
@@ -120,7 +128,10 @@ export function storeCorpus(
         class: node.class,
         group,
         folder: label,
-        ...(below.length === 0 ? {} : { qualifier: below.join(' / ') }),
+        ...(below[0] === undefined
+          ? {}
+          : { qualifier: below.join(' / '), subfolder: below[0] }),
+        ...(document.labels === undefined ? {} : { labels: document.labels }),
         landing: landing.includes(title) || title === label.toLowerCase(),
         position: position++,
         ...(page === undefined ? {} : { page }),

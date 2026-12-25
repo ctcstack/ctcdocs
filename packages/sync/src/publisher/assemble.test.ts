@@ -1,3 +1,4 @@
+import type { ContentHealthConfiguration } from '@ctcstack/ctcdocs-core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -560,6 +561,7 @@ describe('assemblePublish with a renderer of parts', () => {
     expect(forBeta).toEqual({
       markdown: new TextDecoder().decode(bucket.get(beta.objects.text)),
       title: 'Beta',
+      description: 'Text of doc-b.',
       links: { [`/d/${alpha.shortId}/`]: `/${alpha.address}/` },
     });
     expect((await rendered(assembled, 'doc-a')).links).toEqual({});
@@ -679,6 +681,85 @@ describe('assemblePublish with a renderer of parts', () => {
         (entry) => entry.objects.parts,
       ),
     ).toEqual([undefined, undefined, undefined]);
+  });
+});
+
+describe('assemblePublish with rules for headers and titles', () => {
+  const rules = (retired: readonly string[]): ContentHealthConfiguration => ({
+    header: {
+      fields: [{ name: 'Status' }, { name: 'Owner' }],
+      owner: 'Owner',
+      status: { field: 'Status', offSite: ['Draft'], review: [], retired },
+    },
+    titles: { labels: ['Alpha'], separator: '—', dates: true, avoid: [] },
+    bankAccounts: false,
+  });
+  const openings = { 'doc-a': 'Status: Old\n\nOwner: Kim\n\n' };
+  const input = { items: BASE, links: LINKS, parts: RENDERED, openings };
+
+  it('records what each document says of itself, and describes it by its text', async () => {
+    const { assembled } = await publishRun({
+      ...input,
+      previous: EMPTY,
+      rules: rules(['Old']),
+    });
+    await expectChecked(assembled, ACCESS);
+    const { manifest, map } = assembled;
+    const alpha = document(manifest, 'doc-a');
+    expect(alpha.labels).toEqual({
+      type: 'Alpha',
+      status: 'Old',
+      mark: 'retired',
+      owner: 'Kim',
+    });
+    expect(alpha.description).toBe('Text of doc-a.');
+    expect((await rendered(assembled, 'doc-a')).description).toBe(
+      'Text of doc-a.',
+    );
+    expect(map.documents[alpha.shortId]?.labels).toEqual(alpha.labels);
+    expect(document(manifest, 'doc-b')).not.toHaveProperty('labels');
+  });
+
+  it('keeps them without reading a text, until the rules change', async () => {
+    const first = await publishRun({
+      ...input,
+      previous: EMPTY,
+      rules: rules(['Old']),
+    });
+    const again = await publishRun(
+      {
+        ...input,
+        previous: first.assembled.manifest,
+        rules: rules(['Old']),
+      },
+      first.bucket,
+    );
+    expect(again.read).toEqual([]);
+    expect(again.assembled.manifest).toEqual(first.assembled.manifest);
+
+    // Another rule reads every text the store holds, and exports nothing.
+    const changedRules = await publishRun(
+      { ...input, previous: first.assembled.manifest, rules: rules([]) },
+      first.bucket,
+    );
+    expect(changedRules.read).toHaveLength(3);
+    expect(
+      changedRules.plan.documents.some((planned) => planned.needsExport),
+    ).toBe(false);
+    expect(document(changedRules.assembled.manifest, 'doc-a').labels).toEqual({
+      type: 'Alpha',
+      status: 'Old',
+      owner: 'Kim',
+    });
+
+    // Without rules, a document says nothing and opens with its header.
+    const none = await publishRun(
+      { ...input, previous: first.assembled.manifest },
+      first.bucket,
+    );
+    const alpha = document(none.assembled.manifest, 'doc-a');
+    expect(alpha).not.toHaveProperty('labels');
+    expect(alpha.description).toBe('Status: Old');
   });
 });
 

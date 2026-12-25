@@ -12,7 +12,9 @@
  *   the groups it had.
  * - A document's `md/` object and its rendered parts are made again only when
  *   its text, title, description, class or short ID changed, when a link of
- *   its shows another address, or when the projection or the renderer did.
+ *   its shows another address, or when the projection, the renderer or the
+ *   project's rules for headers and titles did. Its description and labels
+ *   are read from the same text then (ADR-061).
  *   Every other document keeps the objects it has, and its text is not read.
  * - A link to another document shows that document's address only when the
  *   target's rules are among the linking document's and no move of the
@@ -27,6 +29,7 @@
 import {
   type AccessConfiguration,
   type AccessRule,
+  type ContentHealthConfiguration,
   DRIVE_SOURCE,
   parseCorpusStructure,
   permanentLinkPath,
@@ -56,7 +59,10 @@ import {
 import { mapOfManifest, parseStoreMap, type StoreMap } from '../store/map.js';
 import { canonicalJson, sha256Hex } from '../store/canonical.js';
 import { htmlKey } from '../store/layout.js';
+import { documentLabels } from '../generation/document-labels.js';
+import { readHeader } from '../markdown/document-header.js';
 import { describeMarkdown } from '../markdown/normalize-markdown.js';
+import { parseMarkdown } from '../markdown/parse-markdown.js';
 import { mdHash, type PublishPlan } from '../store/publish.js';
 import { fillCompanyFacts } from '../company-facts/fill-company-facts.js';
 import type { CompanyFact } from '../store/company-fact.js';
@@ -90,11 +96,37 @@ export interface PartsRenderer {
   }): Promise<Uint8Array>;
 }
 
-/** The renderer versions a manifest records. */
-export function rendererVersion(parts: PartsRenderer | undefined): string {
-  return parts === undefined
-    ? RENDERER_VERSION
-    : `${RENDERER_VERSION} parts-${parts.version}`;
+/**
+ * The version of how a document's labels and description are read from its
+ * text, by the project's rules. Raise it when the same text and rules would
+ * give others.
+ */
+const LABELS_VERSION = 1;
+
+/**
+ * The renderer versions a manifest records, with the project's rules for a
+ * header and a title: a change of the rules reads every document again from
+ * the text the store holds, and exports none.
+ */
+export async function rendererVersion(
+  parts: PartsRenderer | undefined,
+  { header, titles }: ContentHealthConfiguration,
+): Promise<string> {
+  const labels =
+    header === undefined && titles === undefined
+      ? []
+      : [
+          `labels-${LABELS_VERSION}-${(
+            await sha256Hex(
+              canonicalJson({ header: header ?? null, titles: titles ?? null }),
+            )
+          ).slice(0, 16)}`,
+        ];
+  return [
+    RENDERER_VERSION,
+    ...(parts === undefined ? [] : [`parts-${parts.version}`]),
+    ...labels,
+  ].join(' ');
 }
 
 /** How many texts the step reads from the bucket at once. */
@@ -120,6 +152,8 @@ export interface AssembleInput {
   /** Every document the plan exports, by Drive file ID. */
   readonly converted: ReadonlyMap<string, ConvertedFacts>;
   readonly access: AccessConfiguration | undefined;
+  /** The project's rules, which a document's labels are read by (ADR-061). */
+  readonly rules: ContentHealthConfiguration;
   readonly driveId: string;
   readonly scanSetup: string | undefined;
   /** A `text/` object's bytes, or `undefined` when the bucket lacks it. */
@@ -468,7 +502,13 @@ export async function assemblePublish(
     };
   }
 
-  const { md, parts } = await renderDocuments(input, documents, classes);
+  const renderer = await rendererVersion(input.parts, input.rules);
+  const { md, parts } = await renderDocuments(
+    input,
+    renderer,
+    documents,
+    classes,
+  );
   // The facts are the published sheet's: none while it is not published.
   const companyFacts =
     input.companyFacts && documents[input.companyFacts.sheet]
@@ -480,7 +520,7 @@ export async function assemblePublish(
     versions: {
       converter: CONVERTER_VERSION,
       normalizer: NORMALIZER_VERSION,
-      renderer: rendererVersion(input.parts),
+      renderer,
     },
     driveId: input.driveId,
     rootFolderId,
@@ -509,11 +549,12 @@ export async function assemblePublish(
 }
 
 /**
- * Fills in each document's `md/` hash and parts, and returns the objects to
- * write and the short IDs whose `md/` objects go.
+ * Fills in each document's `md/` hash, parts, description and labels, and
+ * returns the objects to write and the short IDs whose `md/` objects go.
  */
 async function renderDocuments(
   input: AssembleInput,
+  version: string,
   documents: Record<string, PublishedDocument>,
   classes: Readonly<Record<string, StoreClass>>,
 ): Promise<Pick<AssembledPublish, 'md' | 'parts'>> {
@@ -534,7 +575,7 @@ async function renderDocuments(
       .filter((planned) => planned.needsExport)
       .map((planned) => planned.selected.item.id),
   );
-  const renderAll = previous?.versions.renderer !== rendererVersion(renderer);
+  const renderAll = previous?.versions.renderer !== version;
   const staleInBucket = new Set(input.bucketMd?.stale ?? []);
   const factsOf = factsView(input.companyFacts, documents, classes);
   // A document renders again when what its references show changes.
@@ -580,6 +621,7 @@ async function renderDocuments(
       const was = previous?.documents[fileId];
       documents[fileId] = {
         ...document,
+        ...(was?.labels === undefined ? {} : { labels: was.labels }),
         objects: {
           ...document.objects,
           md: was?.objects.md ?? '',
@@ -612,13 +654,25 @@ async function renderDocuments(
       ascending,
     );
     /*
-     * A Google Doc's description is its first paragraph, which shows the
-     * values its references show; other formats' are not their text.
+     * A Google Doc says these of itself: its description is a paragraph of
+     * its text, with the values its references show, and its header is
+     * lines of it. No other format's text is its editor's.
      */
-    const description =
-      keys.length > 0 && document.format === 'google-doc'
-        ? describeMarkdown(page)
-        : document.description;
+    const tree =
+      document.format === 'google-doc' ? parseMarkdown(page) : undefined;
+    const fields = input.rules.header?.fields ?? [];
+    const description = tree
+      ? describeMarkdown(tree, fields)
+      : document.description;
+    const labels = documentLabels(
+      {
+        title: document.title,
+        ...(tree && fields.length > 0
+          ? { header: readHeader(tree, fields) }
+          : {}),
+      },
+      input.rules,
+    );
     const markdown = publishedMarkdownBody({
       title: document.title,
       ownershipHeader: '',
@@ -643,9 +697,13 @@ async function renderDocuments(
       partsKey = htmlKey(document.shortId, await sha256Hex(rendered));
       parts.push({ key: partsKey, bytes: rendered });
     }
+    // Not the description its conversion gave, which knows no header.
+    const kept = { ...document };
+    delete kept.description;
     documents[fileId] = {
-      ...document,
+      ...kept,
       ...(description === undefined ? {} : { description }),
+      ...(labels === undefined ? {} : { labels }),
       objects: {
         ...document.objects,
         md: hash,

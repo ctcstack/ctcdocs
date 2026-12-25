@@ -4,11 +4,11 @@ import type {
 } from '@ctcstack/ctcdocs-core';
 import { describe, expect, it } from 'vitest';
 
+import { readHeader } from '../markdown/document-header.js';
 import { parseMarkdown } from '../markdown/parse-markdown.js';
 import {
   contentRuleNotes,
   documentOwners,
-  readHeader,
   readRuledPage,
   titleProblems,
 } from './content-rules.js';
@@ -33,6 +33,7 @@ const RULES: ContentHealthConfiguration = {
       field: 'Status',
       offSite: ['Draft', 'Archived'],
       review: ['Needs Review'],
+      retired: [],
     },
   },
   titles: TITLES,
@@ -189,7 +190,12 @@ describe('the notes on a project’s rules', () => {
     const rules: ContentHealthConfiguration = {
       header: {
         fields: [{ name: 'Sign-off', values: ['On-hold', 'Done'] }],
-        status: { field: 'Sign-off', offSite: ['On-hold'], review: [] },
+        status: {
+          field: 'Sign-off',
+          offSite: ['On-hold'],
+          review: [],
+          retired: [],
+        },
       },
       bankAccounts: false,
     };
@@ -206,7 +212,12 @@ describe('the notes on a project’s rules', () => {
     const rules: ContentHealthConfiguration = {
       header: {
         fields: [{ name: 'Status', values: ['Draft', 'Draft approved'] }],
-        status: { field: 'Status', offSite: ['Draft'], review: [] },
+        status: {
+          field: 'Status',
+          offSite: ['Draft'],
+          review: [],
+          retired: [],
+        },
       },
       bankAccounts: false,
     };

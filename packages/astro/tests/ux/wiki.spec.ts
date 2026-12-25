@@ -242,6 +242,69 @@ test('the full index is a page of its own, whatever the home page shows', async 
   await expectNoAccessibilityViolations(page);
 });
 
+test('the full index is filtered by its folders, and its address keeps the view', async ({
+  page,
+}) => {
+  await page.goto('/documents/');
+  const rows = page.locator('.corpus-list > li');
+  const all = await rows.count();
+  const filters = page.getByRole('form', { name: 'Filter the documents' });
+  const shown = filters.getByRole('status');
+  await expect(shown).toContainText(`${all} document`);
+
+  // The first folder, which every corpus has: its count is what it shows.
+  const section = filters.locator('details[data-filter="section"]');
+  await section.locator('summary').click();
+  const option = section.locator('label').first();
+  const count = Number(
+    await option.locator('.corpus-filter-count').innerText(),
+  );
+  await expectNoAccessibilityViolations(page);
+  await option.click();
+  await expect(rows.filter({ visible: true })).toHaveCount(count);
+  await expect(page).toHaveURL(/\/documents\/\?section=/u);
+
+  // Escape closes the list and keeps the choice, and so does the address.
+  await page.keyboard.press('Escape');
+  await expect(option).toBeHidden();
+  await page.reload();
+  await expect(rows.filter({ visible: true })).toHaveCount(count);
+
+  const clear = filters.getByRole('button', { name: 'Clear filters' });
+  if (count < all) {
+    await expect(shown).toHaveText(`Showing ${count} of ${all} documents`);
+  }
+  await clear.click();
+  await expect(rows.filter({ visible: true })).toHaveCount(all);
+  await expect(page).toHaveURL(/\/documents\/$/u);
+  await expect(clear).toBeHidden();
+
+  // A filter no document has a value for is not there; one there is works.
+  for (const name of ['type', 'status', 'owner']) {
+    const values = await rows.evaluateAll(
+      (items, key) =>
+        items.map((item) => (item as HTMLElement).dataset[key] ?? ''),
+      name,
+    );
+    const filter = filters.locator(`details[data-filter="${name}"]`);
+    const [value] = values.filter((each) => each !== '').sort();
+    if (value === undefined) {
+      await expect(filter).toBeHidden();
+      continue;
+    }
+    await page.goto(`/documents/?${new URLSearchParams({ [name]: value })}`);
+    await expect(rows.filter({ visible: true })).toHaveCount(
+      values.filter((each) => each === value).length,
+    );
+  }
+
+  // On a phone the open list keeps within the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await section.locator('summary').click();
+  await expect(section.locator('fieldset')).toBeInViewport({ ratio: 0.9 });
+  await expectNoAccessibilityViolations(page);
+});
+
 test('documentation page is accessible and responsive on mobile', async ({
   page,
 }) => {

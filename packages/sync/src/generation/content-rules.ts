@@ -12,16 +12,23 @@ import type {
   HeaderRule,
   TitleRule,
 } from '@ctcstack/ctcdocs-core';
-import type { List, Nodes, Root, Table } from 'mdast';
+import type { Root } from 'mdast';
 
 import { countIbans } from '../iban.js';
-import { parseMarkdown } from '../markdown/parse-markdown.js';
+import {
+  type DocumentHeader,
+  readHeader,
+} from '../markdown/document-header.js';
+import { escaped, folded, shortened, word } from '../markdown/match-words.js';
 import { plural } from '../plural.js';
+import {
+  documentOwner,
+  documentStatus,
+  listedValue,
+  titleLabel,
+} from './document-labels.js';
 import { plainText } from './near-duplicates.js';
 import type { NoteCode } from './notes.js';
-
-/** A header line's value by the line's name, as the project spells it. */
-export type DocumentHeader = ReadonlyMap<string, string>;
 
 /** What a published page holds that the project's rules are about. */
 export interface RuledPage {
@@ -35,137 +42,7 @@ export interface RuleNote {
   readonly detail?: string;
 }
 
-/**
- * How far into a document its header may be: past a title, a subtitle and a
- * logo, and before the text proper, whose sentences may use the same words.
- */
-export const HEADER_BLOCKS = 12;
-
-const folded = (value: string) =>
-  value.normalize('NFC').toLocaleLowerCase('en');
-/** A header line can run into the text after it; a note needs its start. */
-const shortened = (value: string) => {
-  const characters = [...value];
-  return characters.length > 60
-    ? `${characters.slice(0, 60).join('').trimEnd()}…`
-    : value;
-};
 const quoted = (value: string) => `“${value}”`;
-/** A hyphen stays as it is: with the `u` flag, escaping one is an error. */
-const escaped = (value: string) =>
-  value.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&');
-
-/** A pattern that is not part of a longer word, in any alphabet. */
-const word = (pattern: string) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`, 'iu');
-
-/** Stands where bold starts and ends; it is taken out of every value. */
-const EDGE = '\u200b';
-
-/**
- * An inline node's text, its line breaks kept. Google's export can lose the
- * break between two lines, `**Type:** Guide**Status:** Draft`: the edge of
- * the bold name still parts them.
- */
-function inlineText(node: Nodes): string {
-  if (node.type === 'break') {
-    return '\n';
-  }
-  if (node.type === 'html') {
-    return /^<br\s*\/?>$/iu.test(node.value.trim()) ? '\n' : '';
-  }
-  if ('children' in node) {
-    const text = node.children.map(inlineText).join('');
-    return node.type === 'strong' ? `${EDGE}${text}${EDGE}` : text;
-  }
-  return 'value' in node ? node.value : '';
-}
-
-/** A row of a table of names and values, as the line it stands for. */
-export const rowLine = (name: string, value: string) =>
-  `${name.replace(/\s*:$/u, '')}: ${value}`;
-
-/**
- * The lines of a block a header may be written in: a paragraph, or several
- * lines in one, a list, or a table of names and values.
- */
-function blockLines(block: Root['children'][number]): string[] {
-  switch (block.type) {
-    case 'paragraph':
-      return inlineText(block).split('\n');
-    case 'list':
-      return (block satisfies List).children.flatMap((item) =>
-        item.children.flatMap((child) =>
-          child.type === 'definition' ? [] : blockLines(child as never),
-        ),
-      );
-    case 'table':
-      return (block satisfies Table).children.flatMap((row) => {
-        const [name, value] = row.children.map((cell) =>
-          inlineText(cell).replaceAll(EDGE, '').trim(),
-        );
-        return name && value !== undefined ? [rowLine(name, value)] : [];
-      });
-    default:
-      return [];
-  }
-}
-
-/**
- * The header a document opens with. Each field counts once, where it is
- * first written. Fields share a line when an editor kept them on one, such as
- * `Type: Guide · Status: Active`, but the line has to start with one: a
- * sentence that mentions an owner is not a header.
- */
-export function readHeader(
-  markdown: string | Root,
-  fields: readonly { readonly name: string }[],
-): DocumentHeader {
-  const tree =
-    typeof markdown === 'string' ? parseMarkdown(markdown) : markdown;
-  return headerOf(
-    tree.children.slice(0, HEADER_BLOCKS).map(blockLines),
-    fields,
-  );
-}
-
-/** The header in a document's opening, given as the lines of each block. */
-export function headerOf(
-  blocks: readonly (readonly string[])[],
-  fields: readonly { readonly name: string }[],
-): DocumentHeader {
-  const names = new Map(fields.map(({ name }) => [folded(name), name]));
-  const field = new RegExp(
-    `(?<![\\p{L}\\p{N}])(${[...names.values()]
-      .sort((left, right) => right.length - left.length)
-      .map(escaped)
-      .join('|')})[\\s${EDGE}]*:`,
-    'giu',
-  );
-  const header = new Map<string, string>();
-  for (const lines of blocks) {
-    for (const line of lines) {
-      const found = [...line.matchAll(field)];
-      if (/[\p{L}\p{N}]/u.test(line.slice(0, found[0]?.index))) {
-        continue;
-      }
-      found.forEach((match, index) => {
-        const name = names.get(folded(match[1] ?? ''));
-        if (name !== undefined && !header.has(name)) {
-          header.set(
-            name,
-            line
-              .slice(match.index + match[0].length, found[index + 1]?.index)
-              .replaceAll(EDGE, '')
-              .replace(/^\s+|[\s·•|;,]+$/gu, '')
-              .replace(/\s+/gu, ' '),
-          );
-        }
-      });
-    }
-  }
-  return header;
-}
 
 export function readRuledPage(
   tree: Root,
@@ -177,70 +54,18 @@ export function readRuledPage(
   };
 }
 
-/** Whether a text opens with an entry, whatever mark stands before it. */
-function opensWith(value: string, entry: string): boolean {
-  const at = word(escaped(entry)).exec(value)?.index;
-  return at !== undefined && !/[\p{L}\p{N}]/u.test(value.slice(0, at));
-}
-
-/**
- * The listed value a header line starts with, whatever its case, and
- * whatever an editor added after it: `Draft (checked in May)` is a draft.
- * The longest that fits is meant, so `Active trial` is not `Active` where
- * the project lists both.
- */
-function listedValue(
-  value: string,
-  listed: readonly string[],
-): string | undefined {
-  return [...listed]
-    .sort((left, right) => right.length - left.length)
-    .find((entry) => opensWith(value, entry));
-}
-
-/** Values that stand for no one yet. */
-const NOBODY: ReadonlySet<string> = new Set([
-  'n/a',
-  'nobody',
-  'none',
-  'tba',
-  'tbc',
-  'tbd',
-  'unassigned',
-]);
-
-/** Who answers for a document, from its header; `null` when it names no one. */
-export function documentOwner(
-  header: DocumentHeader | undefined,
-  rule: HeaderRule,
-): string | null {
-  const owner = rule.owner === undefined ? undefined : header?.get(rule.owner);
-  return owner && /\p{L}/u.test(owner) && !NOBODY.has(folded(owner))
-    ? shortened(owner)
-    : null;
-}
-
 function headerNotes(header: DocumentHeader, rule: HeaderRule): RuleNote[] {
   const notes: RuleNote[] = [];
-  const { status } = rule;
-  const given = status ? header.get(status.field) : undefined;
-  if (status && given) {
-    const listed = listedValue(given, [
-      ...(rule.fields.find(({ name }) => name === status.field)?.values ?? []),
-      ...status.offSite,
-      ...status.review,
-    ]);
-    const among = (statuses: readonly string[]) =>
-      listed !== undefined &&
-      statuses.some((entry) => folded(entry) === folded(listed));
-    const code = among(status.offSite)
-      ? 'status-off-site'
-      : among(status.review)
-        ? 'status-review'
-        : undefined;
-    if (code) {
-      notes.push({ code, detail: `${status.field}: ${shortened(given)}` });
-    }
+  const status = documentStatus(header, rule);
+  if (
+    rule.status &&
+    (status?.among === 'offSite' || status?.among === 'review')
+  ) {
+    const { field } = rule.status;
+    notes.push({
+      code: status.among === 'offSite' ? 'status-off-site' : 'status-review',
+      detail: `${field}: ${shortened(header.get(field) ?? '')}`,
+    });
   }
 
   const missing = rule.fields.filter(({ name }) =>
@@ -292,9 +117,7 @@ const COPY_OF = /^copy of\s/iu;
 /** What a title breaks of the project's rule, in words. */
 export function titleProblems(title: string, rule: TitleRule): string[] {
   const problems: string[] = [];
-  const label = [...rule.labels]
-    .sort((left, right) => right.length - left.length)
-    .find((candidate) => word(escaped(candidate)).exec(title)?.index === 0);
+  const label = titleLabel(title, rule);
   if (COPY_OF.test(title)) {
     problems.push('Starts with “Copy of”');
   } else if (label === undefined) {

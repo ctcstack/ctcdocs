@@ -34,6 +34,12 @@ const view = storeView(
       [SHORT_ID.beta]: {
         ...(STORE_MAP.documents[SHORT_ID.beta] as MapDocument),
         title: 'Beta <plans>',
+        labels: {
+          type: 'Plan',
+          status: 'Needs <review>',
+          mark: 'review',
+          owner: 'Kim & Ann',
+        },
         modified: '2026-12-03T10:00:00.000Z',
       },
     },
@@ -141,7 +147,7 @@ describe('drawHome', () => {
 describe('drawCorpus', () => {
   it("lists a reader's documents by group, with their deeper folders", () => {
     expect(drawCorpus(corpus, readerCorpus(view.corpus, teamMember))).toBe(
-      '<section class="corpus"><section aria-labelledby="section-guides"><h2 id="section-guides">Guides</h2><ul><li><a href="/guides/team/beta/"><span><svg class="corpus-icon"></svg>Beta &lt;plans&gt;</span><span class="qualifier">Team</span><time datetime="2026-12-03T10:00:00.000Z">Dec 3, 2026</time></a></li><li><a href="/guides/handbook/"><span><span class="corpus-icon kb-format kb-format-pdf"></span>Handbook</span><time datetime="2026-12-01T10:00:00.000Z">Dec 1, 2026</time></a></li><li><a href="/guides/talk/"><span><span class="corpus-icon kb-format kb-format-video"></span>Talk</span><time datetime="2026-12-01T10:00:00.000Z">Dec 1, 2026</time></a></li></ul></section></section>',
+      '<section class="corpus"><section aria-labelledby="section-guides"><h2 id="section-guides">Guides</h2><ul><li data-owner="Kim &amp; Ann" data-status="Needs &lt;review&gt;" data-subfolder="Team" data-type="Plan"><a href="/guides/team/beta/"><span><svg class="corpus-icon"></svg>Beta &lt;plans&gt; <span class="kb-status" data-mark="review">Needs &lt;review&gt;</span></span><span class="qualifier">Team</span><time datetime="2026-12-03T10:00:00.000Z">Dec 3, 2026</time></a></li><li data-owner="" data-status="" data-subfolder="" data-type=""><a href="/guides/handbook/"><span><span class="corpus-icon kb-format kb-format-pdf"></span>Handbook</span><time datetime="2026-12-01T10:00:00.000Z">Dec 1, 2026</time></a></li><li data-owner="" data-status="" data-subfolder="" data-type=""><a href="/guides/talk/"><span><span class="corpus-icon kb-format kb-format-video"></span>Talk</span><time datetime="2026-12-01T10:00:00.000Z">Dec 1, 2026</time></a></li></ul></section></section>',
     );
     expect(
       drawCorpus(

@@ -7,3 +7,13 @@ export function oneLine(value: string | undefined): string | undefined {
   const text = value?.replace(/\s+/gu, ' ').trim();
   return text ? text : undefined;
 }
+
+/** `text`, safe in an element and in a quoted attribute alike. */
+export function escaped(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}

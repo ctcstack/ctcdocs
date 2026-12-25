@@ -97,7 +97,7 @@ export const items: DriveItem[] = [
    * the ones they were.
    */
   document('doc-release-process', 'Release process', 'folder-reference'),
-  document('doc-decision-log', 'Decision log', 'folder-reference'),
+  document('doc-decision-log', 'Record — Decision log', 'folder-reference'),
   // The handbook has a page of this name too, which readers cannot tell from
   // this one (ADR-061).
   document('doc-reference-contacts', 'Contacts', 'folder-reference'),
@@ -408,8 +408,9 @@ const markdownExports = new Map<string, string>([
       '',
       /*
        * The header this project's documents open with (ADR-061), whole here;
-       * the decision log's says it is a draft, and the rest have none. The
-       * owners are invented.
+       * the decision log's says it is a draft, the style guide's that it
+       * waits for a review, naming this owner another way, and the diagrams'
+       * that it is out of use. The rest have none. The owners are invented.
        */
       '**Type:** Guide  ',
       '**Status:** Active  ',
@@ -459,7 +460,7 @@ const markdownExports = new Map<string, string>([
   [
     'doc-decision-log',
     [
-      '# Decision log',
+      '# Record — Decision log',
       '',
       '**Type:** Record',
       '',
@@ -555,6 +556,8 @@ const markdownExports = new Map<string, string>([
     [
       '# Diagrams',
       '',
+      '**Status:** Superseded',
+      '',
       'A mermaid fence has to be claimed before the code-frame renderer sees it,',
       'or the diagram publishes as a listing of its own source.',
       '',
@@ -600,6 +603,9 @@ const markdownExports = new Map<string, string>([
     'doc-style-guide',
     [
       '# Style guide',
+      '',
+      '**Status:** Needs review  ',
+      '**Owner:** A. Example',
       '',
       'A document one folder deeper than its section, so the section page',
       'has a subfolder to list and a document count to report.',

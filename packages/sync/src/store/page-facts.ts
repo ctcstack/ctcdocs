@@ -44,6 +44,25 @@ export const mediaFactsSchema = z.strictObject({
   height: z.number().int().positive().nullable(),
 });
 
+/**
+ * What a document says of itself by the project's rules (ADR-061), each part
+ * absent where it says nothing or the project has no rule for it.
+ */
+export const documentLabelsSchema = z.strictObject({
+  /** The label its title starts with. */
+  type: z.string().min(1).optional(),
+  /** The status in its header. */
+  status: z.string().min(1).optional(),
+  /**
+   * What that status tells a reader: the document waits for a review, or is
+   * no longer in use. Absent for any other status.
+   */
+  mark: z.enum(['review', 'retired']).optional(),
+  /** Who answers for it, from its header. */
+  owner: z.string().min(1).optional(),
+});
+
+export type DocumentLabels = z.infer<typeof documentLabelsSchema>;
 export type GeneratedPdfFacts = z.infer<typeof pdfFactsSchema>;
 export type GeneratedSheetFacts = z.infer<typeof sheetFactsSchema>;
 export type GeneratedMediaFacts = z.infer<typeof mediaFactsSchema>;

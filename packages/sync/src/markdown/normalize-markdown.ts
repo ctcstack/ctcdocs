@@ -8,6 +8,8 @@ import { linearAutolinkLiterals } from '@ctcstack/ctcdocs-core';
 
 import { parseOrderedLabel } from '../ordered-label.js';
 import { plural } from '../plural.js';
+import { headerBlocks } from './document-header.js';
+import { markdownTree } from './parse-markdown.js';
 import { restoreCodeFences, restoreInlineCode } from './restore-code.js';
 
 const markdownProcessor = unified()
@@ -224,8 +226,9 @@ function unwrapBoldHeading(heading: Heading): void {
   );
 }
 
-function findDescription(tree: Root): string | undefined {
-  for (const node of tree.children) {
+/** The first of these blocks that is a paragraph with text, as plain text. */
+function firstParagraph(blocks: readonly RootContent[]): string | undefined {
+  for (const node of blocks) {
     if (node.type !== 'paragraph') {
       continue;
     }
@@ -239,10 +242,21 @@ function findDescription(tree: Root): string | undefined {
 
 /**
  * The description a normalized body gives, as `normalizeMarkdown` chose it:
- * its first paragraph with text, as plain text.
+ * its first paragraph with text, as plain text. A project whose documents
+ * open with a header (ADR-061) names its lines in `header`, and the first
+ * paragraph after it is taken, or else one before it: `Type: Guide` says
+ * nothing a list of documents does not show.
  */
-export function describeMarkdown(body: string): string | undefined {
-  return findDescription(markdownProcessor.parse(body) as Root);
+export function describeMarkdown(
+  body: string | Root,
+  header: readonly { readonly name: string }[] = [],
+): string | undefined {
+  const tree = markdownTree(body);
+  const found = header.length > 0 ? headerBlocks(tree, header) : undefined;
+  return found
+    ? (firstParagraph(tree.children.slice(found.end)) ??
+        firstParagraph(tree.children.slice(0, found.start)))
+    : firstParagraph(tree.children);
 }
 
 export function normalizeMarkdown(
@@ -271,7 +285,7 @@ export function normalizeMarkdown(
 
   restoreInlineCode(tree);
   const removedTitleHeading = normalizeHeadings(tree, title);
-  const description = findDescription(tree);
+  const description = firstParagraph(tree.children);
   const body = markdownProcessor.stringify(tree).trimEnd();
 
   return {

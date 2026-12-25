@@ -55,6 +55,8 @@ export const PAGE_SHELL_MARKERS = [
   'head',
   /** Its folders, each a breadcrumb item. */
   'trail',
+  /** The mark of a status its reader should know of (ADR-061), if any. */
+  'mark',
   /** Its body; a folder's page, the rows of its listing. */
   'main',
   /** Its contents list, in the wide and the narrow layout alike. */
@@ -359,7 +361,10 @@ export interface ShellCorpus {
   readonly group: string;
   /**
    * A document's row: `href`, `icon`, `label`, `qualifier`, its folders
-   * below the group's, and `modified` and `date`, when it was edited.
+   * below the group's, `modified` and `date`, when it was edited, and what
+   * the index is filtered by: `subfolder`, the first of those folders,
+   * `type`, `status` and `owner`, each empty where it has none, and `mark`,
+   * its status where a reader should know of it.
    */
   readonly entry: string;
   /** A row's folders below its group's: `text`. */
@@ -430,6 +435,11 @@ const NAVIGATION_TOKENS = [
   'folder',
   'body',
   'foot',
+  'subfolder',
+  'type',
+  'status',
+  'owner',
+  'mark',
 ] as const;
 
 export type NavigationToken = (typeof NAVIGATION_TOKENS)[number];
@@ -558,7 +568,19 @@ export const LISTING_TEMPLATE_TOKENS = {
 export const CORPUS_TEMPLATE_TOKENS = {
   section: ['entries'],
   group: ['id', 'label', 'entries'],
-  entry: ['href', 'icon', 'label', 'qualifier', 'modified', 'date'],
+  entry: [
+    'subfolder',
+    'type',
+    'status',
+    'owner',
+    'href',
+    'icon',
+    'label',
+    'mark',
+    'qualifier',
+    'modified',
+    'date',
+  ],
   qualifier: ['text'],
   empty: [],
 } as const satisfies Record<

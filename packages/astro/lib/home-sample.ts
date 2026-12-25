@@ -7,7 +7,7 @@
  * It holds one of each thing the templates are cut from: a folder with a
  * description, and one without, whose card previews its documents; a
  * Google Doc and a document of another format in each list; and a row
- * with folders below its group's. Its words name no document. Web-standard
+ * with folders below its group's and a marked status. Its words name no document. Web-standard
  * only.
  */
 import { NAVIGATION_SAMPLE_HREF } from './page-shell.js';
@@ -24,6 +24,7 @@ export const SAMPLE_TEXT = {
   previewed: 'ctcdocs-sample-previewed',
   description: 'ctcdocs-sample-description',
   qualifier: 'ctcdocs-sample-qualifier',
+  status: 'ctcdocs-sample-status',
   start: 'ctcdocs-sample-start',
 } as const;
 
@@ -32,15 +33,18 @@ const document = (
   folder: string,
   format: CorpusDocument['format'],
   qualifier?: string,
+  labels?: CorpusDocument['labels'],
 ): CorpusDocument => ({
   description: undefined,
   folder,
   format,
   href: NAVIGATION_SAMPLE_HREF,
+  labels,
   modified: SAMPLE_MODIFIED,
   openToMembers: true,
   qualifier,
   slug: NAVIGATION_SAMPLE_HREF.slice(1, -1),
+  subfolder: qualifier,
   title,
 });
 
@@ -63,6 +67,7 @@ const format = document(
   SAMPLE_TEXT.previewed,
   'pdf',
   SAMPLE_TEXT.qualifier,
+  { status: SAMPLE_TEXT.status, mark: 'review' },
 );
 const second = document(SAMPLE_TEXT.page, SAMPLE_TEXT.previewed, 'google-doc');
 

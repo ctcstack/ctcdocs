@@ -222,6 +222,8 @@ async function mapProblems(map: StoreMap): Promise<string[]> {
   return problems;
 }
 
+const LABELS = ['type', 'status', 'mark', 'owner'] as const;
+
 /** Problems where the map does not say what the manifest says. */
 function agreementProblems(
   manifest: PublishedManifest,
@@ -260,6 +262,9 @@ function agreementProblems(
       entry.order !== document.order ||
       entry.md !== document.objects.md ||
       entry.parts !== document.objects.parts ||
+      LABELS.some(
+        (label) => entry.labels?.[label] !== document.labels?.[label],
+      ) ||
       !sameList(entry.files, document.objects.files)
     ) {
       problems.push(`document-differs:${shortId}`);

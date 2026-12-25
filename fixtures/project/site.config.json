@@ -95,15 +95,20 @@
     "header": {
       "fields": [
         { "name": "Type", "values": ["Guide", "Policy", "Record"] },
-        { "name": "Status", "values": ["Draft", "Active", "Needs review"] },
+        {
+          "name": "Status",
+          "values": ["Draft", "Active", "Needs review", "Superseded"]
+        },
         { "name": "Owner" }
       ],
       "owner": "Owner",
       "status": {
         "field": "Status",
         "offSite": ["Draft"],
-        "review": ["Needs review"]
-      }
+        "review": ["Needs review"],
+        "retired": ["Superseded"]
+      },
+      "owners": [{ "name": "Avery Example", "spellings": ["A. Example"] }]
     },
     "titles": {
       "labels": ["Guide", "Policy", "Record"],

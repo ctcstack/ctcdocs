@@ -63,6 +63,7 @@ describe('mountSiteSearch', () => {
             title: '<b>Alpha</b>',
             href: '/guides/alpha/',
             excerpt: 'The plan <img src=x>',
+            status: { text: 'Old <img src=x>', mark: 'retired' },
           },
           { title: 'Away', href: 'https://elsewhere.example/' },
         ],
@@ -76,6 +77,10 @@ describe('mountSiteSearch', () => {
     const link = frame.querySelector('.pagefind-ui__result-link');
     expect(link?.textContent).toBe('<b>Alpha</b>');
     expect(link?.getAttribute('href')).toBe('/guides/alpha/');
+    // The status stands beside the link, not in its name.
+    const status = frame.querySelector('.kb-status');
+    expect(status?.textContent).toBe('Old <img src=x>');
+    expect(status?.getAttribute('data-mark')).toBe('retired');
     expect(frame.querySelector('img')).toBeNull();
     expect(frame.querySelector('mark')?.textContent).toBe('plan');
     expect(frame.querySelector('.pagefind-ui__message')?.textContent).toBe(

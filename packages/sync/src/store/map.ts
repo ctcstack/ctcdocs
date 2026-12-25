@@ -23,6 +23,8 @@ import { canonicalJson, sha256Hex } from './canonical.js';
 import { HASH, mapKey } from './layout.js';
 import { type PublishedManifest } from './manifest.js';
 import {
+  type DocumentLabels,
+  documentLabelsSchema,
   type GeneratedMediaFacts,
   type GeneratedPdfFacts,
   type GeneratedSheetFacts,
@@ -96,6 +98,8 @@ const documentSchema = z
     pdf: pdfSchema.optional(),
     sheet: sheetFactsSchema.optional(),
     media: mediaFactsSchema.optional(),
+    /** What it says of itself by the project's rules (ADR-061). */
+    labels: documentLabelsSchema.optional(),
     /** The company facts its text names, while the map names facts (ADR-060). */
     facts: sortedList(z.string().min(1)).optional(),
   })
@@ -171,6 +175,7 @@ export interface MapDocument {
   readonly pdf?: MapPdf;
   readonly sheet?: GeneratedSheetFacts;
   readonly media?: GeneratedMediaFacts;
+  readonly labels?: DocumentLabels;
   readonly facts?: readonly string[];
 }
 
@@ -266,6 +271,7 @@ export function mapOfManifest(manifest: PublishedManifest): StoreMap {
         : { pdf: mapPdf(document.pdf, document.objects.files) }),
       ...(document.sheet === undefined ? {} : { sheet: document.sheet }),
       ...(document.media === undefined ? {} : { media: document.media }),
+      ...(document.labels === undefined ? {} : { labels: document.labels }),
       ...(sheet === undefined || document.objects.companyFacts === undefined
         ? {}
         : { facts: document.objects.companyFacts.keys }),

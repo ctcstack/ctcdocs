@@ -30,6 +30,7 @@ import {
   detectMarkdownFallbackReasons,
 } from '../markdown/analyze-markdown.js';
 import {
+  describeMarkdown,
   MarkdownNormalizationError,
   normalizeMarkdown,
 } from '../markdown/normalize-markdown.js';
@@ -151,6 +152,12 @@ export interface ConvertDocumentInput {
   readonly previous?: PreviousPage | undefined;
   /** What the body names an image by; see `convertHtmlArchive`. */
   readonly assetReference?: HtmlArchiveConversionOptions['assetReference'];
+  /**
+   * The lines of the header the project's documents open with (ADR-061),
+   * which a description leaves out. A store publish describes a document
+   * when it renders it instead, so new rules need no export.
+   */
+  readonly headerFields?: readonly { readonly name: string }[] | undefined;
 }
 
 /** The Drive or Docs address a page links its source with. */
@@ -302,9 +309,12 @@ async function convertGoogleDocument(
     warnings = converted.warnings;
   }
   const rewritten = rewriteInternalGoogleLinks(normalized.body, linkTargets);
+  const description = input.headerFields
+    ? describeMarkdown(normalized.body, input.headerFields)
+    : normalized.description;
   return {
     body: rewritten.body,
-    ...(normalized.description ? { description: normalized.description } : {}),
+    ...(description ? { description } : {}),
     removedTitleHeading: normalized.removedTitleHeading,
     assets,
     exportMode,

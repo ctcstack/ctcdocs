@@ -18,7 +18,7 @@ import {
 } from '../../lib/page-shell.js';
 import { documentCountLabel } from '../../lib/section-listing.js';
 import { fill } from './navigation.js';
-import { escaped } from './page.js';
+import { escaped } from '../../lib/text.js';
 import type { ListingEntry } from './view.js';
 
 /** The listing's templates, each cut at its tokens. */

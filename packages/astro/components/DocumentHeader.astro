@@ -11,6 +11,8 @@
  * that folder's group on the home index, which lists the whole corpus, and
  * deeper segments stay as context.
  */
+import { documentFormatOf } from '@ctcstack/ctcdocs-core/document-format';
+
 import DocumentMetadata from './DocumentMetadata.astro';
 import { folderAnchorHref, folderTrail } from '../lib/folder-anchor';
 import {
@@ -18,7 +20,10 @@ import {
   pageShellMarker,
   pageShellValue,
 } from '../lib/page-shell';
+import { pageLabels } from '../lib/page-labels';
+import { siteConfiguration } from '../lib/project';
 import { loadSectionHrefs, sectionHref } from '../lib/sections';
+import { pageStatusMark } from '../lib/status-mark';
 
 // Starlight's PAGE_TITLE_ID. It is the skip link's target and is not exported.
 const PAGE_TITLE_ID = '_top';
@@ -48,6 +53,26 @@ const segments = trail.map((folder, index) => ({
  * is the home index itself, which is where the trail leads.
  */
 const showBreadcrumb = entry.data.template !== 'splash';
+
+/*
+ * A status its reader should know of before the text (ADR-061): the document
+ * waits for a review, or is no longer in use.
+ */
+const format = documentFormatOf(entry.data.sourceType, entry.data.media?.kind);
+const mark = shell
+  ? pageShellMarker('mark')
+  : format === undefined
+    ? ''
+    : pageStatusMark(
+        pageLabels(
+          {
+            title: entry.data.title,
+            googleDoc: format === 'google-doc',
+            body: entry.body,
+          },
+          siteConfiguration.contentHealth,
+        ),
+      );
 ---
 
 {
@@ -80,6 +105,8 @@ const showBreadcrumb = entry.data.template !== 'splash';
 }
 
 <h1 id={PAGE_TITLE_ID}>{title}</h1>
+
+{mark && <Fragment set:html={mark} />}
 
 <DocumentMetadata />
 

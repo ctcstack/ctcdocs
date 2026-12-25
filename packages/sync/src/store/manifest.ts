@@ -32,6 +32,7 @@ import {
   storeKey,
 } from './schema-parts.js';
 import {
+  documentLabelsSchema,
   mediaFactsSchema,
   pdfFactsSchema,
   sheetFactsSchema,
@@ -128,6 +129,8 @@ const documentSchema = z
     pdf: pdfFactsSchema.optional(),
     sheet: sheetFactsSchema.optional(),
     media: mediaFactsSchema.optional(),
+    /** What it says of itself by the project's rules (ADR-061). */
+    labels: documentLabelsSchema.optional(),
     /**
      * The readers it was last published with (ADR-039) and the folder chain
      * it was published from; `held` is the chain it moved to, and the rules

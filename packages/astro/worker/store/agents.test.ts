@@ -20,7 +20,6 @@ import {
   companyFacts,
   fetchDocument,
   recentDocuments,
-  RESTRICTION_LIMIT,
   searchDocuments,
   type DocumentAccess,
   type IndexedChunk,
@@ -31,6 +30,7 @@ import {
   ORIGIN,
   readers,
 } from '../agents/test-support.js';
+import { FILTER_VALUES } from '../agents/search-filter.js';
 import { serveMcp } from '../agents/tools.js';
 import type { AgentDocuments } from '../handler.js';
 import { storeContent } from './serve.js';
@@ -401,7 +401,7 @@ describe("a store project's search when Drive decides who reads (ADR-059)", () =
   it('leaves out of a narrowed search what the reader may not open too', async () => {
     // Too many match to name: all but the others, the unreadable among them.
     const many = Array.from(
-      { length: RESTRICTION_LIMIT + 1 },
+      { length: FILTER_VALUES + 1 },
       (_, n) => `9${n.toString(16).padStart(5, '0')}`,
     );
     const alpha = driveMap.documents[SHORT_ID.alpha] as MapDocument;

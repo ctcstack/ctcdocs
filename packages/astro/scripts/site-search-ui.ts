@@ -6,6 +6,7 @@
  * Browser code. The results are built as elements with text alone; nothing
  * the Worker answers is ever read as HTML.
  */
+import { STATUS_MARK_CLASS } from '../lib/status-mark';
 import {
   askSiteSearch,
   filled,
@@ -63,6 +64,13 @@ function resultOf(
   link.setAttribute('href', hit.href);
   link.textContent = hit.title;
   title.append(link);
+  if (hit.status) {
+    const status = doc.createElement('span');
+    status.className = STATUS_MARK_CLASS;
+    status.dataset.mark = hit.status.mark;
+    status.textContent = hit.status.text;
+    title.append(' ', status);
+  }
   inner.append(title);
   if (hit.excerpt) {
     const excerpt = element(

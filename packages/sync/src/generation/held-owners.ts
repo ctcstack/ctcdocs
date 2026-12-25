@@ -13,11 +13,11 @@ import type { DocumentInspector } from '../conversion/convert-document.js';
 import { GOOGLE_DRIVE_DOCUMENT_MIME_TYPE } from '../google/drive-types.js';
 import type { SourceStructuralElement } from '../titles/source-title.js';
 import {
-  documentOwner,
   HEADER_BLOCKS,
   headerOf,
   rowLine,
-} from './content-rules.js';
+} from '../markdown/document-header.js';
+import { documentOwner } from './document-labels.js';
 import type { UnpublishedItem } from './unpublished.js';
 
 /**

@@ -51,7 +51,8 @@ import {
 import type { StoredCompanyFacts } from '@ctcstack/ctcdocs-sync/store';
 
 import { mayRead, type Reader } from '../decide.js';
-import { FILTER_VALUES } from './search-filter.js';
+import { markedStatus } from '../../lib/status-mark.js';
+import { mergedChunks, restrictionsFor } from './narrowed-search.js';
 
 /** The part of an R2 bucket the server uses. */
 export interface DocumentStore {
@@ -282,12 +283,6 @@ function readableDocuments(access: DocumentAccess): CatalogDocument[] {
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/**
- * Short IDs a narrowed search asks the index to include or exclude at most:
- * the values one filter of keyword search takes (ADR-044).
- */
-export const RESTRICTION_LIMIT = FILTER_VALUES;
-
 /** A narrowing an assistant asked for that the server cannot read. */
 export class NarrowingError extends Error {
   override readonly name = 'NarrowingError';
@@ -302,6 +297,15 @@ export interface Narrowing {
   /** What the documents are published from: a Google Doc, a PDF, ... */
   readonly format?: AgentDocumentFormat | undefined;
 }
+
+/** What documents say of themselves that a tree can be kept to (ADR-061). */
+export const LABEL_NAMES = ['type', 'status', 'owner'] as const;
+export type LabelName = (typeof LABEL_NAMES)[number];
+
+/** What documents a tree lists; of several values, a document has any. */
+export type DocumentKind = Pick<Narrowing, 'format'> & {
+  readonly [name in LabelName]?: string | readonly string[] | undefined;
+};
 
 /** A folder an assistant names: a path string, or its labels. */
 export type FolderName = string | readonly string[];
@@ -435,6 +439,45 @@ const ofFormat = (
   format: AgentDocumentFormat | undefined,
 ) => format === undefined || document.format === format;
 
+/** Whether a document is of the kind asked for, its labels in any case. */
+const ofKind = (document: AgentDocument, kind: DocumentKind) =>
+  ofFormat(document, kind.format) &&
+  LABEL_NAMES.every((name) => {
+    const asked = kind[name];
+    const label = document.labels?.[name];
+    return (
+      asked === undefined ||
+      (label !== undefined &&
+        [asked].flat().some((value) => fold(value) === fold(label)))
+    );
+  });
+
+/**
+ * Every type, status and owner the documents under a folder name, of those
+ * the reader may open, by name.
+ */
+export function labelValues(
+  access: DocumentAccess,
+  folder?: FolderName,
+): Readonly<Record<LabelName, readonly string[]>> {
+  const documents = narrowed(readableDocuments(access), { folder });
+  const values = (name: LabelName) =>
+    [...new Set(documents.flatMap(({ labels }) => labels?.[name] ?? []))].sort(
+      collator.compare,
+    );
+  return {
+    type: values('type'),
+    status: values('status'),
+    owner: values('owner'),
+  };
+}
+
+/** A status its reader should know of, for a list of documents. */
+const statusOf = ({ labels }: AgentDocument) => {
+  const status = markedStatus(labels);
+  return status === undefined ? {} : { status };
+};
+
 /** Whether a narrowing asks for anything. */
 const narrows = (narrowing: Narrowing) =>
   narrowing.changedSince !== undefined ||
@@ -470,6 +513,8 @@ export interface ListedDocument {
   readonly path: readonly string[];
   /** What it is published from, as `fetch` reports it. */
   readonly format: AgentDocumentFormat;
+  /** Its status, when it waits for a review or is out of use (ADR-061). */
+  readonly status?: string;
   readonly modified?: string;
   /** Characters of its text, which `fetch` returns (ADR-044). */
   readonly characters: number;
@@ -486,6 +531,7 @@ function listed(
     url: permanentLink(origin, document.id),
     path: document.path,
     format: document.format,
+    ...statusOf(document),
     ...modifiedAs(document, when),
     characters: document.characters,
   };
@@ -505,6 +551,8 @@ interface BrowsedDocument {
   readonly id: string;
   readonly title: string;
   readonly format?: Exclude<AgentDocumentFormat, 'doc'>;
+  /** Its status, when it waits for a review or is out of use (ADR-061). */
+  readonly status?: string;
   /** The day it last changed in Drive, `YYYY-MM-DD`, when known. */
   readonly modified?: string;
   /** Characters of its text, which `fetch` returns. */
@@ -583,6 +631,7 @@ function browsed(document: AgentDocument): BrowsedDocument {
     id: document.id,
     title: document.title,
     ...(document.format === 'doc' ? {} : { format: document.format }),
+    ...statusOf(document),
     ...modifiedAs(document, dayOf),
     characters: document.characters,
   };
@@ -691,8 +740,9 @@ function rendered(
  * and the rest are counted. The tree and each of its folders count the
  * documents under them, in all and by format, whatever is listed.
  *
- * With a format, only documents of that format are listed and counted; a
- * folder holding none of them is an empty tree, not a missing folder.
+ * With a format, a type, a status or an owner, only documents of that kind
+ * are listed and counted; a folder holding none of them is an empty tree,
+ * not a missing folder.
  *
  * `undefined` when no document the reader may open sits under the folder,
  * which a folder that does not exist shares.
@@ -701,7 +751,7 @@ export function browseFolder(
   access: DocumentAccess,
   folder?: FolderName,
   depth = Number.POSITIVE_INFINITY,
-  format?: AgentDocumentFormat,
+  kind: DocumentKind = {},
 ): FolderTree | undefined {
   const readable = readableDocuments(access);
   const segments = resolveFolder(readable, folder);
@@ -717,7 +767,7 @@ export function browseFolder(
     return undefined;
   }
   const labels = first ? first.path.slice(0, segments.length) : [];
-  const under = inFolder.filter((document) => ofFormat(document, format));
+  const under = inFolder.filter((document) => ofKind(document, kind));
   const root = folderTree(under, segments);
   const head = {
     folder: labels,
@@ -914,9 +964,9 @@ export async function scoredSearch(
     return none;
   }
   // Kept to what the reader may open that matches; the index is asked for
-  // those, or for all but the rest, when either fits its filter.
+  // those, at once or in parts, or for all but the rest.
   let kept: ReadonlySet<string> | undefined;
-  let restriction: DocumentRestriction | undefined;
+  let restrictions: readonly DocumentRestriction[] = [];
   if (openable && matching) {
     const inside = matching.map((document) => document.id);
     if (inside.length === 0) {
@@ -928,12 +978,7 @@ export async function scoredSearch(
     const outside = (
       fromDrive ? scope.all : openable.map((document) => document.id)
     ).filter((id) => !kept?.has(id));
-    restriction =
-      inside.length <= RESTRICTION_LIMIT
-        ? { in: inside }
-        : outside.length <= RESTRICTION_LIMIT
-          ? { notIn: outside }
-          : undefined;
+    restrictions = restrictionsFor(inside, outside);
   }
   const { passagesPerResult, passageCharacters } = settings;
   const maxResults = Math.min(
@@ -950,7 +995,12 @@ export async function scoredSearch(
   const found = new Map<string, CatalogDocument>();
   const ranked: { readonly id: string; readonly text: string }[] = [];
   let topScore: number | undefined;
-  for (const chunk of await index.search(query, scope, settings, restriction)) {
+  const answers = await Promise.all(
+    (restrictions.length === 0 ? [undefined] : restrictions).map(
+      (restriction) => index.search(query, scope, settings, restriction),
+    ),
+  );
+  for (const chunk of mergedChunks(answers, settings.chunks)) {
     const id = catalog.idOf(chunk.key);
     // Judged before the chunk's document takes a place among the results.
     if (

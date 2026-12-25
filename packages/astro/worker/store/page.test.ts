@@ -147,6 +147,22 @@ describe('documentPage', () => {
     expect(page.split(PARTS.contents)).toHaveLength(3);
   });
 
+  it('marks a status its reader should know of, and no other', () => {
+    const withLabels = (labels: PageFacts['labels']) =>
+      documentPage(
+        pageShell(TEST_SHELL, 'document'),
+        PARTS,
+        { ...FACTS, ...(labels ? { labels } : {}) },
+        NAVIGATION,
+        ORIGIN,
+      );
+    expect(withLabels({ status: 'Old <b>', mark: 'retired' })).toContain(
+      '<span class="kb-status" data-mark="retired">Old &lt;b&gt;</span></div>',
+    );
+    expect(withLabels({ type: 'Guide', status: 'Active' })).toBe(page);
+    expect(page).not.toContain('kb-status');
+  });
+
   it('writes the facts as text, escaped in elements and attributes alike', () => {
     expect(page).toContain(
       '<title>Alpha &amp; &lt;b&gt;&quot;Beta&quot;&lt;/b&gt; | Site</title>',

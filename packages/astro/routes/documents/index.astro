@@ -15,6 +15,7 @@
  */
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 
+import CorpusFilters from '../../components/CorpusFilters.astro';
 import CorpusIndex from '../../components/CorpusIndex.astro';
 import { loadCorpus } from '../../lib/corpus';
 import { FULL_INDEX_FRONTMATTER } from '../../lib/corpus-pages';
@@ -23,5 +24,6 @@ const corpus = await loadCorpus();
 ---
 
 <StarlightPage frontmatter={FULL_INDEX_FRONTMATTER}>
+  <CorpusFilters />
   <CorpusIndex groups={corpus.groups} heading={false} />
 </StarlightPage>

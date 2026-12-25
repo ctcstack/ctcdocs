@@ -550,7 +550,8 @@ than reaching a deployment:
 - `sync`, `mcp` and `contentHealth` accept only the settings this page lists;
 - `contentHealth.header` must list at least one field, each name once and
   without a colon; its `owner` and `status.field` must be among them, and a
-  status it lists must be one that field may have, in one of the two lists;
+  status it lists must be one that field may have, in one of the three lists;
+  `owners` needs `owner`, and lists each name and spelling once;
 - `contentHealth.titles` needs its labels, and `contentHealth.drafts` a Drive
   folder ID, a label, and a project with `access`;
 - no required value may be empty.
@@ -669,14 +670,19 @@ Every part is optional, and a rule that is not stated is not checked:
   "header": {
     "fields": [
       { "name": "Type", "values": ["Guide", "Policy"] },
-      { "name": "Status", "values": ["Draft", "Active", "Needs review"] },
+      {
+        "name": "Status",
+        "values": ["Draft", "Active", "Needs review", "Superseded"]
+      },
       { "name": "Owner" }
     ],
     "owner": "Owner",
+    "owners": [{ "name": "Avery Example", "spellings": ["A. Example"] }],
     "status": {
       "field": "Status",
       "offSite": ["Draft"],
-      "review": ["Needs review"]
+      "review": ["Needs review"],
+      "retired": ["Superseded"]
     }
   },
   "titles": {
@@ -697,8 +703,11 @@ Every part is optional, and a rule that is not stated is not checked:
   draft. `owner` names the line that says who answers for the document; the
   page then filters by owner and counts the documents without one. On a site
   with `access`, a Google Doc that could not be published is filed under its
-  owner too. A document whose `status` is in `offSite` is listed under Fix now,
-  and one in `review` under Fix next. Neither takes a document off the site.
+  owner too. `owners` is optional: where one person or team is written in
+  several ways, it gives the `name` to use and the other `spellings`, each as
+  the whole line has it. A document whose `status` is in `offSite` is listed
+  under Fix now, and one in `review` under Fix next. One in `retired` is no
+  longer in use, and is not listed. None takes a document off the site.
 - **`titles`**: every title starts with one of the `labels`, then the
   `separator` with a space on each side (an em dash unless set), then its
   subject. `dates: false` lists a title that holds a year or a date, and
@@ -712,6 +721,14 @@ Every part is optional, and a rule that is not stated is not checked:
   files below it, the oldest first. It needs `access`: without access rules
   every reader opens the page. Admins see the names whatever Drive opens to
   them; the site reads no text of a draft.
+
+Readers see what documents say of themselves, too
+([ADR-017](ADR/017-full-index-page.md)). The All documents page
+is filtered by section, by type, which is the label a title starts with, and
+by the header's status and owner; a filter no document has a value for is not
+shown. A status in `review` or `retired` is marked beside the title: on the
+document's page, on All documents, in search and in what assistants are told.
+Assistants list documents by type, status and owner with `browse`.
 
 A changed rule shows after the next sync, or, in the store mode, after the
 publisher is deployed and has run. Nothing is exported again.

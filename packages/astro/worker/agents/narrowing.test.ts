@@ -9,15 +9,19 @@ import {
 import type { Reader } from '../decide.js';
 import {
   browseFolder,
+  labelValues,
   collapsedFolders,
   NarrowingError,
   recentDocuments,
-  RESTRICTION_LIMIT,
   searchDocuments,
   type DocumentAccess,
+  type DocumentKind,
   type IndexedChunk,
 } from './documents.js';
+import { SEARCH_PARTS } from './narrowed-search.js';
+import { FILTER_VALUES } from './search-filter.js';
 import { MemoryStore } from './memory-store.js';
+import type { McpCall, McpCallRecorder } from '../state/mcp-calls.js';
 import { serveMcp } from './tools.js';
 import {
   agentMap,
@@ -387,7 +391,9 @@ describe('browse', () => {
 
   it('lists and counts only the format asked for', () => {
     const member = access(readers.member);
-    expect(browseFolder(member, undefined, undefined, 'video')).toEqual({
+    expect(
+      browseFolder(member, undefined, undefined, { format: 'video' }),
+    ).toEqual({
       folder: [],
       count: 1,
       formats: { video: 1 },
@@ -410,10 +416,14 @@ describe('browse', () => {
       ],
     });
     expect(
-      browseFolder(access(readers.team), 'Tools', undefined, 'video')?.formats,
+      browseFolder(access(readers.team), 'Tools', undefined, {
+        format: 'video',
+      })?.formats,
     ).toEqual({ video: 2 });
     // A folder with none of the format is there, and empty.
-    expect(browseFolder(member, 'Tools / Mailer', undefined, 'video')).toEqual({
+    expect(
+      browseFolder(member, 'Tools / Mailer', undefined, { format: 'video' }),
+    ).toEqual({
       folder: ['Tools', 'Mailer'],
       count: 0,
       formats: {},
@@ -422,16 +432,20 @@ describe('browse', () => {
       folders: [],
     });
     // The team's PDF is neither listed nor counted for a member.
-    expect(browseFolder(member, undefined, undefined, 'pdf')).toMatchObject({
+    expect(
+      browseFolder(member, undefined, undefined, { format: 'pdf' }),
+    ).toMatchObject({
       count: 0,
       formats: {},
       documents: [],
       folders: [],
     });
-    expect(browseFolder(member, 'Team', undefined, 'pdf')).toBe(undefined);
-    expect(browseFolder(member, 'Tools / Hidden', undefined, 'video')).toBe(
+    expect(browseFolder(member, 'Team', undefined, { format: 'pdf' })).toBe(
       undefined,
     );
+    expect(
+      browseFolder(member, 'Tools / Hidden', undefined, { format: 'video' }),
+    ).toBe(undefined);
   });
 
   /** `count` documents with long titles in the folder at `path`. */
@@ -588,14 +602,16 @@ describe('browse through the MCP server', () => {
     ).toMatchObject({
       count: 0,
       formats: {},
-      note: expect.stringContaining('is of that format'),
+      note: expect.stringContaining('the counts are zero'),
     });
   });
 
   it('answers a format by its count, and refuses one it does not know', async () => {
     const { result } = await browse(readers.team, { format: 'video' });
     expect(result?.structuredContent).toEqual(
-      browseFolder(access(readers.team), undefined, undefined, 'video'),
+      browseFolder(access(readers.team), undefined, undefined, {
+        format: 'video',
+      }),
     );
     expect(result?.structuredContent).toMatchObject({
       count: 2,
@@ -604,6 +620,110 @@ describe('browse through the MCP server', () => {
     expect(
       (await browse(readers.team, { format: 'google-doc' })).result?.isError,
     ).toBe(true);
+  });
+});
+
+describe('what documents say of themselves', () => {
+  const labelled = {
+    ...MAP,
+    agents: {
+      ...(MAP.agents as NonNullable<AccessMapFile['agents']>),
+      documents: (MAP.agents?.documents ?? []).map((document) => {
+        const labels = {
+          aaaaaa: { type: 'Guide', status: 'Active', owner: 'Ann Example' },
+          bbbbbb: { type: 'Plan', status: 'Old', owner: 'Team Lead' },
+        }[document.id];
+        return labels
+          ? {
+              ...document,
+              labels:
+                labels.status === 'Old'
+                  ? { ...labels, mark: 'retired' as const }
+                  : labels,
+            }
+          : document;
+      }),
+    },
+  };
+  const member = access(readers.member, { map: labelled });
+  const team = access(readers.team, { map: labelled });
+
+  it('keeps a tree to a type, a status and an owner, any of several, in any case', () => {
+    const counts = (kind: DocumentKind) =>
+      browseFolder(team, undefined, undefined, kind)?.count;
+    expect(counts({ type: 'guide' })).toBe(1);
+    expect(counts({ type: ['Guide', 'Plan'] })).toBe(2);
+    expect(counts({ type: ['Guide', 'Plan'], status: 'Old' })).toBe(1);
+    expect(counts({ owner: ' ann example ' })).toBe(1);
+    expect(counts({ type: 'Plan', format: 'doc' })).toBe(0);
+  });
+
+  it('names a status only where a reader should know of it', async () => {
+    expect(
+      browseFolder(team, 'Team')?.documents.find(({ id }) => id === 'bbbbbb'),
+    ).toMatchObject({ status: 'Old' });
+    expect(
+      browseFolder(team)?.documents.find(({ id }) => id === 'aaaaaa'),
+    ).not.toHaveProperty('status');
+    const found = await searchDocuments(team, 'x');
+    expect(
+      Object.fromEntries(found.map(({ id, status }) => [id, status])),
+    ).toMatchObject({ aaaaaa: undefined, bbbbbb: 'Old' });
+  });
+
+  it('names the values of the reader’s documents, and no others', () => {
+    expect(labelValues(member)).toEqual({
+      type: ['Guide'],
+      status: ['Active'],
+      owner: ['Ann Example'],
+    });
+    expect(labelValues(team).type).toEqual(['Guide', 'Plan']);
+    expect(labelValues(team, 'Team').type).toEqual(['Plan']);
+    expect(labelValues(member, 'Team').type).toEqual([]);
+  });
+
+  /** A call to the server as `reading`, and the text of its answer. */
+  async function call(
+    reading: DocumentAccess,
+    method: string,
+    params: object,
+    record?: McpCallRecorder,
+  ): Promise<string> {
+    const response = await serveMcp(
+      new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': '2025-11-25',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }),
+      { ...reading, log: () => undefined, now: () => 0, record },
+    );
+    return response.text();
+  }
+  const browse = (args: object) => ({ name: 'browse', arguments: args });
+
+  it('offers a reader the values there are, and a project without them no field', async () => {
+    const offered = await call(member, 'tools/list', {});
+    expect(offered).toContain('any in a list: Active. Many');
+    expect(offered).not.toMatch(/Plan|Old|Team Lead|Ann Example/u);
+    const without = await call(access(readers.member), 'tools/list', {});
+    expect(without).not.toContain('this owner');
+  });
+
+  it('says which values there are when none matches, and records the narrowing', async () => {
+    const calls: McpCall[] = [];
+    const answer = await call(
+      member,
+      'tools/call',
+      browse({ owner: 'Ann', type: ['Plan'] }),
+      (recorded) => void calls.push(recorded),
+    );
+    expect(answer).toContain('Their types: Guide. Their owners: Ann Example.');
+    expect(answer).not.toContain('Team Lead');
+    expect(calls).toMatchObject([{ tool: 'browse', narrowed: true }]);
   });
 });
 
@@ -762,7 +882,7 @@ describe('a narrowed search', () => {
     }
   });
 
-  it('excludes the rest when they are fewer, and asks for everything when neither fits', async () => {
+  it('excludes the rest when they are fewer, and else asks in parts at once', async () => {
     const corpus = (inside: number, outside: number) =>
       Array.from(
         { length: inside + outside },
@@ -774,7 +894,7 @@ describe('a narrowed search', () => {
           null,
         ],
       );
-    const fewOut = corpus(RESTRICTION_LIMIT + 10, 3);
+    const fewOut = corpus(FILTER_VALUES + 10, 3);
     const index = everything(fewOut);
     await searchDocuments(
       access(readers.member, { map: catalogMap(fewOut), index }),
@@ -782,22 +902,36 @@ describe('a narrowed search', () => {
       { folder: 'In' },
     );
     expect(index.queries[0]?.restriction).toEqual({
-      notIn: [0, 1, 2].map((n) =>
-        `${RESTRICTION_LIMIT + 10 + n}`.padStart(6, 'a'),
-      ),
+      notIn: [0, 1, 2].map((n) => `${FILTER_VALUES + 10 + n}`.padStart(6, 'a')),
     });
 
-    const neither = corpus(RESTRICTION_LIMIT + 1, RESTRICTION_LIMIT + 1);
+    const neither = corpus(FILTER_VALUES + 1, FILTER_VALUES + 1);
     const wide = everything(neither);
     const results = await searchDocuments(
       access(readers.member, { map: catalogMap(neither), index: wide }),
       'x',
       { folder: 'In' },
     );
-    expect(wide.queries[0]?.restriction).toBe(undefined);
+    const asked = wide.queries.map(({ restriction }) =>
+      restriction && 'in' in restriction ? restriction.in : [],
+    );
+    expect(asked.map((ids) => ids.length)).toEqual([FILTER_VALUES, 1]);
+    expect(new Set(asked.flat()).size).toBe(FILTER_VALUES + 1);
     // The Worker still keeps only the folder's documents.
     expect(results.length).toBeGreaterThan(0);
     expect(results.every((result) => result.path[0] === 'In')).toBe(true);
+
+    // Past the parts one search is worth, the index is asked for everything.
+    const vast = corpus(SEARCH_PARTS * FILTER_VALUES + 1, FILTER_VALUES + 1);
+    const everyone = everything(vast);
+    await searchDocuments(
+      access(readers.member, { map: catalogMap(vast), index: everyone }),
+      'x',
+      { folder: 'In' },
+    );
+    expect(everyone.queries.map(({ restriction }) => restriction)).toEqual([
+      undefined,
+    ]);
   });
 
   it('refuses a date it cannot read before asking the index', async () => {

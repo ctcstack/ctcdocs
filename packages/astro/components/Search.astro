@@ -11,9 +11,12 @@
  * platform does not use is gone; with insights on, each settled search is
  * reported to the Worker (ADR-051); a store project asks the Worker, which
  * searches AI Search for the reader, and draws the results in Pagefind's
- * classes (ADR-053). Keep it in step with Starlight on upgrade.
+ * classes (ADR-053); a result shows the status its reader should know of
+ * (ADR-061); and the window leads to the full index, whose filters it does
+ * not repeat (ADR-017). Keep it in step with Starlight on upgrade.
  */
 import { Icon } from '@astrojs/starlight/components';
+import { PLATFORM_ROUTE_HREFS } from '@ctcstack/ctcdocs-core/project-layout';
 
 import { hasRestrictedClasses } from '../lib/access-source';
 import { pagefindLabels } from '../lib/pagefind-labels';
@@ -85,6 +88,11 @@ if (
         ) : (
           <div class="search-container">
             <div id="starlight__search" />
+            <p class="search-browse">
+              <a href={PLATFORM_ROUTE_HREFS.fullIndex}>
+                Browse and filter all documents
+              </a>
+            </p>
           </div>
         )
       }
@@ -246,8 +254,14 @@ if (
             showSubResults: true,
             processResult: (result: {
               url: string;
+              meta: { title?: string; status?: string };
               sub_results: Array<{ url: string }>;
             }) => {
+              // Pagefind hands the same result over again on a later search.
+              const { title, status } = result.meta;
+              if (title && status && !title.endsWith(` · ${status}`)) {
+                result.meta.title = `${title} · ${status}`;
+              }
               result.url = formatURL(result.url);
               result.sub_results = result.sub_results.map((sub_result) => {
                 sub_result.url = formatURL(sub_result.url);
@@ -300,6 +314,15 @@ if (
       button[data-open-modal] > :last-child {
         margin-inline-start: auto;
       }
+    }
+
+    .search-browse {
+      font-size: var(--sl-text-sm);
+      margin: 1.25rem 0 0;
+    }
+
+    .search-browse a {
+      color: var(--sl-color-text-accent);
     }
 
     button > kbd {

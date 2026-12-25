@@ -1150,6 +1150,11 @@ the release that added them: the map then names the facts, an earlier site
 refuses that map, and once its five minutes of grace pass it admits no one.
 Remove `facts.sheet` and let a publish write a map without them first
 ([ADR-060](ADR/060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md)).
+The same holds in a store project with `contentHealth.header` or
+`contentHealth.titles` and the release that lets readers filter documents by
+them, 0.39.0: remove both, let a publish write a map without them, and then
+roll back the publisher, which could not read the manifest either, and the
+site ([ADR-061](ADR/061-content-health-checks-a-projects-own-rules-for-its-documents.md)).
 
 If the boundary fails — the probe or a smoke test finds content served
 anonymously, or a reader sees what their groups should not:

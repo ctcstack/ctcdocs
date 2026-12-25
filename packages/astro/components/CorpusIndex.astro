@@ -12,9 +12,13 @@
  * On its own page the title is the page's, so the block drops its heading and
  * names itself instead — the group headings below stay the same either way,
  * which is what keeps `/documents/#<folder>` a stable address for a folder.
+ *
+ * A row carries what `CorpusFilters` narrows the page by: its folder below the
+ * group's, its type, its status and its owner.
  */
 import DocumentIcon from './DocumentIcon.astro';
 import { formatDate, type CorpusGroup } from '../lib/corpus';
+import { rowStatusMark } from '../lib/status-mark';
 
 type Props = { groups: CorpusGroup[]; heading?: boolean };
 
@@ -87,7 +91,12 @@ const GroupHeading = heading ? 'h3' : 'h2';
             data-pagefind-ignore
           >
             {group.documents.map((entry) => (
-              <li>
+              <li
+                data-owner={entry.labels?.owner ?? ''}
+                data-status={entry.labels?.status ?? ''}
+                data-subfolder={entry.subfolder ?? ''}
+                data-type={entry.labels?.type ?? ''}
+              >
                 <a href={entry.href}>
                   <span class="corpus-entry-title">
                     <DocumentIcon
@@ -95,6 +104,7 @@ const GroupHeading = heading ? 'h3' : 'h2';
                       format={entry.format}
                     />
                     {entry.title}
+                    <Fragment set:html={rowStatusMark(entry.labels)} />
                   </span>
                   {entry.qualifier && (
                     <span class="corpus-entry-qualifier">
@@ -149,14 +159,16 @@ const GroupHeading = heading ? 'h3' : 'h2';
 
     /*
      * The space above belongs between this block and the one before it. On its
-     * own page there is no block before it, and the page title already sets
-     * the distance.
+     * own page there is none but the filters, which set their own distance and
+     * are not drawn without script.
      */
-    .corpus:first-child {
+    .corpus:first-child,
+    :global(corpus-filters) + .corpus {
       margin-top: 0;
     }
 
-    .corpus:first-child .corpus-group:first-of-type {
+    :is(.corpus:first-child, :global(corpus-filters) + .corpus)
+      .corpus-group:first-of-type {
       margin-top: 0;
     }
 
@@ -181,7 +193,8 @@ const GroupHeading = heading ? 'h3' : 'h2';
       padding: 0;
     }
 
-    .corpus-list li + li {
+    /* A line between two rows shown: the filters may hide those before one. */
+    .corpus-list > li:not([hidden]) ~ li {
       border-top: 1px solid var(--kb-hairline);
     }
 
