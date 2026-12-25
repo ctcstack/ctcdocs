@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
 import {
+  describeMarkdown,
   MarkdownNormalizationError,
   normalizeMarkdown,
 } from './normalize-markdown.js';
@@ -82,6 +83,75 @@ describe('Markdown normalization', () => {
     const result = normalizeMarkdown(`${'word '.repeat(60)}\n`, 'Long');
     expect(result.description?.endsWith('…')).toBe(true);
     expect(result.description?.length).toBeLessThanOrEqual(201);
+  });
+
+  it.each<[string, string, string | undefined]>([
+    [
+      'the paragraph after the header, past a line the project does not list',
+      '**Type:** Guide\n\n**Status:** Active\n\nLast edits: 2 May 2026\n\n## Purpose\n\nHow to ask for time off.\n',
+      'How to ask for time off.',
+    ],
+    [
+      'the paragraph after a header in a table',
+      '| Type | Guide |\n| --- | --- |\n| Status | Active |\n\nHow to ask for time off.\n',
+      'How to ask for time off.',
+    ],
+    [
+      'a sentence that has a colon',
+      'Type: Guide\n\nGoal: explain how to ask for time off, who approves it and by when.\n',
+      'Goal: explain how to ask for time off, who approves it and by when.',
+    ],
+    [
+      'the paragraph before a header nothing follows',
+      'How to ask for time off.\n\nType: Guide\n',
+      'How to ask for time off.',
+    ],
+    [
+      'a short sentence with a colon',
+      'Type: Guide\n\nPurpose: how to ask for time off.\n\nMore.\n',
+      'Purpose: how to ask for time off.',
+    ],
+    [
+      'what a document is for, without a full stop',
+      'Type: Guide\n\nPurpose: how we refund customers\n\nMore.\n',
+      'Purpose: how we refund customers',
+    ],
+    [
+      'a sentence that tells a time',
+      'Type: Guide\n\nWe meet daily at 10:30 in room 5\n\nMore.\n',
+      'We meet daily at 10:30 in room 5',
+    ],
+    [
+      'text right under the header, in the same paragraph',
+      'Type: Guide\\\nStatus: Active\\\nThis guide explains\\\nhow to ask.\n\nMore.\n',
+      'This guide explains how to ask.',
+    ],
+    [
+      'the text after a header a rule and a picture stand in',
+      'Type: Guide\n\n---\n\n![Logo](logo.png)\n\nStatus: Active\n\nHow to ask.\n',
+      'How to ask.',
+    ],
+    [
+      'the first paragraph where only a later section names the fields',
+      'How to ask for access.\n\n## The form\n\n- Type: the request\n\nSend it.\n',
+      'How to ask for access.',
+    ],
+    ['nothing of a document that is its header', 'Type: Guide\n', undefined],
+    [
+      'the first paragraph of a document without a header',
+      'How to ask: write to the team.\n\nMore.\n',
+      'How to ask: write to the team.',
+    ],
+  ])('describes a document by %s', (_case, body, description) => {
+    expect(describeMarkdown(body, [{ name: 'Type' }, { name: 'Status' }])).toBe(
+      description,
+    );
+  });
+
+  it('takes the first paragraph where the project names no header', () => {
+    expect(describeMarkdown('Type: Guide\n\nHow to ask.\n')).toBe(
+      'Type: Guide',
+    );
   });
 
   it('restores escaped code from a Google Docs export end to end', async () => {

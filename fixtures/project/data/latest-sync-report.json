@@ -482,15 +482,15 @@
     },
     {
       "id": "doc-decision-log",
-      "name": "Decision log",
+      "name": "Record — Decision log",
       "folderPath": [
         "Reference"
       ],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-decision-log",
-      "slug": "reference/decision-log",
+      "slug": "reference/record-decision-log",
       "note": "document-over-agent-limit",
-      "detail": "4,485 characters; AI agents read the first 3,000"
+      "detail": "4,494 characters; AI agents read the first 3,000"
     },
     {
       "id": "doc-contacts",
@@ -568,7 +568,7 @@
       "sourceUrl": "https://drive.google.com/open?id=doc-overview",
       "slug": "handbook/overview",
       "note": "header-incomplete",
-      "detail": "No header"
+      "detail": "Missing: Type"
     },
     {
       "id": "doc-reference-contacts",
@@ -592,7 +592,7 @@
       "sourceUrl": "https://drive.google.com/open?id=doc-diagrams",
       "slug": "reference/diagrams",
       "note": "header-incomplete",
-      "detail": "No header"
+      "detail": "Missing: Type, Owner"
     },
     {
       "id": "doc-screenshots",
@@ -617,7 +617,7 @@
       "sourceUrl": "https://drive.google.com/open?id=doc-style-guide",
       "slug": "reference/guides/style-guide",
       "note": "header-incomplete",
-      "detail": "No header"
+      "detail": "Missing: Type"
     },
     {
       "id": "doc-screenshots",
@@ -653,15 +653,28 @@
     },
     {
       "id": "doc-decision-log",
-      "name": "Decision log",
+      "name": "Record — Decision log",
       "folderPath": [
         "Reference"
       ],
       "type": "Google Docs",
       "sourceUrl": "https://drive.google.com/open?id=doc-decision-log",
-      "slug": "reference/decision-log",
+      "slug": "reference/record-decision-log",
       "note": "status-off-site",
       "detail": "Status: Draft"
+    },
+    {
+      "id": "doc-style-guide",
+      "name": "Style guide",
+      "folderPath": [
+        "Reference",
+        "Guides"
+      ],
+      "type": "Google Docs",
+      "sourceUrl": "https://drive.google.com/open?id=doc-style-guide",
+      "slug": "reference/guides/style-guide",
+      "note": "status-review",
+      "detail": "Status: Needs review"
     },
     {
       "id": "doc-contacts",
@@ -791,18 +804,6 @@
       "detail": "Does not start with a label from the list"
     },
     {
-      "id": "doc-decision-log",
-      "name": "Decision log",
-      "folderPath": [
-        "Reference"
-      ],
-      "type": "Google Docs",
-      "sourceUrl": "https://drive.google.com/open?id=doc-decision-log",
-      "slug": "reference/decision-log",
-      "note": "title-rule",
-      "detail": "Does not start with a label from the list"
-    },
-    {
       "id": "doc-diagrams",
       "name": "Diagrams",
       "folderPath": [
@@ -907,11 +908,11 @@
     "doc-decision-log": "Robin Sample",
     "doc-diagrams": null,
     "doc-getting-started": null,
-    "doc-overview": null,
+    "doc-overview": "Robin Sample",
     "doc-reference-contacts": null,
     "doc-release-process": "Avery Example",
     "doc-screenshots": null,
-    "doc-style-guide": null,
+    "doc-style-guide": "Avery Example",
     "doc-tables-and-code": null
   },
   "drafts": {

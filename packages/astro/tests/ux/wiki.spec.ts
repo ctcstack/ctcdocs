@@ -21,6 +21,7 @@ import { siteConfiguration } from '../../lib/project.js';
 import {
   accessReviewShape,
   anyDocument,
+  closedDocuments,
   contentHealthReport,
   deepestDocument,
   folderAccessFindingCount,
@@ -29,6 +30,7 @@ import {
   documentInFolder,
   documentLinkingAnother,
   documentWithAsset,
+  documentWithMark,
   documentWithMostHeadings,
   documentWithPermanentLink,
   documentWithTable,
@@ -240,6 +242,136 @@ test('the full index is a page of its own, whatever the home page shows', async 
   ).toHaveCount(0);
 
   await expectNoAccessibilityViolations(page);
+});
+
+test('the full index is filtered by its folders, and its address keeps the view', async ({
+  page,
+}) => {
+  await page.goto('/documents/');
+  const rows = page.locator('.corpus-list > li');
+  const all = await rows.count();
+  const filters = page.getByRole('form', { name: 'Filter the documents' });
+  const shown = filters.getByRole('status');
+  await expect(shown).toContainText(`${all} document`);
+
+  // The first folder, which every corpus has: its count is what it shows.
+  const section = filters.locator('details[data-filter="section"]');
+  await section.locator('summary').click();
+  const option = section.locator('label').first();
+  const count = Number(
+    await option.locator('.corpus-filter-count').innerText(),
+  );
+  await expectNoAccessibilityViolations(page);
+  await option.click();
+  await expect(rows.filter({ visible: true })).toHaveCount(count);
+  await expect(page).toHaveURL(/\/documents\/\?section=/u);
+
+  // Escape closes the list and keeps the choice, and so does the address.
+  await page.keyboard.press('Escape');
+  await expect(option).toBeHidden();
+  await page.reload();
+  await expect(rows.filter({ visible: true })).toHaveCount(count);
+
+  const clear = filters.getByRole('button', { name: 'Clear filters' });
+  if (count < all) {
+    await expect(shown).toHaveText(`Showing ${count} of ${all} documents`);
+  }
+  await clear.click();
+  await expect(rows.filter({ visible: true })).toHaveCount(all);
+  await expect(page).toHaveURL(/\/documents\/$/u);
+  await expect(clear).toBeHidden();
+
+  // A filter no document has a value for is not there; one there is works.
+  for (const name of ['type', 'status', 'owner']) {
+    const values = await rows.evaluateAll(
+      (items, key) =>
+        items.map((item) => (item as HTMLElement).dataset[key] ?? ''),
+      name,
+    );
+    const filter = filters.locator(`details[data-filter="${name}"]`);
+    const [value] = values.filter((each) => each !== '').sort();
+    if (value === undefined) {
+      await expect(filter).toBeHidden();
+      continue;
+    }
+    await page.goto(`/documents/?${new URLSearchParams({ [name]: value })}`);
+    await expect(rows.filter({ visible: true })).toHaveCount(
+      values.filter((each) => each === value).length,
+    );
+  }
+
+  // Every member is served this one page: of a document some may not read it
+  // shows the title, and nothing the document's own text says (ADR-039).
+  for (const { slug } of closedDocuments()) {
+    const row = rows.filter({ has: page.locator(`a[href="/${slug}/"]`) });
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveAttribute('data-status');
+    await expect(row).not.toHaveAttribute('data-owner');
+  }
+
+  // A view whose value no document has any longer says so (ADR-017).
+  await page.goto('/documents/?owner=No+such+owner');
+  await expect(shown).toHaveText(
+    `None of ${all} documents match these filters`,
+  );
+  await clear.click();
+  await expect(rows.filter({ visible: true })).toHaveCount(all);
+
+  // Every open list keeps within the page, beside the sidebar or without it,
+  // and gives way to the control that takes the focus next.
+  for (const width of [390, 820, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const menu of await filters.locator('details:visible').all()) {
+      await menu.locator('summary').click();
+      await expect(menu.locator('fieldset')).toBeInViewport({ ratio: 0.9 });
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+        `overflow at ${width}`,
+      ).toBeLessThanOrEqual(0);
+    }
+  }
+  await section.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(section.locator('fieldset')).toBeVisible();
+  await filters.locator('details:visible summary').last().focus();
+  await expect(section.locator('fieldset')).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await section.locator('summary').click();
+  await expectNoAccessibilityViolations(page);
+});
+
+test('a document to review or out of use says so on its page and in search', async ({
+  page,
+}) => {
+  const marked = documentWithMark();
+  test.skip(!marked, 'The corpus has no document with such a status.');
+  if (!marked) return;
+  const { document, status } = marked;
+
+  await page.goto(`/${document.slug}/`);
+  await expect(page.locator('.doc-status')).toHaveText(status);
+
+  // Beside its title, once however often it is searched for, and in no tag.
+  await page
+    .locator('header')
+    .getByRole('button', { name: 'Search', exact: true })
+    .click();
+  const found = page
+    .locator('.pagefind-ui__result')
+    .filter({ has: page.locator(`a[href="/${document.slug}/"]`) });
+  for (const words of [document.title, `${document.title} ${status}`]) {
+    await page.getByPlaceholder('Search').fill(words);
+    // The first is the document's; its sections follow.
+    await expect(
+      found.locator('.pagefind-ui__result-title').first(),
+    ).toHaveText(`${document.title} · ${status}`);
+    await expect(found.locator('.pagefind-ui__result-tag')).toHaveCount(0);
+  }
 });
 
 test('documentation page is accessible and responsive on mobile', async ({

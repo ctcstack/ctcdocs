@@ -707,6 +707,7 @@ export async function publishDocument(input: {
               }
             : undefined,
         siteOrigins: settings.siteOrigins,
+        headerFields: settings.contentHealth.rules.header?.fields,
       },
       drive.sources,
     );
@@ -930,6 +931,7 @@ export async function writePublish(input: {
     listed: context.listed,
     converted,
     access: settings.access,
+    rules: settings.contentHealth.rules,
     driveId: settings.driveId,
     scanSetup: context.state.scanSetup,
     readText: async (key) => (await bucket.get(key))?.bytes,

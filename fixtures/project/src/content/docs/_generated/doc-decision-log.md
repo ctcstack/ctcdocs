@@ -1,7 +1,7 @@
 ---
-"title": "Decision log"
-"description": "Type: Record"
-"slug": "reference/decision-log"
+"title": "Record — Decision log"
+"description": "Every decision the platform team made this year, one section each, the oldest first. None of them is real."
+"slug": "reference/record-decision-log"
 "shortId": "f3732d"
 "editUrl": "https://docs.google.com/document/d/doc-decision-log/edit"
 "sourceType": "google-doc"

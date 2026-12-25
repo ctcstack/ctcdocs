@@ -1,4 +1,8 @@
-import type { CorpusDocument, CorpusFolder } from '@ctcstack/ctcdocs-core';
+import type {
+  ContentHealthConfiguration,
+  CorpusDocument,
+  CorpusFolder,
+} from '@ctcstack/ctcdocs-core';
 import { describe, expect, it } from 'vitest';
 
 import { buildAgentCatalog } from './agent-catalog.js';
@@ -23,6 +27,16 @@ const document = (
   return Object.fromEntries(
     Object.entries(value).filter(([key]) => !without.includes(key as Field)),
   ) as unknown as CorpusDocument;
+};
+
+/** What documents say of themselves, as this project spells it. */
+const RULES: ContentHealthConfiguration = {
+  header: {
+    fields: [{ name: 'Status', values: ['Active', 'Old'] }],
+    status: { field: 'Status', offSite: [], review: [], retired: ['Old'] },
+  },
+  titles: { labels: ['Plan'], separator: '—', dates: true, avoid: [] },
+  bankAccounts: false,
 };
 
 /** A Markdown version as the site serves it, front matter first. */
@@ -60,11 +74,30 @@ async function catalog(
     documents,
     folders: FOLDERS,
     files: new Map(Object.entries(files)),
+    rules: RULES,
     readMarkdown: (path) => Promise.resolve(projections[path]),
   });
 }
 
 describe('agent catalog', () => {
+  it('says what a document says of itself, and nothing for one that does not', async () => {
+    const result = await catalog(
+      [
+        document('team/plan', { shortId: 'bbbbbb', title: 'Plan — Next' }),
+        document('handbook', { shortId: 'aaaaaa' }),
+      ],
+      { '/handbook/index.md': 'members', '/team/plan/index.md': 'team0001' },
+      {
+        ...PROJECTIONS,
+        '/team/plan/index.md': projection('Status: Old\n\nThe plan.\n'),
+      },
+    );
+    expect(result.documents.map(({ labels }) => labels)).toEqual([
+      undefined,
+      { type: 'Plan', status: 'Old', mark: 'retired' },
+    ]);
+  });
+
   it('lists each projected document with one class, by short ID', async () => {
     const result = await catalog(
       [
@@ -191,6 +224,7 @@ describe('agent catalog', () => {
         // A PDF whose pages the sync could not count.
         page('/shared/', 'drive-pdf'),
       ],
+      rules: RULES,
       readMarkdown: (path) => Promise.resolve(PROJECTIONS[path]),
     });
     expect(
@@ -222,6 +256,7 @@ describe('agent catalog', () => {
           images: [],
         },
       ],
+      rules: RULES,
       readMarkdown: (path) => Promise.resolve(PROJECTIONS[path]),
     });
     expect(result.documents[0]?.format).toBe('audio');

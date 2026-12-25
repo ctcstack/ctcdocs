@@ -10,17 +10,30 @@ const parse = (value: unknown) => parseContentHealthConfiguration(value, fail);
 const header = {
   fields: [
     { name: 'Type', values: ['Policy', 'Guide'] },
-    { name: 'Status', values: ['Draft', 'Active', 'Needs Review'] },
+    { name: 'Status', values: ['Draft', 'Active', 'Needs Review', 'Old'] },
     { name: 'Owner' },
   ],
   owner: 'owner',
-  status: { field: 'Status', offSite: ['Draft'], review: ['Needs review'] },
+  owners: [{ name: 'Kim Lee', spellings: ['Team lead (Kim)', 'K. Lee'] }],
+  status: {
+    field: 'Status',
+    offSite: ['Draft'],
+    review: ['Needs review'],
+    retired: ['Old'],
+  },
 };
 
 describe('content health configuration', () => {
   it('checks nothing of its own for a project that sets no rule', () => {
     expect(parse(undefined)).toEqual({ bankAccounts: false });
     expect(parse({})).toEqual({ bankAccounts: false });
+  });
+
+  it('takes an owner whose name is written in letter cases alone', () => {
+    expect(
+      parse({ header: { ...header, owners: [{ name: 'Kim Lee' }] } }).header
+        ?.owners,
+    ).toEqual([{ name: 'Kim Lee', spellings: [] }]);
   });
 
   it('reads every rule, naming a field as the header lists it', () => {
@@ -35,11 +48,8 @@ describe('content health configuration', () => {
       header: {
         fields: header.fields,
         owner: 'Owner',
-        status: {
-          field: 'Status',
-          offSite: ['Draft'],
-          review: ['Needs review'],
-        },
+        owners: header.owners,
+        status: header.status,
       },
       titles: {
         labels: ['Policy', 'How to'],
@@ -77,24 +87,47 @@ describe('content health configuration', () => {
       /owner must be one of contentHealth\.header\.fields/u,
     ],
     [
-      'a status its field may not have',
-      { header: { ...header, status: { field: 'Status', offSite: ['Old'] } } },
-      /names "Old", which Status may not be/u,
+      'owners without the line they are written on',
+      { header: { fields: header.fields, owners: header.owners } },
+      /owners needs owner/u,
     ],
     [
-      'a status in both lists',
+      'a spelling that is another owner’s name',
+      {
+        header: {
+          ...header,
+          owners: [
+            { name: 'Kim Lee', spellings: ['Kim'] },
+            { name: 'KIM', spellings: ['Kim Park'] },
+          ],
+        },
+      },
+      /owners must not write one name twice/u,
+    ],
+    [
+      'an empty list of spellings',
+      { header: { ...header, owners: [{ name: 'Kim', spellings: [] }] } },
+      /owners\[0\]\.spellings must be a non-empty/u,
+    ],
+    [
+      'a status its field may not have',
+      { header: { ...header, status: { field: 'Status', offSite: ['Gone'] } } },
+      /names "Gone", which Status may not be/u,
+    ],
+    [
+      'a status in two lists',
       {
         header: {
           ...header,
           status: { field: 'Status', offSite: ['Draft'], review: ['draft'] },
         },
       },
-      /must not list one status in both/u,
+      /must not list one status in two/u,
     ],
     [
       'a status rule that lists none',
       { header: { ...header, status: { field: 'Status' } } },
-      /must list a status in offSite or review/u,
+      /must list a status in offSite, review or retired/u,
     ],
     ['no label', { titles: { labels: [] } }, /labels must be a non-empty/u],
     [

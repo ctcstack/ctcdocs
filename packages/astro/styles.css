@@ -523,6 +523,32 @@ header.header {
 }
 
 /*
+ * The mark of a document its reader should be careful with (ADR-061): its
+ * status, on the hue of the priority it would have in content health. The
+ * words carry the meaning; the hue only makes them easy to find in a list.
+ */
+.kb-status {
+  background-color: var(--kb-orange-low);
+  border-radius: 0.25rem;
+  color: var(--kb-ink);
+  display: inline-block;
+  font-size: var(--kb-text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 0.0625rem 0.375rem;
+  text-indent: 0;
+  white-space: nowrap;
+}
+
+.kb-status[data-mark='retired'] {
+  background-color: var(--kb-red-low);
+}
+
+.doc-status {
+  margin-top: 0.75rem;
+}
+
+/*
  * The title and the body are one continuous sheet. Starlight rules a line
  * between its content panels; the reading arrangement here does not.
  */

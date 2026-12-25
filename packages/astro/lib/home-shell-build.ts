@@ -25,6 +25,7 @@ import {
   type ShellHome,
   type ShellIcons,
 } from './page-shell.js';
+import { STATUS_MARK_CLASS } from './status-mark.js';
 
 type Api = cheerio.CheerioAPI;
 type Selection = ReturnType<Api>;
@@ -163,6 +164,17 @@ function cutCorpus($: Api, section: Selection, empty: Selection): ShellCorpus {
     navigationToken('label'),
     'row title',
   );
+  one(formatRow.find(`.${STATUS_MARK_CLASS}`), 'status marks').replaceWith(
+    navigationToken('mark'),
+  );
+  for (const name of ['subfolder', 'type', 'status', 'owner'] as const) {
+    if (formatRow.attr(`data-${name}`) === undefined) {
+      throw new Error(
+        `The site shell's sample row has no ${name} to filter by: the full index's markup changed.`,
+      );
+    }
+    formatRow.attr(`data-${name}`, navigationToken(name));
+  }
   const qualifier = one(
     formatRow.find('.corpus-entry-qualifier'),
     'qualifiers',

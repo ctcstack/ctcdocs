@@ -38,6 +38,12 @@ interface MapDocument {
   readonly format: string;
   readonly class: string;
   readonly files: readonly string[];
+  readonly labels?: {
+    readonly type?: string;
+    readonly status?: string;
+    readonly mark?: string;
+    readonly owner?: string;
+  };
 }
 
 interface StoreMap {
@@ -339,6 +345,41 @@ for (const name of Object.keys(READERS) as ReaderName[]) {
       ).toBe(allowed);
     }
     await context.dispose();
+  });
+
+  test(`${name}'s full index offers no value of a document they may not read`, async ({
+    context,
+    page,
+  }) => {
+    const { documents } = current();
+    await context.setExtraHTTPHeaders({ Cookie: await cookie(reader) });
+    await page.goto('/documents/');
+    const readable = documents.filter((document) =>
+      mayRead(reader, document.class),
+    );
+    const filters = page.locator('corpus-filters');
+    await expect(filters.getByRole('status')).toHaveText(
+      `${readable.length} ${readable.length === 1 ? 'document' : 'documents'}`,
+    );
+    for (const label of ['type', 'status', 'owner'] as const) {
+      const offered = await filters
+        .locator(`input[name="${label}"]`)
+        .evaluateAll((boxes) =>
+          boxes.map((box) => (box as HTMLInputElement).value),
+        );
+      expect(offered.filter((value) => value !== '').sort(), label).toEqual(
+        [
+          ...new Set(readable.flatMap(({ labels }) => labels?.[label] ?? [])),
+        ].sort(),
+      );
+    }
+    // Without any, what follows would hold of a map that names none.
+    expect(documents.some(({ labels }) => labels?.status)).toBe(true);
+    expect(documents.some(({ labels }) => labels?.owner)).toBe(true);
+    // A mark stands on each row whose document has one, and on no other.
+    await expect(page.locator('.corpus-list .kb-status')).toHaveCount(
+      readable.filter(({ labels }) => labels?.mark !== undefined).length,
+    );
   });
 
   test(`${name}'s search finds only what they may read`, async ({

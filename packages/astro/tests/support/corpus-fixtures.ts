@@ -16,12 +16,16 @@ import { parseFrontmatter } from '@astrojs/markdown-remark';
 import {
   accessFindings,
   computeAccessModel,
+  documentClass,
   findProjectRoot,
   loadSiteConfiguration,
+  MEMBERS_CLASS,
   PROJECT_LAYOUT,
   readCorpusStructure,
 } from '@ctcstack/ctcdocs-core';
 import type { DocumentFormat } from '@ctcstack/ctcdocs-core/document-format';
+
+import { pageLabels } from '../../lib/page-labels.js';
 
 export interface CorpusFixture {
   /** Google file identifier, which is also the generated asset directory. */
@@ -177,6 +181,43 @@ export function documentWithMostHeadings(): CorpusFixture {
     }
   }
   return best;
+}
+
+/**
+ * A document whose status asks for a review or retires it (ADR-061), by the
+ * project's own rules, and that status.
+ */
+export function documentWithMark():
+  { document: CorpusFixture; status: string } | undefined {
+  const rules = loadSiteConfiguration(repositoryRoot).contentHealth;
+  for (const document of documents) {
+    let markdown: string;
+    try {
+      markdown = readFileSync(
+        resolve(
+          repositoryRoot,
+          PROJECT_LAYOUT.generatedDocumentsDirectory,
+          `${document.id}.md`,
+        ),
+        'utf8',
+      );
+    } catch {
+      continue;
+    }
+    const labels = pageLabels(
+      {
+        title: document.title,
+        googleDoc: true,
+        body: parseFrontmatter(markdown).content,
+        open: true,
+      },
+      rules,
+    );
+    if (labels?.mark !== undefined && labels.status !== undefined) {
+      return { document, status: labels.status };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -473,6 +514,18 @@ export function folderAccessFindingCount(): number {
   return access
     ? accessFindings(access, readCorpusStructure(repositoryRoot)).length
     : 0;
+}
+
+/**
+ * The documents not every member may read, by the folder rules (ADR-039),
+ * whatever their format: none for a project without an `access` section.
+ */
+export function closedDocuments(): CorpusFixture[] {
+  const { access } = loadSiteConfiguration(repositoryRoot);
+  const model = computeAccessModel(access, readCorpusStructure(repositoryRoot));
+  return allDocuments.filter(
+    ({ id }) => documentClass(model, id) !== MEMBERS_CLASS,
+  );
 }
 
 /**

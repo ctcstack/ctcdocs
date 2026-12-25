@@ -762,7 +762,9 @@ stats again until nothing is in `error`, `queued` or `running`:
 pnpm exec wrangler ai-search jobs create <instance name>
 ```
 
-`search` asks AI Search for up to 50 chunks, matching any word of the query,
+`search` asks AI Search for up to 50 chunks, once, or up to five times at once
+for a folder of more than 40 documents (each a query of its own in Cloudflare's
+bill and quota), matching any word of the query,
 reranks them with `bge-reranker-base` without dropping any, and returns up to
 fifteen documents with their folders and their date: the best matching chunks
 whole, as many as the budget holds, and the other documents by title
@@ -772,7 +774,8 @@ A chunk is never cut, so the instance's chunk size decides how many fit.
 A search may be kept to a folder or to documents changed since a date, and
 to fewer documents or to their titles alone, without passages. Two more tools
 list documents without searching: `browse`, a folder's folders and documents,
-as a tree as deep as one answer allows, and `recent`, the latest changes in Drive
+as a tree as deep as one answer allows, all of them or those of a format, a
+type, a status or an owner, and `recent`, the latest changes in Drive
 ([ADR-044](ADR/044-assistants-list-a-folder-and-recent-changes-and-narrow-a-search.md)).
 They read the build's list of documents, not AI Search, and name no folder
 the person may open nothing in.
@@ -1150,6 +1153,30 @@ the release that added them: the map then names the facts, an earlier site
 refuses that map, and once its five minutes of grace pass it admits no one.
 Remove `facts.sheet` and let a publish write a map without them first
 ([ADR-060](ADR/060-company-facts-are-kept-in-one-sheet-and-filled-in-at-publish.md)).
+
+The same holds in a store project with `contentHealth.header` or
+`contentHealth.titles` past 0.39.0, the release that lets readers filter
+documents by them: an earlier site refuses the map, and an earlier publisher
+the manifest. To go back past it:
+
+1. remove both settings, deploy, and wait for the publish that follows, which
+   writes both files without them;
+2. roll back the publisher, which the workflow does not do:
+
+   ```bash
+   pnpm exec wrangler rollback <version ID> --config wrangler.publisher.jsonc --env production
+   ```
+
+3. roll back the site with the workflow.
+
+A site that refuses its map keeps the last one it read for five minutes at
+most, and a copy of the Worker that starts meanwhile has none, so readers are
+turned away from the first minute. A deployment of 0.39.0 deploys the publisher
+first and the site right after it, normally before the publisher's first publish
+is done. When it stops between the two, choose **Re-run failed jobs** at once: a
+run from the start checks the site first, and may refuse one that already
+answers 503
+([ADR-061](ADR/061-content-health-checks-a-projects-own-rules-for-its-documents.md)).
 
 If the boundary fails — the probe or a smoke test finds content served
 anonymously, or a reader sees what their groups should not:

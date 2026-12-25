@@ -33,6 +33,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./labels": {
+      "types": "./dist/generation/document-labels.d.ts",
+      "default": "./dist/generation/document-labels.js"
+    },
     "./probe": {
       "types": "./dist/probe/index.d.ts",
       "default": "./dist/probe/index.js"

@@ -2,6 +2,55 @@
 
 All three packages share a version and are released together.
 
+## 0.39.0
+
+### Added
+
+- **All documents is filtered by section, type, status and owner (ADR-017).**
+  Several values of one filter widen the list, several filters narrow it, and
+  beside each value stands how many documents it would show. The address keeps
+  the choice, so a view can be shared. The type is the label a title starts
+  with, and the status and owner are the header's, by the project's
+  `contentHealth`; a filter no document has a value for is not shown. The
+  search window links to the page.
+- **A document that waits for a review or is out of use says so** beside its
+  title: on its page, on All documents, in search and in what assistants are
+  told. `contentHealth.header.status.retired` lists the statuses of a document
+  no longer in use (ADR-061).
+- **`contentHealth.header.owners`** lists the spellings of one owner's name,
+  which the filters and content health read as that name.
+- **Assistants list documents by type, status and owner** with `browse`
+  (ADR-044).
+
+### Changed
+
+- **A document's description starts after its header.** It was the header's
+  own lines in a document that opens with one. In a store project the
+  publisher's first run renders every document again, as on any release.
+
+### Fixed
+
+- **An assistant's search kept to a large folder finds what is in it.** With
+  more than 40 documents inside the folder and outside it, the folder's
+  documents competed with all the others for a place, and few came back
+  (ADR-044).
+
+### Upgrading
+
+- **No new secret and no migration.** A project whose documents are retired by
+  a status names it in `retired`, and one whose owners are written in several
+  ways lists them in `owners`. In a Git project a description changes when its
+  document is next edited, or when a release exports every document again.
+- **With `contentHealth.header` or `contentHealth.titles` set, a store project
+  is not rolled back past this release as it is.** An older site refuses a map
+  that says what documents say of themselves and turns readers away, and an
+  older publisher cannot read the manifest and stops publishing. Remove both
+  settings and let a publish write a map without them first; Operations gives
+  the steps. The deployment itself sends out the publisher just before the
+  site: when it stops between the two, choose **Re-run failed jobs** at once.
+- **An assistant's search kept to a folder of more than 40 documents asks AI
+  Search up to five times**, and each counts as a query in Cloudflare's bill.
+
 ## 0.38.2
 
 ### Added

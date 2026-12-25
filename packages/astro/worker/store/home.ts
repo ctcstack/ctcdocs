@@ -27,7 +27,8 @@ import {
 } from '../../lib/page-shell.js';
 import type { CorpusRow, ReaderCorpus } from './corpus.js';
 import { fill } from './navigation.js';
-import { escaped } from './page.js';
+import { rowStatusMark } from '../../lib/status-mark.js';
+import { escaped } from '../../lib/text.js';
 
 /** How many documents a folder's card previews, as the component does. */
 const PREVIEW_COUNT = 3;
@@ -160,9 +161,14 @@ export function drawCorpus(
     let entries = '';
     for (const row of group.rows) {
       entries += fill(templates.entry, {
+        subfolder: escaped(row.subfolder ?? ''),
+        type: escaped(row.labels?.type ?? ''),
+        status: escaped(row.labels?.status ?? ''),
+        owner: escaped(row.labels?.owner ?? ''),
         href: escaped(row.href),
         icon: icon(templates.icons, row),
         label: escaped(row.title),
+        mark: rowStatusMark(row.labels),
         qualifier:
           row.qualifier === undefined
             ? ''

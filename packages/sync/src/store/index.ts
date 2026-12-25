@@ -72,6 +72,7 @@ export {
   type StoreMap,
   StoreMapError,
 } from './map.js';
+export type { DocumentLabels } from './page-facts.js';
 export {
   checkStore,
   collectGarbage,

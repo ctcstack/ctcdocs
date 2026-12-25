@@ -24,6 +24,6 @@ export const generatedRedirects = {
   "/d/e7affa/": "/reference/walkthrough/",
   "/d/eda7da/": "/reference/release-checklist/",
   "/d/f18785/": "/рабочие-заметки/",
-  "/d/f3732d/": "/reference/decision-log/",
+  "/d/f3732d/": "/reference/record-decision-log/",
   "/getting-started/": "/start-here/"
 } satisfies Record<string, string>;

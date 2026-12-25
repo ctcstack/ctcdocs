@@ -16,6 +16,8 @@ export interface SiteSearchHit {
   readonly title: string;
   readonly href: string;
   readonly excerpt?: string;
+  /** A status its reader should know of before opening it (ADR-061). */
+  readonly status?: { readonly text: string; readonly mark: string };
 }
 
 export type SiteSearchAnswer =
@@ -51,14 +53,22 @@ function hitOf(value: unknown): SiteSearchHit | undefined {
   if (typeof value !== 'object' || value === null) {
     return undefined;
   }
-  const { title, href, excerpt } = value as Record<string, unknown>;
+  const { title, href, excerpt, status } = value as Record<string, unknown>;
   const path = typeof href === 'string' ? onThisSite(href) : undefined;
   if (typeof title !== 'string' || path === undefined) {
     return undefined;
   }
-  return typeof excerpt === 'string' && excerpt.length > 0
-    ? { title, href: path, excerpt }
-    : { title, href: path };
+  const { text, mark } = (
+    typeof status === 'object' && status !== null ? status : {}
+  ) as Record<string, unknown>;
+  return {
+    title,
+    href: path,
+    ...(typeof excerpt === 'string' && excerpt.length > 0 ? { excerpt } : {}),
+    ...(typeof text === 'string' && typeof mark === 'string'
+      ? { status: { text, mark } }
+      : {}),
+  };
 }
 
 /** The Worker's answer to a query; an aborted search rejects. */

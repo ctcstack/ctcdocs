@@ -17,6 +17,7 @@ import { createHash } from 'node:crypto';
 import {
   markdownProjectionPath,
   type CorpusDocument,
+  type ContentHealthConfiguration,
   type CorpusFolder,
 } from '@ctcstack/ctcdocs-core';
 import {
@@ -27,6 +28,7 @@ import {
 import type { AgentDocument } from '../worker/access-map.js';
 import { documentText } from '../worker/agents/document-text.js';
 import type { BuiltPage, FileClass } from './access-map.js';
+import { pageLabels } from './page-labels.js';
 
 export interface AgentCatalog {
   readonly digest: string;
@@ -59,6 +61,7 @@ export async function buildAgentCatalog({
   files,
   pages = [],
   readMarkdown,
+  rules,
 }: {
   readonly documents: Iterable<CorpusDocument>;
   readonly folders: ReadonlyMap<string, CorpusFolder>;
@@ -67,6 +70,8 @@ export async function buildAgentCatalog({
   readonly pages?: readonly BuiltPage[];
   /** The built projection at a site path; `undefined` when there is none. */
   readonly readMarkdown: (path: string) => Promise<string | undefined>;
+  /** What documents say of themselves, as the project spells it (ADR-061). */
+  readonly rules: ContentHealthConfiguration;
 }): Promise<AgentCatalog> {
   const pageAt = new Map(pages.map((page) => [page.path, page]));
   const listed: AgentDocument[] = [];
@@ -89,6 +94,11 @@ export async function buildAgentCatalog({
     const title = document.title ?? document.slug;
     const page = pageAt.get(`/${document.slug}/`);
     const format = documentFormatOf(page?.source, page?.media) ?? 'google-doc';
+    const labels = pageLabels(
+      // The server lists a document to those who may read it.
+      { title, googleDoc: format === 'google-doc', body: text, open: true },
+      rules,
+    );
     listed.push({
       id: document.shortId,
       title,
@@ -101,6 +111,7 @@ export async function buildAgentCatalog({
         ? { pages: page.pdfPages }
         : {}),
       characters: text.length,
+      ...(labels === undefined ? {} : { labels }),
       hash: sha256(JSON.stringify([text, fileClass, title])),
     });
   }

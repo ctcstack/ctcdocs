@@ -40,6 +40,7 @@ export type {
   ContentHealthConfiguration,
   DraftsRule,
   HeaderField,
+  HeaderOwner,
   HeaderRule,
   HeaderStatusRule,
   TitleRule,

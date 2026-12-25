@@ -1,7 +1,9 @@
 # ADR-061: Content health checks a project's own rules for its documents
 
 - Status: Accepted; revised 2026-12-23: a document the site does not show is
-  filed under its owner too
+  filed under its owner too; revised 2026-12-25: a status may retire a
+  document, an owner may have several spellings, and what a document says of
+  itself is kept and shown to readers
 - Date: 2026-12-23
 - Owners: CTCStack
 - Supersedes: none. Amends ADR-024 and ADR-037: who a task belongs to, the
@@ -31,8 +33,9 @@ can hold how they are read and checked.
 is not checked.** The setting has four parts, each optional:
 
 - `header`: the lines every Google Doc opens with, the values a line may
-  take, which line names the owner, and which statuses keep a document off
-  the site or ask for its review;
+  take, which line names the owner and the spellings of one owner's name, and
+  which statuses keep a document off the site, ask for its review or retire
+  it;
 - `titles`: the labels a title starts with, the separator after the label,
   whether a title may hold a date, and words it leaves out;
 - `bankAccounts`: whether a bank account number on a page is a mistake;
@@ -42,12 +45,40 @@ The names and values are the project's. The parser refuses a setting it does
 not know, a status its line may not have, and an owner line the header does
 not list, so a misspelled rule fails the build instead of checking nothing.
 
+**What a document says of itself is kept beside it:** its type, from the
+label its title starts with; its status and its owner, from its header, as
+the project spells them. The full index is filtered by them (ADR-017), and
+assistants list documents by them (ADR-044). A document that says nothing
+stays without: neither its folder nor its text is taken for an answer. A store project's
+publisher records them when it renders a document, in the manifest and the
+map; a changed rule reads every text again from the store and asks Drive for
+none. A Git project's build reads them from its pages.
+
+**Two kinds of status are marked for readers:** one that asks for a review,
+and one that retires a document. The status stands beside the title on the
+document's page, in the full index, in a search result and in an assistant's
+list. A retired document stays on the site, where links to it keep working,
+and keeps its place in a search, where the mark says that it is not current.
+It is no task on this page.
+
+**An owner's spellings are listed by hand**, in `owners`, and are read as the
+one name everywhere. Nothing merges two names that only look alike.
+
+**A document's description starts after its header.** It was the first
+paragraph, which in a document with a header is the header. The checks read a
+header as its editor wrote it: a company fact named in it (ADR-060) stays a
+reference there, since a reader of the checks may not open the facts' sheet,
+while readers of the document see its value.
+
 **The checks read the published text and the Drive name.** They need no
 export and no other request, but one: the owner of a document the site does
 not show, below. A header is looked for in the first twelve
-blocks of a document, in the forms editors give it: a paragraph for each
-line, one paragraph with breaks, a list, a two-column table, or several lines
-in one. A line has to start with a field's name, so a sentence that mentions
+blocks of a document's text, before a heading that follows any, in the forms
+editors give it: a paragraph for each line, one paragraph with breaks, a list,
+a two-column table, or several lines in one. It ends at a heading, a table or code
+after it, and at the first line that reads as text: one without a name and a
+colon that is long or ends as a sentence does. Lines the project does not list
+may stand among its own, with or without a value. A line has to start with a field's name, so a sentence that mentions
 an owner is not a header. A value fits a listed one whatever its case and
 whatever follows it: "Draft (checked in May)" is a draft.
 
@@ -124,11 +155,15 @@ convention checks. A report written before is still read.
 - A project that turns the rules on for an existing corpus gets a long list
   at once: most documents have no header yet. It is one folded group under
   Fix next.
-- An owner is text an editor typed. Two spellings of a name are two owners.
+- An owner is text an editor typed. Two spellings of a name are two owners
+  until the project lists them.
 - Each run asks Google Docs once for every document the site has no version
   of. There are few, and it stops asking after a minute, so a slow answer
   leaves an owner out rather than hold the report.
 - A Word file, a PDF or a sheet that is not on the site names no owner.
+- The map and the manifest gain a field that a release before 0.39.0 refuses,
+  so a store project with these rules is rolled back past it only once a
+  publish without them has written both.
 - A header that begins after the twelfth block, or in a drawing or an image,
   is not found, and the document is listed as having none.
 - Bank accounts without an IBAN, such as those of the United States, are not

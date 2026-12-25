@@ -524,6 +524,7 @@ export async function writeBuildOutput({
         folders: corpus.folders,
         files,
         pages,
+        rules: site.contentHealth,
         readMarkdown: (path) =>
           readFile(resolve(distRoot, path.slice(1)), 'utf8').catch(
             () => undefined,

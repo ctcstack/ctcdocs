@@ -33,21 +33,21 @@ The product decisions behind this record:
 **One row per MCP tool call**, written in `waitUntil` after the answer
 (table `mcp_calls`):
 
-| Column       | Meaning                                                                          |
-| ------------ | -------------------------------------------------------------------------------- |
-| `at`         | Time, ISO 8601 UTC                                                               |
-| `tool`       | `search`, `fetch`, `browse` or `recent`                                          |
-| `query`      | `search`'s query, at most 200 characters; null for the others                    |
-| `narrowed`   | Whether the call kept itself to a folder, a date or a format                     |
-| `classes`    | JSON array of the access classes the reader may read, sorted; never the reader   |
-| `client`     | The name the client gave when it connected, as letters, digits, spaces and `.-_` |
-| `results`    | Documents returned; for `browse`, those under the folder, as its count says      |
-| `top_score`  | The best reranker score among the chunks that counted; null when there is none   |
-| `documents`  | JSON array of the first five short IDs returned                                  |
-| `fetched`    | The short ID `fetch` read; null for the others                                   |
-| `characters` | Characters of the answer's text                                                  |
-| `latency_ms` | From the call's start to its answer                                              |
-| `stale`      | Whether the directory snapshot was stale                                         |
+| Column       | Meaning                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `at`         | Time, ISO 8601 UTC                                                                       |
+| `tool`       | `search`, `fetch`, `browse` or `recent`                                                  |
+| `query`      | `search`'s query, at most 200 characters; null for the others                            |
+| `narrowed`   | Whether the call kept itself to a folder, a date, a format, a type, a status or an owner |
+| `classes`    | JSON array of the access classes the reader may read, sorted; never the reader           |
+| `client`     | The name the client gave when it connected, as letters, digits, spaces and `.-_`         |
+| `results`    | Documents returned; for `browse`, those under the folder, as its count says              |
+| `top_score`  | The best reranker score among the chunks that counted; null when there is none           |
+| `documents`  | JSON array of the first five short IDs returned                                          |
+| `fetched`    | The short ID `fetch` read; null for the others                                           |
+| `characters` | Characters of the answer's text                                                          |
+| `latency_ms` | From the call's start to its answer                                                      |
+| `stale`      | Whether the directory snapshot was stale                                                 |
 
 **Which classes a record names.** A reader reads a set of classes, not one:
 the members class, and each restricted class one of their groups opens. A

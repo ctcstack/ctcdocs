@@ -1,7 +1,7 @@
 # ADR-053: Content is kept in one R2 bucket and published one document at a time
 
 - Status: Accepted. First written 2026-10-27; revised in place through
-  2026-12-22 as its slices landed: each changed document is published on
+  2026-12-25 as its slices landed: each changed document is published on
   its own by a Workflow into one bucket that the Worker serves pages from
   and AI Search indexes, with no container and no site build or deploy for
   an edit; the store is one of two modes a project chooses, and a store
@@ -203,7 +203,8 @@ the Workers' names are. The bucket holds:
   time of the run, so equal states have equal names.
 - **The map is what serving needs and nothing more:** addresses, redirects,
   short IDs, each document's class and object names, the navigation tree and
-  the facts its listings show.
+  the facts its listings show, what a document says of itself among them
+  (ADR-061).
 
 **A class names the rules its readers come from.** A class is the set of
 rules that give a document its readers, by the rules' folders, and, for a
@@ -518,7 +519,9 @@ document's.
 code frames' stylesheet the parts expect: any release may change what the
 pipeline renders, and a stylesheet the project's own dependencies changed
 must match the shell's. The manifest records it beside the projection's,
-and a run under another renders every document again. The write step does
+and a run under another renders every document again. The digest of the
+project's rules for headers and titles is part of it, since what a document
+says of itself is read by them (ADR-061). The write step does
 so for the real corpus in seconds, about 5 ms a document at the median in
 the spike; splitting it across steps waits for a corpus that needs it.
 

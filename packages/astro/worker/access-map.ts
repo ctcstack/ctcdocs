@@ -8,6 +8,7 @@
  * core's dependency-free `document-format` is erased when bundled.
  */
 import type { AgentDocumentFormat } from '@ctcstack/ctcdocs-core/document-format';
+import type { DocumentLabels } from '@ctcstack/ctcdocs-sync/store';
 
 import type {
   ShellCorpus,
@@ -112,6 +113,8 @@ export interface AgentDocument {
   readonly pages?: number;
   /** Characters of the stored text, which `fetch` returns (ADR-044). */
   readonly characters: number;
+  /** What it says of itself: its type, status and owner (ADR-061). */
+  readonly labels?: DocumentLabels;
   /** SHA-256 of the stored text, its class and its title. */
   readonly hash: string;
 }

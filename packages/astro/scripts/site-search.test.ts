@@ -47,6 +47,12 @@ describe('askSiteSearch', () => {
         results: [
           { title: 'Alpha', href: '/guides/alpha/', excerpt: 'About the plan' },
           { title: 'Beta', href: '/guides/beta/', excerpt: '' },
+          {
+            title: 'Gamma',
+            href: '/guides/gamma/',
+            status: { text: 'Old', mark: 'retired' },
+          },
+          { title: 'Delta', href: '/guides/delta/', status: 'Old' },
           { title: 'Away', href: 'https://elsewhere.example/' },
           { title: 'Script', href: 'javascript:alert(1)' },
           { title: 'Relative', href: '//elsewhere.example/' },
@@ -64,6 +70,12 @@ describe('askSiteSearch', () => {
       hits: [
         { title: 'Alpha', href: '/guides/alpha/', excerpt: 'About the plan' },
         { title: 'Beta', href: '/guides/beta/' },
+        {
+          title: 'Gamma',
+          href: '/guides/gamma/',
+          status: { text: 'Old', mark: 'retired' },
+        },
+        { title: 'Delta', href: '/guides/delta/' },
       ],
     });
   });

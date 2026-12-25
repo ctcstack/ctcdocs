@@ -18,8 +18,8 @@ const pdfIcon = (place: string, scope: string) =>
 /** The full index over the sample corpus; `heading` as the home page draws it. */
 export function corpusMarkup(heading: boolean): string {
   const level = heading ? 'h3' : 'h2';
-  const row = (icon: string, title: string, qualifier: string) =>
-    `<li class="c"><a href="${HREF}" class="c"><span class="corpus-entry-title c">${icon}${title}</span>${qualifier}${date('corpus-entry-date', 'c')}</a></li>`;
+  const row = (icon: string, title: string, qualifier: string, mark = '') =>
+    `<li data-owner="" data-status="" data-subfolder="" data-type="" class="c"><a href="${HREF}" class="c"><span class="corpus-entry-title c">${icon}${title}${mark}</span>${qualifier}${date('corpus-entry-date', 'c')}</a></li>`;
   const group = (label: string, rows: string) =>
     `<section aria-labelledby="${label}" class="corpus-group c"><${level} class="corpus-group-title c" id="${label}" data-pagefind-ignore>${label}</${level}><ul class="corpus-list c" data-pagefind-ignore>${rows}</ul></section>`;
   return [
@@ -37,6 +37,7 @@ export function corpusMarkup(heading: boolean): string {
         pdfIcon('corpus-entry-icon', 'c'),
         SAMPLE_TEXT.format,
         `<span class="corpus-entry-qualifier c">${SAMPLE_TEXT.qualifier}</span>`,
+        `<span class="kb-status" data-mark="review">${SAMPLE_TEXT.status}</span>`,
       ) + row(pageIcon('corpus-entry-icon', 'c'), SAMPLE_TEXT.page, ''),
     ),
     '</section>',

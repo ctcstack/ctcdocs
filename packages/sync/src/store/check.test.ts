@@ -175,6 +175,18 @@ describe('checkPublishedState', () => {
     expect(await check(built)).toContain('document-differs:bbbbbb');
   });
 
+  it('refuses a map whose labels are not the ones the manifest records', async () => {
+    const built = await state();
+    mapDocument(built.map, 'bbbbbb').labels = { status: 'Active' };
+    expect(await check(built)).toContain('document-differs:bbbbbb');
+    const document = built.manifest.documents['doc-team'];
+    if (!document) {
+      throw new Error('The test expected that document.');
+    }
+    document.labels = { status: 'Active' };
+    expect(await check(built)).toEqual([]);
+  });
+
   it('refuses a redirect that shadows a live address or names no document', async () => {
     const built = await state();
     built.map.redirects['open/doc-open'] = 'bbbbbb';

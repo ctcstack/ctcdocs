@@ -22,6 +22,7 @@ import {
 import type { NavigationItem } from './agent-index.js';
 import type { Corpus, CorpusDocument, CorpusGroup } from './corpus-types.js';
 import { folderAnchorHref, folderAnchorId, folderTrail } from './folder-anchor';
+import { pageLabels } from './page-labels.js';
 import { loadSectionHrefs, sectionHref } from './sections';
 import { inSidebarOrder, sidebarPositions } from './sidebar-order.js';
 
@@ -90,19 +91,33 @@ export async function loadCorpus(): Promise<Corpus> {
     const modifiedRaw = doc.data.googleModifiedTime;
     const description = doc.data.description?.trim();
 
+    const openToMembers = isOpenToMembers(doc.data.googleFileId);
+    const format =
+      documentFormatOf(doc.data.sourceType, doc.data.media?.kind) ??
+      'google-doc';
+
     const entry: CorpusDocument = {
       description: description ? description : undefined,
-      openToMembers: isOpenToMembers(doc.data.googleFileId),
+      openToMembers,
       folder: label,
-      format:
-        documentFormatOf(doc.data.sourceType, doc.data.media?.kind) ??
-        'google-doc',
+      format,
       href: `/${doc.id}/`,
+      labels: pageLabels(
+        {
+          title: doc.data.title,
+          googleDoc: format === 'google-doc',
+          body: doc.body,
+          // One page for every member lists them all.
+          open: openToMembers,
+        },
+        siteConfiguration.contentHealth,
+      ),
       modified: modifiedRaw ? new Date(modifiedRaw) : undefined,
       // Deeper folders are shown on the row rather than as their own group,
       // which would fragment the index at this corpus size.
       qualifier: trail.length > 1 ? trail.slice(1).join(' / ') : undefined,
       slug: doc.id,
+      subfolder: trail[1],
       title: doc.data.title,
     };
 

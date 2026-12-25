@@ -932,15 +932,15 @@ means the site was checked, deployed and checked again.
 
 ## Running the site
 
-| What                      | How                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Publish a change          | Edit in Drive. The publisher looks every five minutes and publishes once Drive has been still five minutes    |
-| A document did not appear | `/content-health/`, as an admin: every held document with the reason (a secret found, too large, …)           |
-| Change who reads a folder | Edit `access` in `site.config.json` and merge; group membership changes apply within five minutes             |
-| Update the platform       | Read the release's changelog entry, `pnpm up --latest '@ctcstack/*'`, set `ROW-18` to its commit (E.3), merge |
-| Renew the smoke key       | Every 90 days; [Operations](OPERATIONS.md#machine-keys)                                                       |
-| Rotate a Google key       | At least every 90 days; [Operations](OPERATIONS.md#credential-rotation)                                       |
-| Roll back                 | **Actions → Production rollback**, with the version ID from the Worker's **Deployments** tab                  |
+| What                      | How                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Publish a change          | Edit in Drive. The publisher looks every five minutes and publishes once Drive has been still five minutes                                  |
+| A document did not appear | `/content-health/`, as an admin: every held document with the reason (a secret found, too large, …)                                         |
+| Change who reads a folder | Edit `access` in `site.config.json` and merge; group membership changes apply within five minutes                                           |
+| Update the platform       | Read the release's changelog entry, `pnpm up --latest '@ctcstack/*'`, set `ROW-18` to its commit (E.3), merge                               |
+| Renew the smoke key       | Every 90 days; [Operations](OPERATIONS.md#machine-keys)                                                                                     |
+| Rotate a Google key       | At least every 90 days; [Operations](OPERATIONS.md#credential-rotation)                                                                     |
+| Roll back                 | **Actions → Production rollback**, with the version ID from the Worker's **Deployments** tab; read [Rollback](OPERATIONS.md#rollback) first |
 
 ## When something goes wrong
 

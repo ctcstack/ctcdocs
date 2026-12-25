@@ -5,6 +5,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { MCP_DEFAULTS } from '@ctcstack/ctcdocs-core';
+import type {
+  DocumentLabels,
+  MapDocument,
+  StoreMap,
+} from '@ctcstack/ctcdocs-sync/store';
 
 import type { AccessMapFile } from '../access-map.js';
 import type { IndexedChunk } from '../agents/documents.js';
@@ -66,7 +71,9 @@ const md = (
   },
 ];
 
-async function documents(): Promise<AgentDocuments | undefined> {
+async function documents(
+  storeMap: StoreMap = STORE_MAP,
+): Promise<AgentDocuments | undefined> {
   const { content } = memoryContent(
     new Map([
       md(SHORT_ID.alpha, MD_HASH.alpha, CLASS.guides),
@@ -74,7 +81,7 @@ async function documents(): Promise<AgentDocuments | undefined> {
       md(SHORT_ID.gamma, MD_HASH.gamma, CLASS.misplaced),
     ]),
   );
-  const view = storeView(STORE_MAP, ACCESS, VIEW_NAVIGATION);
+  const view = storeView(storeMap, ACCESS, VIEW_NAVIGATION);
   return storeContent({
     map,
     content,
@@ -114,7 +121,7 @@ async function ask({
   stale = false,
   chunks = EVERY_CHUNK,
   allow = true,
-  found = documents,
+  found = () => documents(),
   siteMap = map,
   index = new FixedIndex(chunks),
 }: Asked = {}) {
@@ -192,6 +199,27 @@ describe("a store project's site search", () => {
       excerpt: `A passage of ${SHORT_ID.alpha} about the plan.`,
     });
     expect(notes?.href).toBe(`/guides/${encodeURIComponent('заметки')}/`);
+  });
+
+  it('names a status its reader should know of, and no other', async () => {
+    const statusOf = async (labels: DocumentLabels) => {
+      const alpha = STORE_MAP.documents[SHORT_ID.alpha] as MapDocument;
+      const labelled = {
+        ...STORE_MAP,
+        documents: {
+          ...STORE_MAP.documents,
+          [SHORT_ID.alpha]: { ...alpha, labels },
+        },
+      };
+      const [found] = await hits({ found: () => documents(labelled) });
+      expect(found?.title).toBe('Alpha');
+      return found?.status;
+    };
+    expect(await statusOf({ status: 'Old', mark: 'retired' })).toEqual({
+      text: 'Old',
+      mark: 'retired',
+    });
+    expect(await statusOf({ status: 'Active', type: 'Guide' })).toBe(undefined);
   });
 
   it('asks with the site’s settings and lists ten pages at most', async () => {

@@ -2,7 +2,8 @@
  * A project's own rules for its documents, which the content health page
  * checks (ADR-061): the lines a document opens with, what a title looks
  * like, whether a bank account number may stand on a page, and the folder
- * drafts wait in.
+ * drafts wait in. The full index's filters read a document's type, status and
+ * owner by the same rules (ADR-017).
  *
  * The platform knows how to read a header and check a title; every name and
  * value it checks against is the project's. A rule a project does not set is
@@ -25,6 +26,18 @@ export interface HeaderStatusRule {
   readonly offSite: readonly string[];
   /** Statuses that ask for a review, such as `Needs Review`. */
   readonly review: readonly string[];
+  /** Statuses of a document no longer in use, such as `Deprecated`. */
+  readonly retired: readonly string[];
+}
+
+/** Someone who answers for documents, and how headers write their name. */
+export interface HeaderOwner {
+  readonly name: string;
+  /**
+   * What else a header's owner line may say for the same person or team; the
+   * name itself counts in any letter case.
+   */
+  readonly spellings: readonly string[];
 }
 
 export interface HeaderRule {
@@ -32,6 +45,8 @@ export interface HeaderRule {
   readonly fields: readonly HeaderField[];
   /** The line that names who answers for the document. */
   readonly owner?: string;
+  /** Owners written in more than one way; any other is taken as written. */
+  readonly owners?: readonly HeaderOwner[];
   readonly status?: HeaderStatusRule;
 }
 
@@ -128,9 +143,37 @@ function texts(value: unknown, path: string, fail: Fail): readonly string[] {
 const optionalTexts = (value: unknown, path: string, fail: Fail) =>
   value === undefined ? Object.freeze([]) : texts(value, path, fail);
 
+function headerOwners(
+  value: unknown,
+  path: string,
+  fail: Fail,
+): readonly HeaderOwner[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    fail(path, 'must be a non-empty list');
+  }
+  const owners = value.map((entry: unknown, index): HeaderOwner => {
+    const at = `${path}[${index}]`;
+    const owner = object(entry, at, ['name', 'spellings'], fail);
+    return {
+      name: text(owner.name, `${at}.name`, fail),
+      spellings: optionalTexts(owner.spellings, `${at}.spellings`, fail),
+    };
+  });
+  const written = owners.flatMap(({ name, spellings }) => [name, ...spellings]);
+  if (new Set(written.map(folded)).size !== written.length) {
+    fail(path, 'must not write one name twice');
+  }
+  return Object.freeze(owners);
+}
+
 function headerRule(value: unknown, fail: Fail): HeaderRule {
   const path = 'contentHealth.header';
-  const source = object(value, path, ['fields', 'owner', 'status'], fail);
+  const source = object(
+    value,
+    path,
+    ['fields', 'owner', 'owners', 'status'],
+    fail,
+  );
   if (!Array.isArray(source.fields) || source.fields.length === 0) {
     fail(`${path}.fields`, 'must be a non-empty list');
   }
@@ -166,32 +209,42 @@ function headerRule(value: unknown, fail: Fail): HeaderRule {
     const given = object(
       source.status,
       at,
-      ['field', 'offSite', 'review'],
+      ['field', 'offSite', 'review', 'retired'],
       fail,
     );
     const field = named(given.field, `${at}.field`);
     const offSite = optionalTexts(given.offSite, `${at}.offSite`, fail);
     const review = optionalTexts(given.review, `${at}.review`, fail);
-    if (offSite.length + review.length === 0) {
-      fail(at, 'must list a status in offSite or review');
+    const retired = optionalTexts(given.retired, `${at}.retired`, fail);
+    const statuses = [...offSite, ...review, ...retired];
+    if (statuses.length === 0) {
+      fail(at, 'must list a status in offSite, review or retired');
     }
     const listed = field.values?.map(folded);
-    for (const value of [...offSite, ...review]) {
+    for (const value of statuses) {
       if (listed && !listed.includes(folded(value))) {
         fail(at, `names "${value}", which ${field.name} may not be`);
       }
     }
-    const inReview = new Set(review.map(folded));
-    if (offSite.some((value) => inReview.has(folded(value)))) {
-      fail(at, 'must not list one status in both offSite and review');
+    if (new Set(statuses.map(folded)).size !== statuses.length) {
+      fail(
+        at,
+        'must not list one status in two of offSite, review and retired',
+      );
     }
-    status = { field: field.name, offSite, review };
+    status = { field: field.name, offSite, review, retired };
+  }
+  if (source.owners !== undefined && source.owner === undefined) {
+    fail(`${path}.owners`, 'needs owner, the line the names are written on');
   }
   return {
     fields,
     ...(source.owner === undefined
       ? {}
       : { owner: named(source.owner, `${path}.owner`).name }),
+    ...(source.owners === undefined
+      ? {}
+      : { owners: headerOwners(source.owners, `${path}.owners`, fail) }),
     ...(status ? { status } : {}),
   };
 }

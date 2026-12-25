@@ -13,11 +13,11 @@ import type { DocumentInspector } from '../conversion/convert-document.js';
 import { GOOGLE_DRIVE_DOCUMENT_MIME_TYPE } from '../google/drive-types.js';
 import type { SourceStructuralElement } from '../titles/source-title.js';
 import {
-  documentOwner,
-  HEADER_BLOCKS,
   headerOf,
+  type OpeningBlock,
   rowLine,
-} from './content-rules.js';
+} from '../markdown/document-header.js';
+import { documentOwner } from './document-labels.js';
 import type { UnpublishedItem } from './unpublished.js';
 
 /**
@@ -49,48 +49,31 @@ function paragraphText(paragraph: Paragraph): string {
 const paragraphLines = (paragraph: Paragraph) =>
   paragraphText(paragraph).split(/[\n\v]/u);
 
-/**
- * The lines of a block, as its published text would give them, or
- * `undefined` for an empty paragraph, which the published text leaves out.
- */
-function elementLines(element: SourceStructuralElement): string[] | undefined {
+/** A block of a document, as its published text would give it. */
+function openingBlock(element: SourceStructuralElement): OpeningBlock {
   const { paragraph, table } = element;
   if (paragraph) {
     const lines = paragraphLines(paragraph);
     const style = paragraph.paragraphStyle?.namedStyleType ?? '';
-    if (lines.some((line) => line.trim())) {
-      return /^(?:TITLE|HEADING_\d)$/u.test(style) ? [] : lines;
-    }
-    return paragraph.elements?.some((part) => part.inlineObjectElement)
-      ? []
-      : undefined;
+    return /^(?:TITLE|HEADING_\d)$/u.test(style) &&
+      lines.some((line) => line.trim())
+      ? { kind: 'heading', lines: [] }
+      : { kind: 'text', lines };
   }
-  return table?.tableRows?.flatMap((row) => {
-    const cells = (row.tableCells ?? []).map((cell) =>
+  const rows = (table?.tableRows ?? []).map((row) =>
+    (row.tableCells ?? []).map((cell) =>
       (cell.content ?? []).flatMap((block) =>
         block.paragraph ? paragraphLines(block.paragraph) : [],
       ),
-    );
-    const [name, value] = cells;
+    ),
+  );
+  return {
     // One cell is a frame around the lines in it.
-    return name && value
-      ? [rowLine(name.join(' ').trim(), value.join(' ').trim())]
-      : (name ?? []);
-  });
-}
-
-function openingBlocks(content: readonly SourceStructuralElement[]) {
-  const blocks: string[][] = [];
-  for (const element of content) {
-    const lines = elementLines(element);
-    if (lines) {
-      blocks.push(lines);
-    }
-    if (blocks.length === HEADER_BLOCKS) {
-      break;
-    }
-  }
-  return blocks;
+    kind: rows.some((cells) => cells.length > 1) ? 'table' : 'text',
+    lines: rows.flatMap(([name = [], value]) =>
+      value ? [rowLine(name.join(' ').trim(), value.join(' ').trim())] : name,
+    ),
+  };
 }
 
 /**
@@ -133,7 +116,7 @@ export async function withHeldOwners<
     ) {
       try {
         const header = headerOf(
-          openingBlocks(await inspector.readOpening(item.id)),
+          (await inspector.readOpening(item.id)).map(openingBlock),
           rule.fields,
         );
         owner = documentOwner(header, rule);

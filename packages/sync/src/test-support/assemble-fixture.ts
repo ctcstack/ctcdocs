@@ -4,7 +4,10 @@
  * that links to other documents, and assembles. The texts live in an
  * in-memory bucket, which counts what the assembly reads.
  */
-import type { AccessConfiguration } from '@ctcstack/ctcdocs-core';
+import type {
+  AccessConfiguration,
+  ContentHealthConfiguration,
+} from '@ctcstack/ctcdocs-core';
 
 import type { HeldDocument } from '../generation/unpublished.js';
 import type { DriveItem } from '../google/drive-types.js';
@@ -87,6 +90,9 @@ export interface RunInput {
   readonly bucketMd?: { stale: string[]; extra: string[] };
   /** A line added to each document's text. */
   readonly line?: string;
+  /** What each document's text opens with, by Drive file ID. */
+  readonly openings?: Readonly<Record<string, string>>;
+  readonly rules?: ContentHealthConfiguration;
   readonly companyFacts?: AssembleInput['companyFacts'];
 }
 
@@ -131,7 +137,7 @@ export async function publishRun(
       continue;
     }
     const { item } = planned.selected;
-    const body = `${textOf(item.id, plan, input.links ?? {})}${input.line ?? ''}`;
+    const body = `${input.openings?.[item.id] ?? ''}${textOf(item.id, plan, input.links ?? {})}${input.line ?? ''}`;
     const bytes = new TextEncoder().encode(body);
     const key = textKey(await sha256Hex(bytes));
     bucket.set(key, bytes);
@@ -146,6 +152,8 @@ export async function publishRun(
     }
     converted.set(item.id, {
       title: item.name,
+      // The assembly reads a Google Doc's description from its text itself.
+      description: 'What its conversion found.',
       googleModifiedTime: item.modifiedTime,
       googleCreatedTime: item.createdTime,
       sourceUrl: `https://docs.google.com/document/d/${item.id}/edit`,
@@ -168,6 +176,7 @@ export async function publishRun(
     listed: common(input.items).selection,
     converted,
     access,
+    rules: input.rules ?? { bankAccounts: false },
     driveId: 'drive',
     scanSetup: undefined,
     readText: (key) => {

@@ -282,47 +282,6 @@
       "issues": []
     },
     {
-      "id": "doc-decision-log",
-      "slug": "reference/decision-log",
-      "name": "Decision log",
-      "title": "Decision log",
-      "folderPath": [
-        "Reference"
-      ],
-      "source": {
-        "version": 4,
-        "firstBlocks": [
-          "heading-1",
-          "text",
-          "text"
-        ],
-        "candidate": {
-          "style": "heading-1",
-          "text": "Decision log",
-          "headingId": "h.doc-decision-log-0",
-          "blockIndex": 0
-        },
-        "titleCount": 0,
-        "heading1Count": 1,
-        "titles": [],
-        "mixedScriptHeadings": [],
-        "skippedHeadings": [],
-        "repeatedHeadings": []
-      },
-      "removedTitleHeading": true,
-      "match": "identical",
-      "similarity": 1,
-      "nameFeatures": {
-        "orderPrefix": false,
-        "underscorePrefix": false,
-        "underscores": false,
-        "fileExtension": false,
-        "copyOf": false,
-        "extraSpaces": false
-      },
-      "issues": []
-    },
-    {
       "id": "doc-diagrams",
       "slug": "reference/diagrams",
       "name": "Diagrams",
@@ -351,13 +310,13 @@
           {
             "text": "Arrows",
             "detail": "Heading 4 after Heading 2",
-            "headingId": "h.doc-diagrams-6"
+            "headingId": "h.doc-diagrams-7"
           }
         ],
         "repeatedHeadings": [
           {
             "text": "Reading the diagram",
-            "headingId": "h.doc-diagrams-8"
+            "headingId": "h.doc-diagrams-9"
           }
         ]
       },
@@ -377,12 +336,12 @@
           "check": "heading-skips-level",
           "text": "Arrows",
           "detail": "Heading 4 after Heading 2",
-          "headingId": "h.doc-diagrams-6"
+          "headingId": "h.doc-diagrams-7"
         },
         {
           "check": "heading-repeated",
           "text": "Reading the diagram",
-          "headingId": "h.doc-diagrams-8"
+          "headingId": "h.doc-diagrams-9"
         }
       ]
     },
@@ -399,12 +358,54 @@
         "version": 4,
         "firstBlocks": [
           "heading-1",
+          "text",
           "text"
         ],
         "candidate": {
           "style": "heading-1",
           "text": "Style guide",
           "headingId": "h.doc-style-guide-0",
+          "blockIndex": 0
+        },
+        "titleCount": 0,
+        "heading1Count": 1,
+        "titles": [],
+        "mixedScriptHeadings": [],
+        "skippedHeadings": [],
+        "repeatedHeadings": []
+      },
+      "removedTitleHeading": true,
+      "match": "identical",
+      "similarity": 1,
+      "nameFeatures": {
+        "orderPrefix": false,
+        "underscorePrefix": false,
+        "underscores": false,
+        "fileExtension": false,
+        "copyOf": false,
+        "extraSpaces": false
+      },
+      "issues": []
+    },
+    {
+      "id": "doc-decision-log",
+      "slug": "reference/record-decision-log",
+      "name": "Record — Decision log",
+      "title": "Record — Decision log",
+      "folderPath": [
+        "Reference"
+      ],
+      "source": {
+        "version": 4,
+        "firstBlocks": [
+          "heading-1",
+          "text",
+          "text"
+        ],
+        "candidate": {
+          "style": "heading-1",
+          "text": "Record — Decision log",
+          "headingId": "h.doc-decision-log-0",
           "blockIndex": 0
         },
         "titleCount": 0,

@@ -8,6 +8,7 @@
  * decides. Each reader is held to a number of searches a minute, so one
  * account cannot spend the index's budget. Web-standard only.
  */
+import { markedStatus } from '../../lib/status-mark.js';
 import type { AccessMapFile } from '../access-map.js';
 import {
   PASSAGE_SEPARATOR,
@@ -40,6 +41,8 @@ export interface SiteSearchHit {
   readonly path: readonly string[];
   readonly format: SearchResult['format'];
   readonly excerpt?: string;
+  /** A status its reader should know of before opening it (ADR-061). */
+  readonly status?: { readonly text: string; readonly mark: string };
 }
 
 /** The key a reader's searches are counted by. */
@@ -133,12 +136,17 @@ export async function storeSearchAnswer({
     const document = catalog.documents.get(result.id);
     const passage = result.text?.split(PASSAGE_SEPARATOR)[0];
     const shown = passage === undefined ? '' : excerpt(passage, query);
+    const { labels } = document ?? {};
+    const status = markedStatus(labels);
     return {
       title: result.title,
       href: pageOf(document?.markdown ?? '', new URL(result.url).pathname),
       path: result.path,
       format: result.format,
       ...(shown.length > 0 ? { excerpt: shown } : {}),
+      ...(status !== undefined && labels?.mark !== undefined
+        ? { status: { text: status, mark: labels.mark } }
+        : {}),
     };
   });
   return Response.json({ results: hits });

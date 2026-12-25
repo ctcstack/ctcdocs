@@ -4,6 +4,7 @@
  * sample corpus (`home-sample.ts`) needs no Astro module.
  */
 import type { DocumentFormat } from '@ctcstack/ctcdocs-core/document-format';
+import type { DocumentLabels } from '@ctcstack/ctcdocs-sync/labels';
 
 export type CorpusDocument = {
   description: string | undefined;
@@ -11,6 +12,11 @@ export type CorpusDocument = {
   /** What the page publishes, for the glyph a list draws before it. */
   format: DocumentFormat;
   href: string;
+  /**
+   * What it says of itself (ADR-061). A list is read by every member, so of
+   * a document closed to some it holds the type alone, which its title says.
+   */
+  labels: DocumentLabels | undefined;
   modified: Date | undefined;
   /** Whether every signed-in member may read it (ADR-039). */
   openToMembers: boolean;
@@ -18,6 +24,8 @@ export type CorpusDocument = {
   qualifier: string | undefined;
   /** The page's address, as the sidebar names it. */
   slug: string;
+  /** The first of those folders, which the full index is filtered by. */
+  subfolder: string | undefined;
   title: string;
 };
 

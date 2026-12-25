@@ -596,6 +596,7 @@ export function storeView(
       hash: document.md,
       class: cls,
       indexClass: document.class,
+      ...(document.labels === undefined ? {} : { labels: document.labels }),
       ...(document.facts === undefined ? {} : { facts: document.facts }),
     });
     entries.set(`/${document.address}/`, {
@@ -609,6 +610,7 @@ export function storeView(
           modified: document.modified,
           address: document.address,
           shortId,
+          ...(document.labels === undefined ? {} : { labels: document.labels }),
           trail: trail(document.folder),
           source: document.source,
           sourceLabel: sourceLabel(document.format, {
