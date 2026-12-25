@@ -1159,6 +1159,12 @@ async function route(
     if (!(reader.kind === 'machine' || isAdmin(map, reader))) {
       return noStore(new Response('Forbidden', { status: 403 }));
     }
+    // It costs a search, as the route below does: GET only.
+    if (request.method !== 'GET') {
+      return noStore(
+        new Response(null, { status: 405, headers: { Allow: 'GET' } }),
+      );
+    }
     const { store } = context;
     return noStore(
       Response.json(

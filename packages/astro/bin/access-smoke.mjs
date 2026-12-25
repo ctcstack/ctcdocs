@@ -482,6 +482,7 @@ async function verifySearch({
   headers,
   fetchImplementation,
   rollback,
+  again,
 }) {
   const response = await request(
     fetchImplementation,
@@ -492,18 +493,23 @@ async function verifySearch({
     console.log('The version serving has no search check; nothing to check.');
     return;
   }
-  const { search, records } =
-    response.status === 200 ? await response.json().catch(() => ({})) : {};
+  if (response.status !== 200) {
+    throw new AccessSmokeError(
+      `The search check did not answer (${response.status}).`,
+      { retryable: true },
+    );
+  }
+  const { search, records } = await response.json().catch(() => ({}));
   if (!['found', 'none'].includes(search)) {
     throw new AccessSmokeError(
-      `Search did not find a document the site holds (${search ?? response.status}).`,
-      { retryable: true },
+      `Search did not find a document the site holds (${search}).`,
+      { retryable: again() },
     );
   }
   if (!['taken', 'off'].includes(records)) {
     throw new AccessSmokeError(
       `The database did not take a record of use (${records}).`,
-      { retryable: true },
+      { retryable: again() },
     );
   }
   console.log(`Search check passed: search ${search}, records ${records}.`);
@@ -699,17 +705,8 @@ export async function verifyPostDeploy({
     console.log(`Post-deploy check passed: ${check.path} (${status}).`);
   }
 
-  if (store) {
-    await pollUntilPropagated({
-      deadline,
-      pollIntervalMs: propagationPollIntervalMs,
-      attempt: () =>
-        verifySearch({ origin, headers, fetchImplementation, rollback }),
-    });
-  }
-
   /*
-   * The boundary is asserted last, on purpose.
+   * The boundary is asserted after them, on purpose.
    *
    * Binding a hostname to a Worker and protecting it with Access are separate
    * acts, and a hostname that is not serving this deployment yet can deny
@@ -737,6 +734,24 @@ export async function verifyPostDeploy({
         serverRequired: !rollback,
       }),
   });
+
+  // After the boundary, so that a search that is down never leaves it unproven.
+  if (store) {
+    let answers = 0;
+    await pollUntilPropagated({
+      deadline,
+      pollIntervalMs: propagationPollIntervalMs,
+      attempt: () =>
+        verifySearch({
+          origin,
+          headers,
+          fetchImplementation,
+          rollback,
+          // Each answer costs a search: a second one is asked for, no more.
+          again: () => (answers += 1) < 2,
+        }),
+    });
+  }
 }
 
 /**

@@ -905,17 +905,18 @@ means the corpus has no answer. The command never writes the set itself.
 
 ### What it logs
 
-| Event                    | Means                                                                           |
-| ------------------------ | ------------------------------------------------------------------------------- |
-| `insights-reported`      | A week was reported: its counts, and how many records it could not read.        |
-| `insights-report-failed` | The report could not be made; the next run of the schedule tries again.         |
-| `insights-read-failed`   | An admin's request for the report could not read the database.                  |
-| `state-expired`          | What was past its retention was deleted, by table; every five minutes.          |
-| `state-expiry-failed`    | The deletion failed; the next run deletes what this one did not.                |
-| `state-record-failed`    | A call's record could not be made; the answer went as it was.                   |
-| `state-write-failed`     | A record was dropped: "no such table" means the migrations were not applied.    |
-| `state-record-limited`   | One person passed the 60 calls or 30 site searches a minute an isolate records. |
-| `state-unbound`          | Insights are on and the database is not bound: nothing is recorded.             |
+| Event                    | Means                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `insights-reported`      | A week was reported: its counts, and how many records it could not read.                             |
+| `insights-report-failed` | The report could not be made; the next run of the schedule tries again.                              |
+| `insights-read-failed`   | An admin's request for the report could not read the database.                                       |
+| `state-expired`          | What was past its retention was deleted, by table; every five minutes.                               |
+| `state-expiry-failed`    | The deletion failed; the next run deletes what this one did not.                                     |
+| `state-record-failed`    | A call's record could not be made; the answer went as it was.                                        |
+| `state-write-failed`     | A record was dropped: "no such table" means the migrations were not applied.                         |
+| `state-record-limited`   | One person passed the 60 calls or 30 site searches a minute an isolate records.                      |
+| `state-unbound`          | Insights are on and the database is not bound: nothing is recorded.                                  |
+| `state-check-failed`     | The check after a deploy could not write a record of use: the reason is as for `state-write-failed`. |
 
 None names a person, a query or a document.
 

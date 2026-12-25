@@ -325,6 +325,11 @@ describe('the check after a deploy', () => {
     expect(rowsOf(database, 'site_searches')).toEqual([]);
   });
 
+  it('takes any document of its class for an answer where folder rules decide', async () => {
+    const index = new FixedIndex([chunk(SHORT_ID.notes, CLASS.guides)]);
+    expect((await check({ index })).search).toBe('found');
+  });
+
   it('asks as a reader of that document alone where Drive decides', async () => {
     const index = new FixedIndex(EVERY_CHUNK);
     expect((await check({ index, documents: fromDrive })).search).toBe('found');
@@ -368,19 +373,43 @@ describe('the check after a deploy', () => {
     expect((await check({ documents: empty })).search).toBe('none');
   });
 
+  it('names what an assistant’s record would where Drive decides, which the schema takes', async () => {
+    // Up to 0.37.0 such a record named no class, and the schema refused it.
+    const database = new MemoryDatabase();
+    expect((await check({ documents: fromDrive, database })).records).toBe(
+      'taken',
+    );
+  });
+
+  it('names a closed class of the store as the schema takes it', async () => {
+    const team = async () => {
+      const found = await documents();
+      const beta = found?.catalog.documents.get(SHORT_ID.beta);
+      return (
+        found &&
+        beta && {
+          ...found,
+          catalog: {
+            ...found.catalog,
+            idOf: (key: string) => found.catalog.idOf(key),
+            documents: new Map([[beta.id, beta]]),
+          },
+        }
+      );
+    };
+    expect(await check({ documents: team })).toEqual({
+      search: 'found',
+      records: 'taken',
+    });
+  });
+
   it('says so when the database refuses a record, and when none is bound', async () => {
     const database = new MemoryDatabase();
-    // A record that names no class is what the schema refused in 0.36.
-    const noClass: AccessMapFile = { ...recording, classes: {} };
+    // As when a migration was not applied.
+    database.sqlite.exec('DROP TABLE site_searches');
     const events: unknown[] = [];
     expect(
-      (
-        await check({
-          map: noClass,
-          database,
-          log: (event) => events.push(event),
-        })
-      ).records,
+      (await check({ database, log: (event) => events.push(event) })).records,
     ).toBe('refused');
     expect(events).toContainEqual(
       expect.objectContaining({ event: 'state-check-failed' }),

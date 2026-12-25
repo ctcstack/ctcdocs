@@ -944,28 +944,28 @@ means the site was checked, deployed and checked again.
 
 ## When something goes wrong
 
-| What you see                                                 | What to do                                                                                                                        |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm validate` names a value                                | Make that value the same in `site.config.json` and the Wrangler files                                                             |
-| A pnpm command says `packages field missing or empty`        | `package.json` has no `packageManager` pin: C.1.2                                                                                 |
-| pnpm installs an older platform version than you asked for   | `minimumReleaseAgeExclude` is missing from `pnpm-workspace.yaml`: C.1.3                                                           |
-| The CI dependency audit fails                                | `overrides` and `auditConfig` were not copied into `pnpm-workspace.yaml`: C.1.3                                                   |
-| Images fail to build                                         | `allowBuilds` is missing from `pnpm-workspace.yaml`: C.1.3                                                                        |
-| The format check fails on `pnpm-lock.yaml`                   | Add it to `.prettierignore`: C.1.5                                                                                                |
-| The publisher fails to deploy: a missing `.gitleaksignore`   | Create the file of C.1.6                                                                                                          |
-| The site says sign-in is not configured                      | A secret of D.3 is missing, or row 8 is not in `wrangler.jsonc`                                                                   |
-| The site says the directory has not been read yet            | Wait five minutes; if it stays, `wrangler tail` of the publisher shows `directory-refresh-failed`: usually A.5.2                  |
-| A document answers 503                                       | The first publish has not ended yet (D.4)                                                                                         |
-| No publish starts                                            | `wrangler tail` of the publisher: `probe-failed` means `PUBLISHER_DRIVE_KEY`, or A.3.2 (the account is not a Viewer of the Drive) |
-| The site's search answers 503                                | The AI Search instance or `SEARCH_LIMIT` is missing, or the instance does not index `md/**`: B.5                                  |
-| A deployment fails at the end: search found no document      | Read `/_kb/status/search` as an admin: `unavailable` is the row above; `missed` means the index lacks the document or its class   |
-| Google says `redirect_uri_mismatch`                          | The redirect URI in A.4.4 is not exactly `https://` + row 1 + `/auth/callback`                                                    |
-| Sign-in failed its checks: Workspace domain                  | The address's domain is missing from row 3                                                                                        |
-| Signed in, but told your account is not in the directory     | The account is new or was suspended: wait five minutes, then read the publisher's logs                                            |
-| A folder's readers see nothing                               | A group of theirs breaks a rule of A.6 (joinable, outside members, a group inside); the content health page names it              |
-| The deployment fails before deploying, at the boundary check | `CTCDOCS_MACHINE_KEY` in `production-smoke` does not match the record in `machine-keys`, or the key expired                       |
-| The deployment fails applying migrations                     | The deploy token lacks D1 Edit: B.2                                                                                               |
-| A deployment says a workflow script is missing               | A script of C.1.8 is missing from `package.json`                                                                                  |
+| What you see                                                 | What to do                                                                                                                         |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm validate` names a value                                | Make that value the same in `site.config.json` and the Wrangler files                                                              |
+| A pnpm command says `packages field missing or empty`        | `package.json` has no `packageManager` pin: C.1.2                                                                                  |
+| pnpm installs an older platform version than you asked for   | `minimumReleaseAgeExclude` is missing from `pnpm-workspace.yaml`: C.1.3                                                            |
+| The CI dependency audit fails                                | `overrides` and `auditConfig` were not copied into `pnpm-workspace.yaml`: C.1.3                                                    |
+| Images fail to build                                         | `allowBuilds` is missing from `pnpm-workspace.yaml`: C.1.3                                                                         |
+| The format check fails on `pnpm-lock.yaml`                   | Add it to `.prettierignore`: C.1.5                                                                                                 |
+| The publisher fails to deploy: a missing `.gitleaksignore`   | Create the file of C.1.6                                                                                                           |
+| The site says sign-in is not configured                      | A secret of D.3 is missing, or row 8 is not in `wrangler.jsonc`                                                                    |
+| The site says the directory has not been read yet            | Wait five minutes; if it stays, `wrangler tail` of the publisher shows `directory-refresh-failed`: usually A.5.2                   |
+| A document answers 503                                       | The first publish has not ended yet (D.4)                                                                                          |
+| No publish starts                                            | `wrangler tail` of the publisher: `probe-failed` means `PUBLISHER_DRIVE_KEY`, or A.3.2 (the account is not a Viewer of the Drive)  |
+| The site's search answers 503                                | The AI Search instance or `SEARCH_LIMIT` is missing, or the instance does not index `md/**`: B.5                                   |
+| A deployment fails at the end: search found no document      | Read `/_kb/status/search` as an admin: `unavailable` is the row above; `missed` means the index does not hold the site's documents |
+| Google says `redirect_uri_mismatch`                          | The redirect URI in A.4.4 is not exactly `https://` + row 1 + `/auth/callback`                                                     |
+| Sign-in failed its checks: Workspace domain                  | The address's domain is missing from row 3                                                                                         |
+| Signed in, but told your account is not in the directory     | The account is new or was suspended: wait five minutes, then read the publisher's logs                                             |
+| A folder's readers see nothing                               | A group of theirs breaks a rule of A.6 (joinable, outside members, a group inside); the content health page names it               |
+| The deployment fails before deploying, at the boundary check | `CTCDOCS_MACHINE_KEY` in `production-smoke` does not match the record in `machine-keys`, or the key expired                        |
+| The deployment fails applying migrations                     | The deploy token lacks D1 Edit: B.2                                                                                                |
+| A deployment says a workflow script is missing               | A script of C.1.8 is missing from `package.json`                                                                                   |
 
 Day-to-day running, renewing keys, rotating secrets and what the reports mean
 are in [Operations](OPERATIONS.md).

@@ -85,7 +85,7 @@ library, the adapter and that step, and nothing else.
   decides access: the access map does, on every request.
 - One D1 database (ADR-050) holds operational records only: use, editors'
   workflow state, publish records. Never content, an access decision or a
-  reader's identity, and never in a reader's request path: a failed write is
+  reader's identity, and never in a request's path: a failed write is
   dropped and logged. The platform owns the schema as append-only migrations
   and the retention of every record.
 - The Drive probe (ADR-057) watches Drive and starts the sync, on a cron in a

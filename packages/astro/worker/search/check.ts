@@ -6,9 +6,9 @@
  * refused answers "nothing found", and a record the schema refuses is
  * dropped and logged. No reader's account is at hand after a deploy, and a
  * machine key opens no document where Drive decides who reads (ADR-059), so
- * the Worker asks its own search as a reader of one document, the least
- * recently changed Google Doc, which the index has had longest. The answer
- * says how it went and never names the document. Web-standard only.
+ * the Worker asks its own search for the least recently changed Google Doc,
+ * which the index should have had longest, as someone who may open it. The
+ * answer says how it went and never names the document. Web-standard only.
  */
 import type { AccessMapFile } from '../access-map.js';
 import type { CatalogDocument } from '../agents/documents.js';
@@ -19,7 +19,6 @@ import { mcpCallStatement } from '../state/mcp-calls.js';
 import { failureMessage, type StateLog } from '../state/record.js';
 import { siteSearchStatement } from '../state/site-searches.js';
 import {
-  pageOf,
   SITE_QUERY_CHARACTERS,
   storeSearchAnswer,
   type SiteSearchContext,
@@ -47,12 +46,12 @@ interface Context {
   readonly log: StateLog;
 }
 
-/** A reader who may open what the document's own readers may. */
-function readerOf(map: AccessMapFile, document: CatalogDocument): Reader {
+/** A reader who may open what the document's own readers may, or no document. */
+function readerOf(map: AccessMapFile, document?: CatalogDocument): Reader {
   return {
     kind: 'machine',
     name: CHECK,
-    groups: groupsFor(map, document.class),
+    groups: document ? groupsFor(map, document.class) : [],
   };
 }
 
@@ -76,18 +75,19 @@ function oldestDocument({
   return oldest?.document;
 }
 
-async function searchFinds({
-  map,
-  origin,
-  search,
-  documents,
-  log,
-}: Context): Promise<SearchCheck['search']> {
-  const held = await documents().catch(() => undefined);
+/**
+ * Any document found will do: the reader may open one alone where Drive
+ * decides, and where folder rules do, others of its class may well rank
+ * above it.
+ */
+async function searchFinds(
+  { map, origin, search, log }: Context,
+  held: AgentDocuments | undefined,
+  document: CatalogDocument | undefined,
+): Promise<SearchCheck['search']> {
   if (!held || !search) {
     return 'unavailable';
   }
-  const document = oldestDocument(held);
   if (!document) {
     return 'none';
   }
@@ -109,20 +109,20 @@ async function searchFinds({
   const { results } = (await answer.json()) as {
     results: readonly SiteSearchHit[];
   };
-  const page = pageOf(document.markdown, '');
-  return results.some(({ href }) => href === page) ? 'found' : 'missed';
+  return results.length > 0 ? 'found' : 'missed';
 }
 
 /**
- * Writes one record of each kind and deletes it in the same transaction, so
- * no report ever counts one.
+ * Writes one record of each kind, naming the classes a real one would, and
+ * deletes it in the same transaction, so no report ever counts one. An
+ * assistant's call is recorded by the store's map, a site search by the
+ * build's.
  */
-async function recordsTaken({
-  map,
-  database,
-  now,
-  log,
-}: Context): Promise<SearchCheck['records']> {
+async function recordsTaken(
+  { map, database, now, log }: Context,
+  held: AgentDocuments | undefined,
+  document: CatalogDocument | undefined,
+): Promise<SearchCheck['records']> {
   if (!map.site.insights.enabled) {
     return 'off';
   }
@@ -130,11 +130,8 @@ async function recordsTaken({
     return 'refused';
   }
   const at = new Date(now).toISOString();
-  const classes = recordedClasses(
-    map,
-    { kind: 'machine', name: CHECK, groups: [] },
-    false,
-  );
+  const store = held?.map ?? map;
+  const reader = readerOf(store, document);
   try {
     await database.batch([
       mcpCallStatement(database, {
@@ -142,7 +139,7 @@ async function recordsTaken({
         tool: 'search',
         query: CHECK,
         narrowed: false,
-        classes,
+        classes: recordedClasses(store, reader, false),
         client: CHECK,
         results: 0,
         topScore: null,
@@ -158,7 +155,7 @@ async function recordsTaken({
       siteSearchStatement(database, {
         at,
         query: CHECK,
-        classes,
+        classes: recordedClasses(map, reader, false),
         results: 0,
         opened: null,
       }),
@@ -174,9 +171,11 @@ async function recordsTaken({
 }
 
 export async function checkSearch(context: Context): Promise<SearchCheck> {
+  const held = await context.documents().catch(() => undefined);
+  const document = held && oldestDocument(held);
   const [search, records] = await Promise.all([
-    searchFinds(context),
-    recordsTaken(context),
+    searchFinds(context, held, document),
+    recordsTaken(context, held, document),
   ]);
   return { search, records };
 }

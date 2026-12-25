@@ -12,6 +12,13 @@ All three packages share a version and are released together.
   the new `/_kb/status/search`, which answers an admin or a machine key and
   names no document.
 
+### Fixed
+
+- **Use by readers of a closed folder is recorded on a store site with folder
+  rules.** The database refused the name of such a folder's class, so those
+  readers' assistant calls were missing from the weekly report. Sites where
+  Drive decides who reads were not affected.
+
 ## 0.38.1
 
 ### Added

@@ -885,6 +885,11 @@ describe('the gate', () => {
     expect((await checked({ Cookie: admin })).status).toBe(200);
     expect((await checked({ Cookie: member })).status).toBe(403);
     expect((await checked({})).status).not.toBe(200);
+    const head = new Request(`${ORIGIN}${SEARCH_STATUS_ROUTE}`, {
+      method: 'HEAD',
+      headers: { Cookie: admin },
+    });
+    expect((await handle(head, store)).status).toBe(405);
   });
 
   it('refuses spellings that could slip past the map', async () => {
