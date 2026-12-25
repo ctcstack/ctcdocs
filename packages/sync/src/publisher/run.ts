@@ -707,6 +707,7 @@ export async function publishDocument(input: {
               }
             : undefined,
         siteOrigins: settings.siteOrigins,
+        headerFields: settings.contentHealth.rules.header?.fields,
       },
       drive.sources,
     );

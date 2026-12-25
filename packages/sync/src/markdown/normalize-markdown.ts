@@ -8,7 +8,7 @@ import { linearAutolinkLiterals } from '@ctcstack/ctcdocs-core';
 
 import { parseOrderedLabel } from '../ordered-label.js';
 import { plural } from '../plural.js';
-import { headerBlocks } from './document-header.js';
+import { aroundHeader } from './document-header.js';
 import { markdownTree } from './parse-markdown.js';
 import { restoreCodeFences, restoreInlineCode } from './restore-code.js';
 
@@ -243,8 +243,8 @@ function firstParagraph(blocks: readonly RootContent[]): string | undefined {
 /**
  * The description a normalized body gives, as `normalizeMarkdown` chose it:
  * its first paragraph with text, as plain text. A project whose documents
- * open with a header (ADR-061) names its lines in `header`, and the first
- * paragraph after it is taken, or else one before it: `Type: Guide` says
+ * open with a header (ADR-061) names its lines in `header`, and the text
+ * right after it is taken, or else a paragraph before it: `Type: Guide` says
  * nothing a list of documents does not show.
  */
 export function describeMarkdown(
@@ -252,11 +252,14 @@ export function describeMarkdown(
   header: readonly { readonly name: string }[] = [],
 ): string | undefined {
   const tree = markdownTree(body);
-  const found = header.length > 0 ? headerBlocks(tree, header) : undefined;
-  return found
-    ? (firstParagraph(tree.children.slice(found.end)) ??
-        firstParagraph(tree.children.slice(0, found.start)))
-    : firstParagraph(tree.children);
+  const around = header.length > 0 ? aroundHeader(tree, header) : undefined;
+  if (!around) {
+    return firstParagraph(tree.children);
+  }
+  if (around.under.length > 0) {
+    return truncateDescription(around.under.join(' ').replace(/\s+/gu, ' '));
+  }
+  return firstParagraph(around.after) ?? firstParagraph(around.before);
 }
 
 export function normalizeMarkdown(

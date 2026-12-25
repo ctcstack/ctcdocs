@@ -39,8 +39,8 @@ All three packages share a version and are released together.
 
 - **No new secret and no migration.** A project whose documents are retired by
   a status names it in `retired`, and one whose owners are written in several
-  ways lists them in `owners`. A Git project's first sync rewrites the
-  descriptions of documents with a header.
+  ways lists them in `owners`. In a Git project a description changes when its
+  document is next edited, or when a release exports every document again.
 - **With `contentHealth.header` or `contentHealth.titles` set, a store project
   is not rolled back past this release as it is.** An older site refuses a map
   that says what documents say of themselves, and admits no one once its five

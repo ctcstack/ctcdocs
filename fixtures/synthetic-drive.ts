@@ -410,7 +410,8 @@ const markdownExports = new Map<string, string>([
        * The header this project's documents open with (ADR-061), whole here;
        * the decision log's says it is a draft, the style guide's that it
        * waits for a review, naming this owner another way, and the diagrams'
-       * that it is out of use. The rest have none. The owners are invented.
+       * that it is out of use. The overview says two
+       * lines of it; the rest have none. The owners are invented.
        */
       '**Type:** Guide  ',
       '**Status:** Active  ',
@@ -511,6 +512,10 @@ const markdownExports = new Map<string, string>([
     'doc-overview',
     [
       '# Overview',
+      '',
+      // In a folder every member reads, so its header is on the shared index.
+      '**Status:** Active  ',
+      '**Owner:** Robin Sample',
       '',
       'The handbook collects the working agreements a new joiner needs in their',
       'first week: how documents are published, where drafts live, and which',

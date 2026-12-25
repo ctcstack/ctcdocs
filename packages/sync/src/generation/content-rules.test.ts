@@ -90,6 +90,42 @@ describe('the header a document opens with', () => {
     expect(header(`${'Text.\n\n'.repeat(12)}Status: Draft\n`)).toEqual({});
   });
 
+  it('is not text of a later section', () => {
+    expect(
+      header(
+        'How to ask for access.\n\n## The form\n\n- Type: the kind of request\n- Status: where it is\n',
+      ),
+    ).toEqual({});
+    expect(
+      header('Type: Guide\n\n## The form\n\n- Status: where it is\n'),
+    ).toEqual({ Type: 'Guide' });
+    expect(
+      header('Type: Guide\n\nHow to ask.\n\nStatus: say where it is.\n'),
+    ).toEqual({ Type: 'Guide' });
+  });
+
+  it('is not the row that names a table’s columns', () => {
+    expect(header('| Owner | Task |\n| --- | --- |\n| Kim | Mail |\n')).toEqual(
+      {},
+    );
+  });
+
+  it('is found under headings, a subtitle and a picture, past a rule', () => {
+    expect(
+      header(
+        '# Leave\n\n## People\n\nA subtitle\n\n![Logo](logo.png)\n\nType: Guide\n\n---\n\nApproved by: Kim\n\nStatus: Active\n\nText.\n',
+      ),
+    ).toEqual({ Type: 'Guide', Status: 'Active' });
+  });
+
+  it('is read alike with and without what a build puts before the text', () => {
+    const text = `${'Text.\n\n'.repeat(11)}Status: Draft\n`;
+    expect(header(text)).toEqual({ Status: 'Draft' });
+    expect(header(`<!-- A comment. -->\n\n# Title\n\n${text}`)).toEqual({
+      Status: 'Draft',
+    });
+  });
+
   it('keeps the first of a line written twice, and an empty one', () => {
     expect(header('Status: Active\n\nOwner:\n\nStatus: Draft\n')).toEqual({
       Status: 'Active',

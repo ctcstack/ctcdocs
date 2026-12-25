@@ -16,8 +16,10 @@ import { parseFrontmatter } from '@astrojs/markdown-remark';
 import {
   accessFindings,
   computeAccessModel,
+  documentClass,
   findProjectRoot,
   loadSiteConfiguration,
+  MEMBERS_CLASS,
   PROJECT_LAYOUT,
   readCorpusStructure,
 } from '@ctcstack/ctcdocs-core';
@@ -473,6 +475,18 @@ export function folderAccessFindingCount(): number {
   return access
     ? accessFindings(access, readCorpusStructure(repositoryRoot)).length
     : 0;
+}
+
+/**
+ * The documents not every member may read, by the folder rules (ADR-039),
+ * whatever their format: none for a project without an `access` section.
+ */
+export function closedDocuments(): CorpusFixture[] {
+  const { access } = loadSiteConfiguration(repositoryRoot);
+  const model = computeAccessModel(access, readCorpusStructure(repositoryRoot));
+  return allDocuments.filter(
+    ({ id }) => documentClass(model, id) !== MEMBERS_CLASS,
+  );
 }
 
 /**

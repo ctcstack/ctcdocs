@@ -21,6 +21,7 @@ import { siteConfiguration } from '../../lib/project.js';
 import {
   accessReviewShape,
   anyDocument,
+  closedDocuments,
   contentHealthReport,
   deepestDocument,
   folderAccessFindingCount,
@@ -296,6 +297,14 @@ test('the full index is filtered by its folders, and its address keeps the view'
     await expect(rows.filter({ visible: true })).toHaveCount(
       values.filter((each) => each === value).length,
     );
+  }
+
+  // Every member is served this one page: of a document some may not read it
+  // shows the title, and nothing the document's own text says (ADR-039).
+  for (const { slug } of closedDocuments()) {
+    const row = rows.filter({ has: page.locator(`a[href="/${slug}/"]`) });
+    await expect(row).toHaveAttribute('data-status', '');
+    await expect(row).toHaveAttribute('data-owner', '');
   }
 
   // On a phone the open list keeps within the page.

@@ -705,7 +705,8 @@ Every part is optional, and a rule that is not stated is not checked:
   with `access`, a Google Doc that could not be published is filed under its
   owner too. `owners` is optional: where one person or team is written in
   several ways, it gives the `name` to use and the other `spellings`, each as
-  the whole line has it. A document whose `status` is in `offSite` is listed
+  the whole line has it. The letter case does not matter, and a `name` alone,
+  without `spellings`, makes one owner of those that differ in it only. A document whose `status` is in `offSite` is listed
   under Fix now, and one in `review` under Fix next. One in `retired` is no
   longer in use, and is not listed. None takes a document off the site.
 - **`titles`**: every title starts with one of the `labels`, then the
@@ -731,7 +732,10 @@ document's page, on All documents, in search and in what assistants are told.
 Assistants list documents by type, status and owner with `browse`.
 
 A changed rule shows after the next sync, or, in the store mode, after the
-publisher is deployed and has run. Nothing is exported again.
+publisher is deployed and has run. Nothing is exported again. In a Git project
+a document's description, which starts after its header, follows a changed
+header rule only once the document is edited or `ctcdocs-sync sync --full` has
+run.
 
 ## What the home page shows
 

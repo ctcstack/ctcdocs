@@ -257,11 +257,13 @@ if (
               meta: { title?: string; status?: string };
               sub_results: Array<{ url: string }>;
             }) => {
-              // Pagefind hands the same result over again on a later search.
+              // Pagefind hands the same result over again on a later search,
+              // and draws whatever it leaves in `meta` as a tag of its own.
               const { title, status } = result.meta;
-              if (title && status && !title.endsWith(` · ${status}`)) {
+              if (title && status) {
                 result.meta.title = `${title} · ${status}`;
               }
+              delete result.meta.status;
               result.url = formatURL(result.url);
               result.sub_results = result.sub_results.map((sub_result) => {
                 sub_result.url = formatURL(sub_result.url);

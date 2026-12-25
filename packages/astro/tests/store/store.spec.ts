@@ -373,6 +373,9 @@ for (const name of Object.keys(READERS) as ReaderName[]) {
         ].sort(),
       );
     }
+    // Without any, what follows would hold of a map that names none.
+    expect(documents.some(({ labels }) => labels?.status)).toBe(true);
+    expect(documents.some(({ labels }) => labels?.owner)).toBe(true);
     // A mark stands on each row whose document has one, and on no other.
     await expect(page.locator('.corpus-list .kb-status')).toHaveCount(
       readable.filter(({ labels }) => labels?.mark !== undefined).length,

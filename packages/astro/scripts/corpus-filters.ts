@@ -33,9 +33,12 @@ export interface Option {
 /** What a value that says nothing is called. */
 export const NOT_SET = 'Not set';
 
-/** A folder below a group, as the address and the rows name it. */
+/**
+ * A folder below a group, as the address names it: on a line of its own,
+ * since a folder's name may hold any other mark.
+ */
 const nestedSection = (group: string, subfolder: string) =>
-  `${group} / ${subfolder}`;
+  `${group}\n${subfolder}`;
 
 /** A row's values, from its group's name and its own attributes. */
 export function rowValues(

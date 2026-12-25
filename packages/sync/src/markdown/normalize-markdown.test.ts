@@ -106,6 +106,31 @@ describe('Markdown normalization', () => {
       'How to ask for time off.\n\nType: Guide\n',
       'How to ask for time off.',
     ],
+    [
+      'a short sentence with a colon',
+      'Type: Guide\n\nPurpose: how to ask for time off.\n\nMore.\n',
+      'Purpose: how to ask for time off.',
+    ],
+    [
+      'a sentence that tells a time',
+      'Type: Guide\n\nWe meet daily at 10:30 in room 5\n\nMore.\n',
+      'We meet daily at 10:30 in room 5',
+    ],
+    [
+      'text right under the header, in the same paragraph',
+      'Type: Guide\\\nStatus: Active\\\nThis guide explains\\\nhow to ask.\n\nMore.\n',
+      'This guide explains how to ask.',
+    ],
+    [
+      'the text after a header a rule and a picture stand in',
+      'Type: Guide\n\n---\n\n![Logo](logo.png)\n\nStatus: Active\n\nHow to ask.\n',
+      'How to ask.',
+    ],
+    [
+      'the first paragraph where only a later section names the fields',
+      'How to ask for access.\n\n## The form\n\n- Type: the request\n\nSend it.\n',
+      'How to ask for access.',
+    ],
     ['nothing of a document that is its header', 'Type: Guide\n', undefined],
     [
       'the first paragraph of a document without a header',

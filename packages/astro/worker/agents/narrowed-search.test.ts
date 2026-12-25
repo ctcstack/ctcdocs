@@ -57,6 +57,11 @@ describe('mergedChunks', () => {
     expect(keys(mergedChunks(parts, 4))).toEqual(['a', 'c', 'b', 'd']);
   });
 
+  it('keeps one of a passage two parts found', () => {
+    const answer = [chunk('a', 0.9), chunk('b', 0.3), chunk('c', 0.1)];
+    expect(keys(mergedChunks([answer, answer, answer], 2))).toEqual(['a', 'b']);
+  });
+
   it('takes the parts in turn where a chunk has no score', () => {
     const parts = [
       [chunk('a', 0.1), chunk('b')],

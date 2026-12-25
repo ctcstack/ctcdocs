@@ -1154,7 +1154,10 @@ The same holds in a store project with `contentHealth.header` or
 `contentHealth.titles` and the release that lets readers filter documents by
 them, 0.39.0: remove both, let a publish write a map without them, and then
 roll back the publisher, which could not read the manifest either, and the
-site ([ADR-061](ADR/061-content-health-checks-a-projects-own-rules-for-its-documents.md)).
+site. When a deployment of such a release stops after the publisher and before
+the site, run it again at once: the earlier site is still up, and refuses the
+new map as soon as the publisher has written it
+([ADR-061](ADR/061-content-health-checks-a-projects-own-rules-for-its-documents.md)).
 
 If the boundary fails — the probe or a smoke test finds content served
 anonymously, or a reader sees what their groups should not:

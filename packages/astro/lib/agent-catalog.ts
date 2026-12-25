@@ -95,7 +95,8 @@ export async function buildAgentCatalog({
     const page = pageAt.get(`/${document.slug}/`);
     const format = documentFormatOf(page?.source, page?.media) ?? 'google-doc';
     const labels = pageLabels(
-      { title, googleDoc: format === 'google-doc', body: text },
+      // The server lists a document to those who may read it.
+      { title, googleDoc: format === 'google-doc', body: text, open: true },
       rules,
     );
     listed.push({

@@ -17,10 +17,15 @@ export function pageLabels(
     readonly googleDoc: boolean;
     /** Its Markdown, without its front matter. */
     readonly body: string | undefined;
+    /**
+     * Whether everyone the labels are shown to may read the page. Where not,
+     * only its title is read, which they see already.
+     */
+    readonly open: boolean;
   },
   rules: ContentHealthConfiguration,
 ): DocumentLabels | undefined {
-  const fields = page.googleDoc ? rules.header?.fields : undefined;
+  const fields = page.googleDoc && page.open ? rules.header?.fields : undefined;
   return documentLabels(
     {
       title: page.title,

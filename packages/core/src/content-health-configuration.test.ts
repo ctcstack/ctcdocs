@@ -29,6 +29,13 @@ describe('content health configuration', () => {
     expect(parse({})).toEqual({ bankAccounts: false });
   });
 
+  it('takes an owner whose name is written in letter cases alone', () => {
+    expect(
+      parse({ header: { ...header, owners: [{ name: 'Kim Lee' }] } }).header
+        ?.owners,
+    ).toEqual([{ name: 'Kim Lee', spellings: [] }]);
+  });
+
   it('reads every rule, naming a field as the header lists it', () => {
     expect(
       parse({
@@ -98,7 +105,7 @@ describe('content health configuration', () => {
       /owners must not write one name twice/u,
     ],
     [
-      'an owner with no other spelling',
+      'an empty list of spellings',
       { header: { ...header, owners: [{ name: 'Kim', spellings: [] }] } },
       /owners\[0\]\.spellings must be a non-empty/u,
     ],

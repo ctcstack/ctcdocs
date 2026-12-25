@@ -33,7 +33,10 @@ export interface HeaderStatusRule {
 /** Someone who answers for documents, and how headers write their name. */
 export interface HeaderOwner {
   readonly name: string;
-  /** What else a header's owner line may say for the same person or team. */
+  /**
+   * What else a header's owner line may say for the same person or team; the
+   * name itself counts in any letter case.
+   */
   readonly spellings: readonly string[];
 }
 
@@ -153,7 +156,7 @@ function headerOwners(
     const owner = object(entry, at, ['name', 'spellings'], fail);
     return {
       name: text(owner.name, `${at}.name`, fail),
-      spellings: texts(owner.spellings, `${at}.spellings`, fail),
+      spellings: optionalTexts(owner.spellings, `${at}.spellings`, fail),
     };
   });
   const written = owners.flatMap(({ name, spellings }) => [name, ...spellings]);

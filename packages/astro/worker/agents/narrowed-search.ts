@@ -40,9 +40,11 @@ export function restrictionsFor(
 }
 
 /**
- * The parts' chunks in one order, as many as one search returns. The
- * reranker scores a chunk by the query and its text alone, so its scores
- * compare across parts; without it, the parts take turns.
+ * The parts' chunks in one order, as many as one search returns, each once:
+ * a part whose filter grew too long was asked without its documents, and
+ * finds what another did. The reranker scores a chunk by the query and its
+ * text alone, so its scores compare across parts; without it, the parts take
+ * turns.
  */
 export function mergedChunks(
   parts: readonly (readonly IndexedChunk[])[],
@@ -56,6 +58,7 @@ export function mergedChunks(
     chunks.map((chunk, rank) => ({ chunk, part, rank })),
   );
   const scored = ranked.every(({ chunk }) => Number.isFinite(chunk.score));
+  const seen = new Set<string>();
   return ranked
     .sort(
       (a, b) =>
@@ -63,6 +66,10 @@ export function mergedChunks(
         a.rank - b.rank ||
         a.part - b.part,
     )
-    .slice(0, most)
-    .map(({ chunk }) => chunk);
+    .map(({ chunk }) => chunk)
+    .filter(({ key, text }) => {
+      const chunk = JSON.stringify([key, text]);
+      return !seen.has(chunk) && seen.add(chunk);
+    })
+    .slice(0, most);
 }

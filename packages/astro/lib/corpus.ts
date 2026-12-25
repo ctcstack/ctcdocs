@@ -106,7 +106,9 @@ export async function loadCorpus(): Promise<Corpus> {
         {
           title: doc.data.title,
           googleDoc: format === 'google-doc',
-          body: openToMembers ? doc.body : undefined,
+          body: doc.body,
+          // One page for every member lists them all.
+          open: openToMembers,
         },
         siteConfiguration.contentHealth,
       ),

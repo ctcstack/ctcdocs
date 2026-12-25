@@ -23,8 +23,8 @@ describe('what the filters offer', () => {
   it('is the folders in the order of the page, each with those inside it', () => {
     expect(optionsOf('section', ROWS)).toEqual([
       { value: 'Teams', label: 'Teams', nested: false },
-      { value: 'Teams / Ads', label: 'Ads', nested: true },
-      { value: 'Teams / Sales', label: 'Sales', nested: true },
+      { value: 'Teams\nAds', label: 'Ads', nested: true },
+      { value: 'Teams\nSales', label: 'Sales', nested: true },
       { value: 'Tools', label: 'Tools', nested: false },
     ]);
   });
@@ -51,7 +51,7 @@ describe('the address', () => {
   };
 
   it('names several values, one that says nothing, and what else it said', () => {
-    const search = '?ref=mail&section=Teams+%2F+Ads&status=Active&status=';
+    const search = '?ref=mail&section=Teams%0AAds&status=Active&status=';
     const choice = choiceOf(search, options);
     expect([...choice.status]).toEqual(['Active', '']);
     expect(searchOf(choice, search)).toBe(search);
@@ -203,10 +203,10 @@ describe('mountCorpusFilters', () => {
   });
 
   it('opens on the view an address names', () => {
-    const page = mounted('?section=Teams+%2F+Ads&type=Nothing');
+    const page = mounted('?section=Teams%0AAds&type=Nothing');
     expect(page.shown()).toEqual(['b']);
-    expect(page.box('section', 'Teams / Ads').checked).toBe(true);
-    expect(page.addresses).toEqual(['/documents/?section=Teams+%2F+Ads#teams']);
+    expect(page.box('section', 'Teams\nAds').checked).toBe(true);
+    expect(page.addresses).toEqual(['/documents/?section=Teams%0AAds#teams']);
   });
 
   it('stays out of a page without documents', () => {

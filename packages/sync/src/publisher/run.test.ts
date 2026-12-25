@@ -77,13 +77,14 @@ async function run(
   input: PublishCase,
   runId = 'run-1',
   scanFiles: PublisherScanFiles = SCAN_FILES,
+  settings = SETTINGS,
 ) {
   const drive = caseDrive(input);
   const steps = directSteps();
   const result = await runPublish(steps, {
     bucket,
     drive,
-    settings: SETTINGS,
+    settings,
     runId,
     scan: await publisherScan(scanFiles),
     now: () => NOW,
@@ -1182,6 +1183,50 @@ describe('the secret scan in a publish run', () => {
     expect(after.manifest.held['doc-b']?.detail).toBe(
       'zebra at line 1, zebra in the description',
     );
+  });
+
+  it('knows a published title again under a description that starts after a header', async () => {
+    const bucket = memoryStoreBucket(() => NOW);
+    const settings = {
+      ...SETTINGS,
+      contentHealth: {
+        ...SETTINGS.contentHealth,
+        rules: { bankAccounts: false, header: { fields: [{ name: 'Type' }] } },
+      },
+    };
+    const named = (modifiedTime: string) =>
+      BASE.map((entry) =>
+        entry.id === 'doc-b'
+          ? { ...entry, name: `Beta ${FLAGGED}`, modifiedTime }
+          : entry,
+      );
+    const input = (modifiedTime: string, text: string) => ({
+      ...BASE_CASE,
+      listings: [named(modifiedTime)],
+      texts: {
+        ...BASE_CASE.texts,
+        'doc-b': `# Beta\n\nType: Guide\n\n${text}`,
+      },
+    });
+    await run(
+      bucket,
+      input('2026-12-02T09:00:00.000Z', 'What it is.\n'),
+      'run-1',
+      { configuration: '[extend]\nuseDefault = true\n', ignore: '' },
+      settings,
+    );
+    const { manifest } = await published(bucket);
+    expect(manifest.documents['doc-b']?.description).toBe('What it is.');
+
+    const edited = await run(
+      bucket,
+      input('2026-12-03T09:00:00.000Z', 'What it is.\n\nMore.\n'),
+      'run-2',
+      SCAN_FILES,
+      settings,
+    );
+    expect(edited.exported).toEqual(['doc-b']);
+    expect(edited.result).toMatchObject({ documents: 3, held: 0 });
   });
 
   it('stops the run for a finding in a new or changed folder name', async () => {

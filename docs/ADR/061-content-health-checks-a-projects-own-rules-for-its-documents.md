@@ -65,14 +65,18 @@ It is no task on this page.
 one name everywhere. Nothing merges two names that only look alike.
 
 **A document's description starts after its header.** It was the first
-paragraph, which in a document with a header is the header.
+paragraph, which in a document with a header is the header. The checks read a
+header as its editor wrote it: a company fact named in it (ADR-060) stays a
+reference there, since a reader of the checks may not open the facts' sheet,
+while readers of the document see its value.
 
 **The checks read the published text and the Drive name.** They need no
 export and no other request, but one: the owner of a document the site does
 not show, below. A header is looked for in the first twelve
-blocks of a document, in the forms editors give it: a paragraph for each
-line, one paragraph with breaks, a list, a two-column table, or several lines
-in one. A line has to start with a field's name, so a sentence that mentions
+blocks of a document's text, before a heading that follows any, in the forms
+editors give it: a paragraph for each line, one paragraph with breaks, a list,
+a two-column table, or several lines in one. It ends at the first text that is
+not a short line of a name and a value. A line has to start with a field's name, so a sentence that mentions
 an owner is not a header. A value fits a listed one whatever its case and
 whatever follows it: "Draft (checked in May)" is a draft.
 
